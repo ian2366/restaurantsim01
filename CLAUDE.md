@@ -91,7 +91,7 @@ git switch <名字>/<功能>          # 5. 切回自己的分支，或開新分�
 ## 6. 進度回報
 
 - 每個人只更新自己的 `docs/progress/<名字>.md`（範本在 `docs/progress/_TEMPLATE.md`）。
-- 整體規劃在 `docs/PLAN.md`，屬於共用區塊，只能讀。
+- 整體規劃在 `docs/PLAN.md`（企劃 achen 負責），分工與各區塊說明在 `docs/TEAM.md`。開始做功能前先讀這兩份。
 
 ## 7. 專案資訊
 
