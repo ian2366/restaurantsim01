@@ -7,6 +7,9 @@ Unreal Engine 5.8 · OpenXR · PICO
 ```bash
 git lfs install
 git clone https://github.com/<owner>/restaurantsim01.git
+cd restaurantsim01
+git config core.hooksPath .githooks   # 啟用團隊規則檢查（必做）
+git config user.email "<你在 .claude/owners.json 登記的 email>"
 ```
 
 用 UE 5.8 開啟 `restaurantsim01.uproject`。
@@ -21,8 +24,13 @@ git clone https://github.com/<owner>/restaurantsim01.git
    git lfs unlock Content/Maps/MainMap.umap
    ```
    查看誰鎖了什麼：`git lfs locks`
-3. **功能開分支**：`git checkout -b feature/<名字>-<功能>`，完成後開 Pull Request 合併到 `main`。
-4. 每個人的素材盡量放在自己負責的資料夾，減少衝突。
+3. **一定要開自己的分支**：`git switch -c <名字>/<功能>`（例如 `ian/kitchen-stove`）。
+   - 只能在自己的 `<名字>/*` 分支上 commit / push。
+   - 別人的分支可以讀（`git fetch` 後用 `git log`、`git diff`、`git show`），不能改、不能推。
+   - 不能直接在 `main` 上 commit。
+4. **功能完成 → 推到 `main` 做最終整合**：先把 `origin/main` 合進自己的分支並測試，再 `git merge --no-ff` 進 `main` 後 push（詳細步驟見 [`CLAUDE.md`](CLAUDE.md) 第 4 節）。
+5. 只改自己負責的資料夾（見 [`.claude/owners.json`](.claude/owners.json)），共用區塊只有組長能改。
+6. 以上規則由 `.githooks/`（commit / push 前檢查）和 `.claude/`（限制每個人的 Claude）自動檢查。
 
 ## 進度回報
 

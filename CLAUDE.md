@@ -42,21 +42,58 @@
 - 不要用 `git lfs unlock --force` 解別人的鎖。
 - 主地圖（`Content/Maps/`）是共用區塊。個人測試請用自己的地圖，例如 `Content/Developers/<名字>/Maps/`。
 
-## 4. Git 規則
+## 4. 分支規則
 
-- 開始工作前先 `git pull`。
-- 在自己的分支工作：`feature/<名字>-<功能>`。**不要直接 commit 或 push 到 `main`**，要透過 Pull Request 合併。
+`<名字>` 就是 `owners.json` 裡的組員代號（例如 `ian`）。
+
+| 動作 | 自己的分支 `<名字>/*` | 別人的分支 | `main` |
+|---|---|---|---|
+| 讀取（fetch、log、diff、show） | ✅ | ✅ | ✅ |
+| 修改檔案、commit | ✅ | ❌ | ❌（只能做合併整合） |
+| push | ✅ | ❌ | ✅ 功能完成後做最終整合，**要先問使用者** |
+
+- **一定要開分支才能開始工作**：`git switch -c <名字>/<功能名稱>`，例如 `ian/kitchen-stove`。
+- 在 `main` 或別人的分支上，Edit/Write 會被 hook 擋下來。如果被擋了，先切回自己的分支。
+- 讀別人的分支時不要切過去改，用這些指令讀：
+  ```bash
+  git fetch origin
+  git log origin/<別人>/<功能>
+  git diff main...origin/<別人>/<功能>
+  git show origin/<別人>/<功能>:<檔案路徑>
+  ```
+- 不要 `git merge` 別人的分支到自己的分支；要用到別人的成果，等它先進 `main`，再把 `main` 合進來。
+
+### 功能完成後的最終整合（推到 main）
+
+```bash
+git fetch origin
+git switch <名字>/<功能>
+git merge origin/main          # 1. 先把最新的 main 合進自己的分支，衝突在自己的分支解決
+# 2. 在 UE 裡測試沒問題
+git switch main
+git pull
+git merge --no-ff <名字>/<功能>  # 3. 合進 main
+git push origin main           # 4. 推上去（Claude 會先問使用者）
+git switch <名字>/<功能>          # 5. 切回自己的分支，或開新分支做下一個功能
+```
+
+也可以開 Pull Request 合併：`gh pr create --base main`。
+
+## 5. Git 其他規則
+
+- 每次 clone 下來後要先執行一次：`git config core.hooksPath .githooks`（沒設定的話 Claude 的 Edit/Write 會被擋）。
+  `.githooks/` 會在 commit 和 push 前檢查分支規則與區塊所有權。
 - `git add` 只加自己區塊的檔案，不要 `git add -A` 或 `git add .`；commit 前先用 `git status` 確認清單。
   看到別人區塊的檔案出現在變更清單裡（通常是 UE 自動存檔造成的），先問使用者，不要直接 commit。
-- 禁止：`push --force`、`reset --hard`、`git clean`、刪除別人的分支、改寫已 push 的歷史。
+- 禁止：`--no-verify`（跳過檢查）、`push --force`、`reset --hard`、`git clean`、刪除別人的分支、改寫已 push 的歷史。
 - commit 或 push 之前要先問過使用者。
 
-## 5. 進度回報
+## 6. 進度回報
 
 - 每個人只更新自己的 `docs/progress/<名字>.md`（範本在 `docs/progress/_TEMPLATE.md`）。
 - 整體規劃在 `docs/PLAN.md`，屬於共用區塊，只能讀。
 
-## 6. 專案資訊
+## 7. 專案資訊
 
 - 引擎：UE 5.8，VR 用 OpenXR，外加 PICO 控制器插件。
 - `Intermediate/`、`Saved/`、`DerivedDataCache/`、`Binaries/` 是自動產生的，不要 commit。

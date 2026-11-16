@@ -1,0 +1,4 @@
+#!/bin/sh
+# Team rule: commit only on your own <member>/<feature> branch, and only files in your area.
+. "$(git rev-parse --show-toplevel)/.githooks/_ps.sh"
+exec "$PS" -NoProfile -ExecutionPolicy Bypass -File "$ROOT/.githooks/pre-commit.ps1"
