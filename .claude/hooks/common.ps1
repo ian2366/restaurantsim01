@@ -8,7 +8,11 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 
 function Get-TeamContext($root) {
-    $owners = Get-Content -Raw -Encoding UTF8 (Join-Path $root '.claude/owners.json') | ConvertFrom-Json
+    # Rules come from the last commit, not the working tree, so nobody can grant themselves access in the same commit.
+    $json = & git -C $root show HEAD:.claude/owners.json
+    if ($LASTEXITCODE -eq 0) { $json = $json -join "`n" }
+    else { $json = Get-Content -Raw -Encoding UTF8 (Join-Path $root '.claude/owners.json') }
+    $owners = $json | ConvertFrom-Json
     $email = & git -C $root config user.email
     $meName = $null; $me = $null
     foreach ($p in $owners.members.PSObject.Properties) {
