@@ -1,0 +1,24 @@
+# 團隊分工
+
+| 代號（分支前綴） | 職位 | 負責區塊（只有本人能改） | 內容範例 |
+|---|---|---|---|
+| `alex` | 技術組長 | 共用區塊：`Content/Core/`、`Content/Maps/`、`Config/`、`Source/`、`Plugins/`、`.uproject`、團隊規則（`CLAUDE.md`、`.claude/`、`.githooks/`） | VR Pawn 基底、GameMode、輸入設定、主地圖整合、建置設定 |
+| `ian` | 遊戲系統 | `Content/Systems/` | 點餐 / 出餐流程、料理狀態、計時與關卡進程、存檔 |
+| `neil` | 場景互動 | `Content/Interaction/`、`Content/Environment/` | 可抓取物件、廚具互動、場景擺設、互動觸發 |
+| `kuoyc` | UI / 經濟 | `Content/UI/`、`Content/Economy/` | VR 選單、HUD、價格 / 收入 / 升級系統、經濟數值表 |
+| `rayyo` | 美術 | `Content/Art/` | 模型、材質、貼圖、動畫、特效 |
+| `achen` | 企劃 | `docs/PLAN.md`、`docs/design/` | 遊戲規劃、關卡與數值設計文件 |
+
+每個人另外都有自己的測試區 `Content/Developers/<代號>/` 和進度檔 `docs/progress/<代號>.md`。
+
+## 共用區塊
+
+`Content/Core/`、`Content/Maps/`、`Config/`、模板資料夾（`XRFramework` 等）、本檔案等共用區塊，
+只有組長（`alex`、`ian`）能改。需要修改請開 Issue 或找 alex。完整清單在 [`.claude/owners.json`](../.claude/owners.json)。
+
+## 跨區塊合作
+
+- 需要用到別人的資源：在自己的區塊裡**引用或繼承**它，不要直接修改原檔。
+- 需要別人改東西：開 GitHub Issue 指派給負責人，或直接找他。
+- 主地圖 `Content/Maps/` 由 alex 整合；大家先在 `Content/Developers/<代號>/` 裡用自己的測試地圖開發。
+- 各區塊的資料夾由負責人第一次放資源時自己建立。

@@ -1,58 +1,72 @@
 {
-  "_說明": "區塊負責人設定，修改此檔需經組長同意。組員代號（ian、neil、achen…）同時是分支前綴：<代號>/<功能>，請用小寫英文。git_email 必須與該組員 `git config user.email` 完全一致。",
+  "_說明": "區塊負責人設定，修改此檔需經組長同意。組員代號（ian、neil、achen…）同時是分支前綴：<代號>/<功能>，請用小寫英文。git_email 必須與該組員 `git config user.email` 完全一致。lead: true 的人可以修改 shared 共用區塊。",
   "members": {
-    "ian": {
-      "github": "ian2366",
-      "git_email": "hardyluo2100@gmail.com",
-      "lead": true,
-      "paths": [
-        "Content/Developers/ian/",
-        "docs/progress/ian.md"
-      ]
-    },
-    "neil": {
-      "github": "neilhuangmobile-art",
-      "git_email": "neilhuang.mobile@gmail.com",
-      "lead": false,
-      "paths": [
-        "Content/Developers/neil/",
-        "docs/progress/neil.md"
-      ]
-    },
-    "achen": {
-      "github": "Huang-Tzu-Chen",
-      "git_email": "wilsontc520@gmail.com",
-      "lead": false,
-      "paths": [
-        "Content/Developers/achen/",
-        "docs/progress/achen.md"
-      ]
-    },
-    "kuoyc": {
-      "github": "Kuo-YC",
-      "git_email": "kuo.yc94@gmail.com",
-      "lead": false,
-      "paths": [
-        "Content/Developers/kuoyc/",
-        "docs/progress/kuoyc.md"
-      ]
-    },
     "alex": {
+      "role": "技術組長",
       "github": "AlexTsai2004",
       "git_email": "alex93.tsai@gmail.com",
-      "lead": false,
+      "lead": true,
       "paths": [
         "Content/Developers/alex/",
         "docs/progress/alex.md"
       ]
     },
+    "ian": {
+      "role": "遊戲系統",
+      "github": "ian2366",
+      "git_email": "hardyluo2100@gmail.com",
+      "lead": true,
+      "paths": [
+        "Content/Systems/",
+        "Content/Developers/ian/",
+        "docs/progress/ian.md"
+      ]
+    },
+    "neil": {
+      "role": "場景互動",
+      "github": "neilhuangmobile-art",
+      "git_email": "neilhuang.mobile@gmail.com",
+      "lead": false,
+      "paths": [
+        "Content/Interaction/",
+        "Content/Environment/",
+        "Content/Developers/neil/",
+        "docs/progress/neil.md"
+      ]
+    },
+    "kuoyc": {
+      "role": "UI / 經濟",
+      "github": "Kuo-YC",
+      "git_email": "kuo.yc94@gmail.com",
+      "lead": false,
+      "paths": [
+        "Content/UI/",
+        "Content/Economy/",
+        "Content/Developers/kuoyc/",
+        "docs/progress/kuoyc.md"
+      ]
+    },
     "rayyo": {
+      "role": "美術",
       "github": "RAYYO2059",
       "git_email": "isrealfray@gmail.com",
       "lead": false,
       "paths": [
+        "Content/Art/",
         "Content/Developers/rayyo/",
         "docs/progress/rayyo.md"
+      ]
+    },
+    "achen": {
+      "role": "企劃",
+      "github": "Huang-Tzu-Chen",
+      "git_email": "wilsontc520@gmail.com",
+      "lead": false,
+      "paths": [
+        "docs/PLAN.md",
+        "docs/design/",
+        "Content/Developers/achen/",
+        "docs/progress/achen.md"
       ]
     }
   },
@@ -71,8 +85,9 @@
     "Plugins/",
     "CLAUDE.md",
     ".claude/",
+    ".githooks/",
     ".gitattributes",
     ".gitignore",
-    "docs/PLAN.md"
+    "docs/TEAM.md"
   ]
 }
