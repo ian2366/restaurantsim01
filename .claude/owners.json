@@ -1,5 +1,5 @@
 {
-  "_說明": "區塊負責人設定。修改此檔需經組長同意。git_email 必須與該組員 `git config user.email` 完全一致。",
+  "_說明": "區塊負責人設定，修改此檔需經組長同意。組員代號（ian、member2…）同時是分支前綴：<代號>/<功能>，請用小寫英文。git_email 必須與該組員 `git config user.email` 完全一致。",
   "members": {
     "ian": {
       "git_email": "hardyluo2100@gmail.com",
