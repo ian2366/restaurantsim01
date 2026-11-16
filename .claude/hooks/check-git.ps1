@@ -15,7 +15,9 @@ if (-not $cmd -or $cmd -notmatch '\b(git|gh)\b') { exit 0 }
 if ($cmd -match '--no-verify' -or $cmd -match "\bgit\s+commit\b[^`"']*\s-[a-zA-Z]*n") {
     Block '不能跳過團隊 git hooks（--no-verify / -n）。'
 }
-if ($cmd -match 'core\.hooksPath' -and $cmd -notmatch 'core\.hooksPath\s+\.githooks\s*($|[;&|])') {
+# Setting core.hooksPath to .githooks, or reading it, is fine; anything else changes or bypasses the team hooks.
+$rest = $cmd -replace 'core\.hooksPath\s+\.githooks(?![\w./-])', '' -replace 'core\.hooksPath(?=\s*($|[;&|\r\n]))', ''
+if ($rest -match 'core\.hooksPath') {
     Block '不能修改 core.hooksPath（必須是 .githooks）。'
 }
 if ($cmd -match '\bgit\b.*\bpush\b' -and $cmd -match '\b(main|master)\b') {
