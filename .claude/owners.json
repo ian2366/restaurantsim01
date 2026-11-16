@@ -1,7 +1,8 @@
 {
-  "_說明": "區塊負責人設定，修改此檔需經組長同意。組員代號（ian、member2…）同時是分支前綴：<代號>/<功能>，請用小寫英文。git_email 必須與該組員 `git config user.email` 完全一致。",
+  "_說明": "區塊負責人設定，修改此檔需經組長同意。組員代號（ian、neil、achen…）同時是分支前綴：<代號>/<功能>，請用小寫英文。git_email 必須與該組員 `git config user.email` 完全一致。",
   "members": {
     "ian": {
+      "github": "ian2366",
       "git_email": "hardyluo2100@gmail.com",
       "lead": true,
       "paths": [
@@ -9,20 +10,49 @@
         "docs/progress/ian.md"
       ]
     },
-    "member2": {
-      "git_email": "填入組員2的 git email",
+    "neil": {
+      "github": "待確認",
+      "git_email": "neilhuang.mobile@gmail.com",
       "lead": false,
       "paths": [
-        "Content/Developers/member2/",
-        "docs/progress/member2.md"
+        "Content/Developers/neil/",
+        "docs/progress/neil.md"
       ]
     },
-    "member3": {
-      "git_email": "填入組員3的 git email",
+    "achen": {
+      "github": "Huang-Tzu-Chen",
+      "git_email": "wilsontc520@gmail.com",
       "lead": false,
       "paths": [
-        "Content/Developers/member3/",
-        "docs/progress/member3.md"
+        "Content/Developers/achen/",
+        "docs/progress/achen.md"
+      ]
+    },
+    "kuoyc": {
+      "github": "Kuo-YC",
+      "git_email": "kuo.yc94@gmail.com",
+      "lead": false,
+      "paths": [
+        "Content/Developers/kuoyc/",
+        "docs/progress/kuoyc.md"
+      ]
+    },
+    "alex": {
+      "github": "AlexTsai2004",
+      "git_email": "alex93.tsai@gmail.com",
+      "lead": false,
+      "paths": [
+        "Content/Developers/alex/",
+        "docs/progress/alex.md"
+      ]
+    },
+    "rayyo": {
+      "github": "待確認",
+      "git_email": "isrealfray@gmail.com",
+      "lead": false,
+      "paths": [
+        "Content/Developers/rayyo/",
+        "docs/progress/rayyo.md"
       ]
     }
   },
