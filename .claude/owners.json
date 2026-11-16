@@ -15,7 +15,7 @@
       "role": "遊戲系統",
       "github": "ian2366",
       "git_email": "hardyluo2100@gmail.com",
-      "lead": true,
+      "lead": false,
       "paths": [
         "Content/Systems/",
         "Content/Developers/ian/",

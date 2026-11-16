@@ -29,7 +29,7 @@ git config user.email "<你在 .claude/owners.json 登記的 email>"
    - 別人的分支可以讀（`git fetch` 後用 `git log`、`git diff`、`git show`），不能改、不能推。
    - 不能直接在 `main` 上 commit。
 4. **功能完成 → 推到 `main` 做最終整合**：先把 `origin/main` 合進自己的分支並測試，再 `git merge --no-ff` 進 `main` 後 push（詳細步驟見 [`CLAUDE.md`](CLAUDE.md) 第 4 節）。
-5. 只改自己負責的資料夾（見 [`docs/TEAM.md`](docs/TEAM.md)），共用區塊只有組長（alex、ian）能改。
+5. 只改自己負責的資料夾（見 [`docs/TEAM.md`](docs/TEAM.md)），共用區塊只有組長 alex 能改。
 6. 以上規則由 `.githooks/`（commit / push 前檢查）和 `.claude/`（限制每個人的 Claude）自動檢查。
 
 ## 進度回報

@@ -2,7 +2,7 @@
 
 | 代號（分支前綴） | 職位 | 負責區塊（只有本人能改） | 內容範例 |
 |---|---|---|---|
-| `alex` | 技術組長 | 共用區塊：`Content/Core/`、`Content/Maps/`、`Config/`、`Source/`、`Plugins/`、`.uproject`、團隊規則（`CLAUDE.md`、`.claude/`、`.githooks/`） | VR Pawn 基底、GameMode、輸入設定、主地圖整合、建置設定 |
+| `alex` | 組長 / 技術組長 | 共用區塊：`Content/Core/`、`Content/Maps/`、`Config/`、`Source/`、`Plugins/`、`.uproject`、團隊規則（`CLAUDE.md`、`.claude/`、`.githooks/`） | VR Pawn 基底、GameMode、輸入設定、主地圖整合、建置設定 |
 | `ian` | 遊戲系統 | `Content/Systems/` | 點餐 / 出餐流程、料理狀態、計時與關卡進程、存檔 |
 | `neil` | 場景互動 | `Content/Interaction/`、`Content/Environment/` | 可抓取物件、廚具互動、場景擺設、互動觸發 |
 | `kuoyc` | UI / 經濟 | `Content/UI/`、`Content/Economy/` | VR 選單、HUD、價格 / 收入 / 升級系統、經濟數值表 |
@@ -14,7 +14,7 @@
 ## 共用區塊
 
 `Content/Core/`、`Content/Maps/`、`Config/`、模板資料夾（`XRFramework` 等）、本檔案等共用區塊，
-只有組長（`alex`、`ian`）能改。需要修改請開 Issue 或找 alex。完整清單在 [`.claude/owners.json`](../.claude/owners.json)。
+只有組長 `alex` 能改，包括 `owners.json` 的分工與權限調整。需要修改請開 Issue 或找 alex。完整清單在 [`.claude/owners.json`](../.claude/owners.json)。
 
 ## 跨區塊合作
 
