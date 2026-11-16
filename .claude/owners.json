@@ -1,0 +1,48 @@
+{
+  "_說明": "區塊負責人設定。修改此檔需經組長同意。git_email 必須與該組員 `git config user.email` 完全一致。",
+  "members": {
+    "ian": {
+      "git_email": "hardyluo2100@gmail.com",
+      "lead": true,
+      "paths": [
+        "Content/Developers/ian/",
+        "docs/progress/ian.md"
+      ]
+    },
+    "member2": {
+      "git_email": "填入組員2的 git email",
+      "lead": false,
+      "paths": [
+        "Content/Developers/member2/",
+        "docs/progress/member2.md"
+      ]
+    },
+    "member3": {
+      "git_email": "填入組員3的 git email",
+      "lead": false,
+      "paths": [
+        "Content/Developers/member3/",
+        "docs/progress/member3.md"
+      ]
+    }
+  },
+  "shared": [
+    "Config/",
+    "restaurantsim01.uproject",
+    "Content/Maps/",
+    "Content/Core/",
+    "Content/XRFramework/",
+    "Content/XRMannequins/",
+    "Content/LevelPrototyping/",
+    "Content/VRSpectator/",
+    "Content/Weapons/",
+    "Content/Collections/",
+    "Source/",
+    "Plugins/",
+    "CLAUDE.md",
+    ".claude/",
+    ".gitattributes",
+    ".gitignore",
+    "docs/PLAN.md"
+  ]
+}
