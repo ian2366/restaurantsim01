@@ -17,3 +17,7 @@
 # Text files
 *.md     text eol=lf
 *.ini    text
+
+# Git hooks must keep LF line endings or sh fails
+.githooks/*  text eol=lf
+*.sh         text eol=lf
