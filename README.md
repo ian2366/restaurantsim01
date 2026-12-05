@@ -1,6 +1,6 @@
 # restaurantsim01 — VR 餐廳模擬遊戲
 
-Unreal Engine 5.8 · OpenXR · PICO
+Unreal Engine 5.8.4 · OpenXR · PICO
 
 ## 第一次取得專案
 
@@ -12,7 +12,7 @@ git config core.hooksPath .githooks   # 啟用團隊規則檢查（必做）
 git config user.email "<你在 .claude/owners.json 登記的 email>"
 ```
 
-用 UE 5.8 開啟 `restaurantsim01.uproject`。
+用 UE 5.8.4 開啟 `restaurantsim01.uproject`。
 
 ## 協作規則
 
