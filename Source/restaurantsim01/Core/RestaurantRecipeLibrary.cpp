@@ -79,7 +79,12 @@ ERestaurantItem URestaurantRecipeLibrary::GetChoppedResult(ERestaurantItem Item)
 
 ERestaurantItem URestaurantRecipeLibrary::GetWashedResult(ERestaurantItem Item)
 {
-	return Item == ERestaurantItem::Vegetable ? ERestaurantItem::WashedVegetable : ERestaurantItem::None;
+	switch (Item)
+	{
+	case ERestaurantItem::Vegetable: return ERestaurantItem::WashedVegetable;
+	case ERestaurantItem::DirtyBowl: return ERestaurantItem::CleanBowl;
+	default:                         return ERestaurantItem::None;
+	}
 }
 
 bool URestaurantRecipeLibrary::IsDish(ERestaurantItem Item)
