@@ -1,0 +1,201 @@
+﻿// 客人（ian）：到店後開始綠→黃→紅計時（排隊時也在算）、入座點餐、收餐判定、血量。
+// 流程：到店（排隊的耐心）→ 入座，等 OrderDelay 秒 → 點餐（換成等餐的耐心，重新從綠燈開始）→ 收到餐離開
+//
+// 使用方式：建立藍圖子類別 BP_Customer（設定模型、動畫、BloodStainClass），交給 ACustomerSpawner 生成。
+// 頭上的點餐氣泡（OrderBubble 元件）是 C++ 建立的：在 BP_Customer 選 OrderBubble，Widget Class 選 WBP_OrderBubble。
+//
+// 玩家怎麼給客人東西（已經接好 alex 的互動系統，不用另外寫）：
+//   客人實作了 IRestaurantInteractable。玩家右手光線指著客人、按扳機（鍵盤 E），
+//   物品欄「目前選的那一格」就會交給客人：收下 → 那格變空；給錯 → 扣分、客人離開，東西留在手上。
+//   光線要指得到客人：C++ 已經把膠囊碰撞設成擋 Visibility，BP_Customer 不要把膠囊的 Collision Preset 改掉。
+//
+// 物品一律用 alex 的 ERestaurantItem（Core/RestaurantTypes.h），中文名稱用 UItemNameLibrary。
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Character.h"
+#include "Core/RestaurantTypes.h"
+#include "Core/RestaurantInteractable.h"
+#include "Customer.generated.h"
+
+class ACustomer;
+class UWidgetComponent;
+
+UENUM(BlueprintType)
+enum class ECustomerMood : uint8
+{
+	Green  UMETA(DisplayName = "Green"),  // 剛到店／剛點完餐
+	Yellow UMETA(DisplayName = "Yellow"), // 開始不耐煩
+	Red    UMETA(DisplayName = "Red"),    // 離開
+};
+
+UENUM(BlueprintType)
+enum class ECustomerLeaveReason : uint8
+{
+	Served           UMETA(DisplayName = "Served"),           // 餐點都收到了
+	RanOutOfPatience UMETA(DisplayName = "RanOutOfPatience"), // 紅燈離開（排隊中或坐著都有可能）
+	WrongItem        UMETA(DisplayName = "WrongItem"),        // 給錯食物後離開
+	Killed           UMETA(DisplayName = "Killed"),           // 被打死
+};
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnCustomerOrdered, ACustomer*, Customer, ERestaurantItem, Dish, bool, bWantsCoffee);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerMoodChanged, ACustomer*, Customer, ECustomerMood, NewMood);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnCustomerHealthChanged, ACustomer*, Customer, float, Health, float, MaxHealth);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerLeft, ACustomer*, Customer, ECustomerLeaveReason, Reason);
+
+UCLASS()
+class RESTAURANTSIM01_API ACustomer : public ACharacter, public IRestaurantInteractable
+{
+	GENERATED_BODY()
+
+public:
+	ACustomer();
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	// 由 Spawner 呼叫：客人一到店（不管是去排隊還是直接入座）就開始綠→黃→紅計時。
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Customer")
+	void StartWaiting();
+
+	// 由 Spawner 呼叫：入座。排隊的計時停掉，等 OrderDelay 秒後從 4 道菜隨機點一道（和隨機要不要咖啡）。
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Customer")
+	void StartOrder(int32 InSeatIndex);
+
+	// 把一個東西交給客人。回傳 true 表示是客人要的。
+	// 一般不用直接叫：玩家用光線互動時會經過 Interact 自動呼叫。測試指令 restaurant.Serve 也是叫這個。
+	// 規則：點咖啡的客人要菜和咖啡都收到才算完成；只給一樣就繼續等，不算給錯。
+	// 給了不要的東西 → 扣分，客人離開（bLeaveOnWrongItem）。還在排隊／還沒點餐的客人不收東西。
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Customer")
+	bool ReceiveItem(ERestaurantItem Item);
+
+	// 被攻擊：alex 的揮拳元件會 ApplyDamage（一拳 25），這裡扣血，扣到 0 就死。
+	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
+
+	// 移動到某個位置（排隊往前、入座）。預設直接瞬移；BP_Customer 可以覆寫成用走的。
+	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Restaurant|Customer")
+	void MoveToSpot(AActor* Spot);
+
+	// ---- IRestaurantInteractable（alex 的互動介面）----
+	virtual FText GetInteractionText_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const override;
+	virtual bool CanInteract_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const override;
+	virtual ERestaurantItem Interact_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) override;
+
+	// ---- 狀態查詢（UI 用）----
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	ECustomerMood GetMood() const { return Mood; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	ERestaurantItem GetOrderedDish() const { return OrderedDish; }
+
+	// 菜的中文名稱，頭上氣泡、點餐單用
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	FText GetOrderedDishName() const { return OrderedDishName; }
+
+	// 點餐了沒（還沒點的話氣泡先不要顯示）
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool HasOrdered() const { return OrderedDish != ERestaurantItem::None; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool WantsCoffee() const { return bWantsCoffee; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	float GetHealth() const { return Health; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	int32 GetSeatIndex() const { return SeatIndex; }
+
+	// 幾號桌（從 1 開始，點餐單用）。還在排隊回傳 0。
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	int32 GetTableNumber() const { return SeatIndex == INDEX_NONE ? 0 : SeatIndex + 1; }
+
+	// false 代表還在排隊
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsSeated() const { return bSeated; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsLeaving() const { return bLeaving; }
+
+	// ---- 事件（UI、Spawner 綁定）----
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
+	FOnCustomerOrdered OnOrdered;
+
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
+	FOnCustomerMoodChanged OnMoodChanged;
+
+	// 第一次受傷時 UI 才顯示血條
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
+	FOnCustomerHealthChanged OnHealthChanged;
+
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
+	FOnCustomerLeft OnLeft;
+
+	// 頭上的點餐氣泡。點餐後顯示菜名，並一直轉向玩家（VR 玩家走到哪都看得到）。
+	// 位置、大小可以在 BP_Customer 裡調整；Widget Class 選 WBP_OrderBubble。
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	TObjectPtr<UWidgetComponent> OrderBubble;
+
+	// ---- 企劃數值（docs/PLAN.md「客人」），在 BP_Customer 的 Details 可以改 ----
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	float GreenDuration = 15.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	float YellowDuration = 10.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	float MaxHealth = 100.f;
+
+	// 企劃：給錯食物 → 扣分，客人直接離開
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	bool bLeaveOnWrongItem = true;
+
+	// 企劃：入座後等幾秒才點餐。這段時間不計時（玩家還不知道要做什麼菜）。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	float OrderDelay = 3.f;
+
+	// 被打死時在地上生成的血漬（rayyo／neil 做的藍圖）
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	TSubclassOf<AActor> BloodStainClass;
+
+protected:
+	virtual void BeginPlay() override;
+
+	// 客人離開時的表現。預設直接消失；BP_Customer 可以覆寫成走出門再 DestroyActor。
+	UFUNCTION(BlueprintNativeEvent, Category = "Restaurant|Customer")
+	void PlayLeave(ECustomerLeaveReason Reason);
+
+private:
+	void SetMood(ECustomerMood NewMood, bool bStartTimer = true);
+	void OnMoodTimerElapsed();
+	void PlaceOrder();
+	void ShowOrderBubble();
+	void HideOrderBubble();
+	void FaceBubbleToPlayer();
+	void Leave(ECustomerLeaveReason Reason);
+	void Die();
+	void ReportServed() const;
+	void ReportFailed() const;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Customer")
+	ECustomerMood Mood = ECustomerMood::Green;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Customer")
+	ERestaurantItem OrderedDish = ERestaurantItem::None;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Customer")
+	FText OrderedDishName;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Customer")
+	bool bWantsCoffee = false;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Customer")
+	float Health = 100.f;
+
+	bool bWaiting = false;      // 計時開始了沒
+	bool bSeated = false;       // 入座了沒（false = 排隊中）
+	bool bDishDelivered = false;
+	bool bCoffeeDelivered = false;
+	bool bLeaving = false;
+	int32 SeatIndex = INDEX_NONE;
+	FTimerHandle MoodTimer;
+	FTimerHandle OrderTimer;
+};

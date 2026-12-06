@@ -1,0 +1,116 @@
+﻿// 客人生成器（ian）：每 SpawnInterval 秒來一位客人，有空位就入座，沒空位就排隊。
+// 使用方式：拖一個到場景，在 Details 設定 CustomerClass（BP_Customer），
+// 並用 Target Point 標出 Seats（座位＋桌面）和 QueuePoints（排隊位置）。
+// 場景裡放了 Spawner，開始遊戲時就會自動開始一關（10 分鐘，見 URestaurantLevelSubsystem）。
+//
+// 企劃規則（2026-12-06 確認）：
+//   - 排隊最多 MaxQueueLength 人；排隊時計時照跑，到紅燈就離開（扣分）
+//   - 排隊滿了：新客人直接不來，不扣分
+//   - 吃完的客人會在桌上留髒碗；髒碗沒拿走之前，這個座位不能坐
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Systems/Customer.h"
+#include "Systems/RestaurantLevelSubsystem.h"
+#include "CustomerSpawner.generated.h"
+
+USTRUCT(BlueprintType)
+struct RESTAURANTSIM01_API FCustomerSeat
+{
+	GENERATED_BODY()
+
+	// 客人坐下的位置
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Seat")
+	TObjectPtr<AActor> SeatPoint = nullptr;
+
+	// 桌面位置：客人吃完後髒碗放這裡
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Seat")
+	TObjectPtr<AActor> TablePoint = nullptr;
+
+	// 目前坐在這裡的客人（空的代表沒人坐）
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Seat")
+	TObjectPtr<ACustomer> Occupant = nullptr;
+
+	// 桌上還沒收走的髒碗（有的話這個座位不能坐）
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Seat")
+	TObjectPtr<AActor> DirtyBowl = nullptr;
+};
+
+UCLASS()
+class RESTAURANTSIM01_API ACustomerSpawner : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ACustomerSpawner();
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Spawner")
+	int32 GetQueueLength() const { return Queue.Num(); }
+
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Spawner")
+	void StopSpawning();
+
+	// 髒碗被拿走時呼叫，座位就會空出來讓排隊的人入座。
+	// 用預設的 ADirtyBowl 不用叫（碗被拿起時會 Destroy，這裡自動收到）。
+	// neil 如果換成自己的碗、拿起時不 Destroy，就要叫這個。
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Spawner")
+	void NotifyDirtyBowlRemoved(AActor* Bowl);
+
+	// 要生成的客人（選 BP_Customer）
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
+	TSubclassOf<ACustomer> CustomerClass;
+
+	// 企劃：每 30 秒進一位客人
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
+	float SpawnInterval = 30.f;
+
+	// 開始遊戲時是否馬上來第一位
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
+	bool bSpawnFirstImmediately = true;
+
+	// 企劃：排隊最多 5 人
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
+	int32 MaxQueueLength = 5;
+
+	// 客人吃完後留在桌上的髒碗。預設是 ADirtyBowl（扁圓柱替代品，可以用光線拿起來）
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
+	TSubclassOf<AActor> DirtyBowlClass;
+
+	// 企劃：3 個座位。只能在場景裡的這個 Spawner 上設定。
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Restaurant|Spawner")
+	TArray<FCustomerSeat> Seats;
+
+	// 排隊位置，第 0 個是最前面。人比位置多的話，多出來的都站在最後一個位置。
+	// 沒設定的話，排隊的客人站在 Spawner 的位置。
+	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Restaurant|Spawner")
+	TArray<TObjectPtr<AActor>> QueuePoints;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	void OnSpawnTimer();
+	int32 FindFreeSeat() const;
+	ACustomer* SpawnCustomer(AActor* Spot);
+	void SeatCustomer(ACustomer* Customer, int32 SeatIndex);
+	void TrySeatFromQueue();
+	void UpdateQueuePositions();
+	AActor* GetQueueSpot(int32 QueueIndex) const;
+	bool IsLevelPlaying() const;
+
+	UFUNCTION()
+	void HandleCustomerLeft(ACustomer* Customer, ECustomerLeaveReason Reason);
+
+	UFUNCTION()
+	void HandleBowlDestroyed(AActor* DestroyedActor);
+
+	UFUNCTION()
+	void HandleLevelEnded(ERestaurantLevelState Result);
+
+	FTimerHandle SpawnTimer;
+
+	// 排隊中的客人，第 0 個是最前面
+	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Spawner")
+	TArray<TObjectPtr<ACustomer>> Queue;
+};

@@ -1,0 +1,381 @@
+﻿#include "Systems/Customer.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/WidgetComponent.h"
+#include "Kismet/GameplayStatics.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
+#include "Core/RestaurantRecipeLibrary.h"
+#include "Systems/ItemNameLibrary.h"
+#include "Systems/OrderBubbleWidget.h"
+#include "Systems/OrderSubsystem.h"
+#include "Systems/RestaurantDebug.h"
+#include "Systems/RestaurantLevelSubsystem.h"
+
+#define LOCTEXT_NAMESPACE "RestaurantCustomer"
+
+ACustomer::ACustomer()
+{
+	// 狀態用計時器切換；Tick 只用來讓氣泡轉向玩家，所以氣泡出現時才打開
+	PrimaryActorTick.bCanEverTick = true;
+	PrimaryActorTick.bStartWithTickEnabled = false;
+
+	// alex 的右手光線用 Visibility 通道找互動目標，但 Pawn 的膠囊預設會讓 Visibility 穿過去 → 改成擋住
+	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
+
+	OrderBubble = CreateDefaultSubobject<UWidgetComponent>(TEXT("OrderBubble"));
+	OrderBubble->SetupAttachment(RootComponent);
+	OrderBubble->SetRelativeLocation(FVector(0.f, 0.f, 140.f)); // 頭頂上方
+	OrderBubble->SetRelativeScale3D(FVector(0.2f));
+	OrderBubble->SetWidgetSpace(EWidgetSpace::World);           // VR 一定要用 World，Screen 在頭盔裡會錯
+	OrderBubble->SetDrawAtDesiredSize(true);                     // 大小配合文字
+	OrderBubble->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	OrderBubble->SetVisibility(false);                           // 點餐前先藏起來
+}
+
+void ACustomer::Tick(float DeltaSeconds)
+{
+	Super::Tick(DeltaSeconds);
+	FaceBubbleToPlayer();
+}
+
+void ACustomer::BeginPlay()
+{
+	Super::BeginPlay();
+	Health = MaxHealth;
+}
+
+// ---------------------------------------------------------------- 頭上氣泡
+
+void ACustomer::ShowOrderBubble()
+{
+	UOrderBubbleWidget* Bubble = Cast<UOrderBubbleWidget>(OrderBubble->GetUserWidgetObject());
+	if (!Bubble)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Customer %s: OrderBubble Widget Class is not set, or its parent class is not OrderBubbleWidget"), *GetName());
+		return;
+	}
+
+	// 企劃：頭上氣泡顯示要的餐點，有點咖啡就加上「+ 咖啡」
+	const FText Text = bWantsCoffee
+		? FText::Format(LOCTEXT("BubbleWithCoffee", "{0} + {1}"), OrderedDishName, UItemNameLibrary::GetItemDisplayName(ERestaurantItem::Coffee))
+		: OrderedDishName;
+	Bubble->SetOrderText(Text);
+
+	OrderBubble->SetVisibility(true);
+	FaceBubbleToPlayer();
+	SetActorTickEnabled(true);
+}
+
+void ACustomer::HideOrderBubble()
+{
+	OrderBubble->SetVisibility(false);
+	SetActorTickEnabled(false);
+}
+
+void ACustomer::FaceBubbleToPlayer()
+{
+	if (!OrderBubble->IsVisible())
+	{
+		return;
+	}
+	const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+	if (!Camera)
+	{
+		return;
+	}
+
+	// 只轉左右（Yaw），文字保持直立，玩家抬頭低頭時不會歪掉
+	FVector ToCamera = Camera->GetCameraLocation() - OrderBubble->GetComponentLocation();
+	ToCamera.Z = 0.f;
+	if (!ToCamera.IsNearlyZero())
+	{
+		OrderBubble->SetWorldRotation(ToCamera.Rotation());
+	}
+}
+
+// ---------------------------------------------------------------- 到店、入座、點餐
+
+void ACustomer::StartWaiting()
+{
+	if (bLeaving || bWaiting)
+	{
+		return;
+	}
+	bWaiting = true;
+	RestaurantDebug::Print(FString::Printf(TEXT("%s arrived"), *GetName()));
+	SetMood(ECustomerMood::Green); // 企劃：排隊時計時也在跑，到紅燈就離開
+}
+
+void ACustomer::StartOrder(int32 InSeatIndex)
+{
+	if (bLeaving)
+	{
+		return;
+	}
+	SeatIndex = InSeatIndex;
+	bSeated = true;
+	bWaiting = true;
+	RestaurantDebug::Print(FString::Printf(TEXT("%s sat at table %d"), *GetName(), GetTableNumber()));
+
+	// 企劃：入座後排隊的耐心就結束了。先回到綠燈、暫停計時，等 OrderDelay 秒再點餐。
+	SetMood(ECustomerMood::Green, /*bStartTimer=*/false);
+
+	if (OrderDelay > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(OrderTimer, this, &ACustomer::PlaceOrder, OrderDelay, false);
+	}
+	else
+	{
+		PlaceOrder();
+	}
+}
+
+void ACustomer::PlaceOrder()
+{
+	if (bLeaving)
+	{
+		return;
+	}
+
+	// 配方是 alex 的 URestaurantRecipeLibrary（照 docs/PLAN.md 的 4 道菜）
+	const TArray<FRestaurantRecipe> Recipes = URestaurantRecipeLibrary::GetAllRecipes();
+	if (Recipes.Num() == 0)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Customer %s: no recipes in URestaurantRecipeLibrary"), *GetName());
+		return;
+	}
+
+	OrderedDish = Recipes[FMath::RandRange(0, Recipes.Num() - 1)].Dish;
+	OrderedDishName = UItemNameLibrary::GetItemDisplayName(OrderedDish);
+	bWantsCoffee = FMath::RandBool();
+	bDishDelivered = false;
+	bCoffeeDelivered = !bWantsCoffee; // 不要咖啡就當作已經給了
+
+	// 點餐單夾到點餐架上
+	if (UOrderSubsystem* Orders = GetWorld()->GetSubsystem<UOrderSubsystem>())
+	{
+		Orders->AddOrder(this);
+	}
+	RestaurantDebug::Print(FString::Printf(TEXT("Table %d ordered %s%s"), GetTableNumber(),
+		*UItemNameLibrary::GetItemCodeName(OrderedDish), bWantsCoffee ? TEXT(" + Coffee") : TEXT("")), FColor::Green);
+	OnOrdered.Broadcast(this, OrderedDish, bWantsCoffee);
+	ShowOrderBubble();
+
+	// 企劃：點完餐開始「等餐的耐心」，重新從綠燈算
+	SetMood(ECustomerMood::Green);
+}
+
+void ACustomer::MoveToSpot_Implementation(AActor* Spot)
+{
+	if (Spot)
+	{
+		TeleportTo(Spot->GetActorLocation(), Spot->GetActorRotation());
+	}
+}
+
+// ---------------------------------------------------------------- 心情（綠→黃→紅）
+
+void ACustomer::SetMood(ECustomerMood NewMood, bool bStartTimer)
+{
+	if (NewMood != Mood)
+	{
+		RestaurantDebug::Print(FString::Printf(TEXT("%s mood -> %s (%s)"), *GetName(),
+			*UEnum::GetDisplayValueAsText(NewMood).ToString(), bSeated ? TEXT("seated") : TEXT("in queue")),
+			NewMood == ECustomerMood::Red ? FColor::Red : (NewMood == ECustomerMood::Yellow ? FColor::Yellow : FColor::Green));
+	}
+	Mood = NewMood;
+	OnMoodChanged.Broadcast(this, Mood);
+
+	FTimerManager& Timers = GetWorldTimerManager();
+	Timers.ClearTimer(MoodTimer);
+	if (!bStartTimer)
+	{
+		return;
+	}
+
+	switch (Mood)
+	{
+	case ECustomerMood::Green:
+		Timers.SetTimer(MoodTimer, this, &ACustomer::OnMoodTimerElapsed, GreenDuration, false);
+		break;
+	case ECustomerMood::Yellow:
+		Timers.SetTimer(MoodTimer, this, &ACustomer::OnMoodTimerElapsed, YellowDuration, false);
+		break;
+	case ECustomerMood::Red:
+		Leave(ECustomerLeaveReason::RanOutOfPatience); // 企劃：紅 = 離開餐廳
+		break;
+	}
+}
+
+void ACustomer::OnMoodTimerElapsed()
+{
+	if (Mood == ECustomerMood::Green)
+	{
+		SetMood(ECustomerMood::Yellow);
+	}
+	else if (Mood == ECustomerMood::Yellow)
+	{
+		SetMood(ECustomerMood::Red);
+	}
+}
+
+// ---------------------------------------------------------------- 收東西
+
+bool ACustomer::ReceiveItem(ERestaurantItem Item)
+{
+	if (bLeaving || !bSeated || !HasOrdered() || Item == ERestaurantItem::None)
+	{
+		return false; // 排隊中、還沒點餐、正在離開、空手：不收，也不算給錯
+	}
+
+	bool bCorrect = false;
+	if (Item == OrderedDish && !bDishDelivered)
+	{
+		bDishDelivered = true;
+		bCorrect = true;
+	}
+	else if (Item == ERestaurantItem::Coffee && bWantsCoffee && !bCoffeeDelivered)
+	{
+		bCoffeeDelivered = true;
+		bCorrect = true;
+	}
+
+	if (!bCorrect)
+	{
+		RestaurantDebug::Print(FString::Printf(TEXT("Table %d got WRONG item %s"), GetTableNumber(),
+			*UItemNameLibrary::GetItemCodeName(Item)), FColor::Red);
+		ReportFailed(); // 企劃：給錯食物 -25
+		if (bLeaveOnWrongItem)
+		{
+			Leave(ECustomerLeaveReason::WrongItem);
+		}
+		return false;
+	}
+
+	RestaurantDebug::Print(FString::Printf(TEXT("Table %d got %s"), GetTableNumber(),
+		*UItemNameLibrary::GetItemCodeName(Item)), FColor::Green);
+
+	// 企劃：點咖啡的客人，菜和咖啡兩樣都給了才算完成
+	if (bDishDelivered && bCoffeeDelivered)
+	{
+		Leave(ECustomerLeaveReason::Served);
+	}
+	return true;
+}
+
+// ---------------------------------------------------------------- alex 的互動介面
+
+FText ACustomer::GetInteractionText_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const
+{
+	return CanInteract_Implementation(InteractingPawn, HeldItem) ? LOCTEXT("Give", "給予") : FText::GetEmpty();
+}
+
+bool ACustomer::CanInteract_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const
+{
+	// 坐下並且點好餐才收東西。髒碗、打掃用具不算「食物」，不能給客人。
+	return !bLeaving && bSeated && HasOrdered()
+		&& HeldItem != ERestaurantItem::None
+		&& HeldItem != ERestaurantItem::DirtyBowl
+		&& HeldItem != ERestaurantItem::CleaningTool;
+}
+
+ERestaurantItem ACustomer::Interact_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem)
+{
+	if (!CanInteract_Implementation(InteractingPawn, HeldItem))
+	{
+		return HeldItem; // 不能給：手上的東西不變
+	}
+	// 收下 → 手上變空；給錯 → 客人不收（扣分、離開），東西還在手上
+	return ReceiveItem(HeldItem) ? ERestaurantItem::None : HeldItem;
+}
+
+// ---------------------------------------------------------------- 受傷、離開
+
+float ACustomer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
+{
+	const float Applied = Super::TakeDamage(DamageAmount, DamageEvent, EventInstigator, DamageCauser);
+	if (bLeaving || Applied <= 0.f)
+	{
+		return Applied;
+	}
+
+	Health = FMath::Max(Health - Applied, 0.f);
+	RestaurantDebug::Print(FString::Printf(TEXT("%s hit, health %.0f"), *GetName(), Health), FColor::Red);
+	OnHealthChanged.Broadcast(this, Health, MaxHealth);
+
+	if (Health <= 0.f)
+	{
+		Die();
+	}
+	return Applied;
+}
+
+void ACustomer::Die()
+{
+	// 企劃：打死客人地上留血漬，不扣店家分數。
+	if (BloodStainClass)
+	{
+		FVector FloorLocation = GetActorLocation();
+		FloorLocation.Z -= GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+		GetWorld()->SpawnActor<AActor>(BloodStainClass, FloorLocation, FRotator::ZeroRotator);
+	}
+	Leave(ECustomerLeaveReason::Killed);
+}
+
+void ACustomer::ReportServed() const
+{
+	if (URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>())
+	{
+		Level->ReportCustomerServed(); // GameMode +5
+	}
+}
+
+void ACustomer::ReportFailed() const
+{
+	if (URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>())
+	{
+		Level->ReportCustomerFailed(); // GameMode -25
+	}
+}
+
+void ACustomer::Leave(ECustomerLeaveReason Reason)
+{
+	if (bLeaving)
+	{
+		return;
+	}
+	bLeaving = true;
+	GetWorldTimerManager().ClearTimer(MoodTimer);
+	GetWorldTimerManager().ClearTimer(OrderTimer);
+	HideOrderBubble();
+	RestaurantDebug::Print(FString::Printf(TEXT("%s left: %s"), *GetName(), *UEnum::GetDisplayValueAsText(Reason).ToString()), FColor::Orange);
+
+	// 點餐單從點餐架拿掉
+	if (UOrderSubsystem* Orders = GetWorld()->GetSubsystem<UOrderSubsystem>())
+	{
+		Orders->RemoveOrder(this);
+	}
+
+	if (Reason == ECustomerLeaveReason::Served)
+	{
+		ReportServed(); // +5
+	}
+	else if (Reason == ECustomerLeaveReason::RanOutOfPatience)
+	{
+		ReportFailed(); // -25（排隊中等到紅燈也算）
+	}
+	// WrongItem 已在 ReceiveItem 扣過分；Killed 不扣分。
+
+	OnLeft.Broadcast(this, Reason);
+	PlayLeave(Reason);
+}
+
+void ACustomer::PlayLeave_Implementation(ECustomerLeaveReason Reason)
+{
+	Destroy();
+}
+
+#undef LOCTEXT_NAMESPACE
