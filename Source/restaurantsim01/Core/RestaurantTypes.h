@@ -35,6 +35,9 @@ enum class ERestaurantItem : uint8
 	// 其他
 	DirtyBowl         UMETA(DisplayName = "髒碗"),     // 客人離開後要拿到水槽
 	CleaningTool      UMETA(DisplayName = "打掃用具"),
+	CleanBowl         UMETA(DisplayName = "乾淨的碗"), // 水槽：髒碗 → 乾淨的碗
+
+	// 新的物品一律加在最後面，不要插在中間（已存檔的資源是用數字記錄的）
 };
 
 /** 一道菜的配方。 */

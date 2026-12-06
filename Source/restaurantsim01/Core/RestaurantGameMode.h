@@ -1,5 +1,5 @@
 // 餐廳 GameMode（組長維護）：餐廳評分與遊戲結束。
-// 規則（docs/PLAN.md「餐廳評分」）：初始 100；服務完一位客人 +5；紅狀態離開或給錯食物 -25；扣到 0 遊戲結束。
+// 規則（docs/PLAN.md「餐廳評分」）：初始 100、上限 100；服務完一位客人 +5；紅狀態離開或給錯食物 -25；扣到 0 遊戲結束。
 // 客人系統（ian）在對應時機呼叫 ReportCustomerServed / ReportCustomerFailed 即可。
 
 #pragma once
@@ -20,9 +20,9 @@ public:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Restaurant|Rating")
 	int32 InitialRating = 100;
 
-	/** 0 = 不設上限（企劃沒有規定上限） */
+	/** 評分上限（企劃：100）。0 = 不設上限 */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Restaurant|Rating", meta = (ClampMin = "0"))
-	int32 MaxRating = 0;
+	int32 MaxRating = 100;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Restaurant|Rating")
 	int32 ServedBonus = 5;

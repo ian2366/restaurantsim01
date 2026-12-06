@@ -48,6 +48,11 @@ function Test-RuleMatch($rel, $rule) {
 
 # Returns $null when the current member may modify $rel (repo-relative, forward slashes), otherwise the reason.
 function Get-PathViolation($ctx, $rel) {
+    # Own paths win over shared ones (e.g. Source/restaurantsim01/Systems/ inside the shared Source/).
+    # Rules come from HEAD's owners.json, so members still cannot grant themselves new paths.
+    foreach ($rule in $ctx.Me.paths) {
+        if (Test-RuleMatch $rel $rule) { return $null }
+    }
     foreach ($p in $ctx.Owners.members.PSObject.Properties) {
         if ($p.Name -eq $ctx.MeName) { continue }
         foreach ($rule in $p.Value.paths) {
