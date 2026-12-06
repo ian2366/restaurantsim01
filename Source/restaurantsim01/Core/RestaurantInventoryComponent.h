@@ -9,6 +9,7 @@
 #include "RestaurantInventoryComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnRestaurantInventoryChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnRestaurantSelectedSlotChanged, int32, SelectedSlot);
 
 UCLASS(ClassGroup = (Restaurant), meta = (BlueprintSpawnableComponent))
 class RESTAURANTSIM01_API URestaurantInventoryComponent : public UActorComponent
@@ -50,12 +51,41 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Inventory")
 	bool IsFull() const { return !Slots.Contains(ERestaurantItem::None); }
 
+	/** 直接設定某一格（Item 可以是 None 代表清空） */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Inventory")
+	bool SetItemAt(int32 SlotIndex, ERestaurantItem Item);
+
+	// ---- 目前選取的格子：互動時「手上拿的東西」就是這一格 ----
+
+	/** 選取的格子變動時觸發（UI 用來畫選取框） */
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Inventory")
+	FOnRestaurantSelectedSlotChanged OnSelectedSlotChanged;
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Inventory")
+	int32 GetSelectedSlot() const { return SelectedSlot; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Inventory")
+	ERestaurantItem GetSelectedItem() const { return GetItemAt(SelectedSlot); }
+
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Inventory")
+	void SetSelectedSlot(int32 SlotIndex);
+
+	/** 選下一格 / 上一格（循環） */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Inventory")
+	void SelectNextSlot();
+
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Inventory")
+	void SelectPreviousSlot();
+
 protected:
 	virtual void BeginPlay() override;
 
 private:
 	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Inventory")
 	TArray<ERestaurantItem> Slots;
+
+	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Inventory")
+	int32 SelectedSlot = 0;
 
 	void EnsureSlots();
 };
