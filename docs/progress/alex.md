@@ -18,9 +18,11 @@
 - [x] Unreal MCP + EditorToolset（Claude 可以直接操作開著的 UE）
 - [x] VR 輸入：右手光線 + 扳機互動、揮拳傷害、物品欄切換格子（C++ 元件，已掛到 `BP_RestaurantPawn`）
 
+- [x] PICO（Android）打包：第一個 APK 打包成功（arm64、Android 10 以上、OpenXR、`pvr.app.type=vr`）
+- [x] 修 hook：組員可以改自己 `Source/` 底下的資料夾；新增 `CleanBowl`；評分上限 100（ian 的需求）
+
 ## 進行中
-- [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔）
-- [ ] PICO（Android）打包設定
+- [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用打包出來的 APK）
 
 ## 遇到的問題 / 需要協助
 - 我沒有 VR 裝置，只能做一般 Play 測試。需要有 PICO 頭盔的組員幫忙做 VR 測試（移動、抓取、出拳）。
