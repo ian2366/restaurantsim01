@@ -1,6 +1,6 @@
 # CLAUDE.md — restaurantsim01 團隊協作規則
 
-這是多人協作的 VR 餐廳模擬遊戲（Unreal Engine 5.8 · OpenXR · PICO）。
+這是多人協作的 VR 餐廳模擬遊戲（Unreal Engine 5.8.4 · OpenXR · PICO）。
 每位組員都可能用自己的 Claude 在這個 repo 工作。**你（Claude）只能動目前使用者負責的區塊。**
 
 ## 1. 先確認你在幫誰工作
@@ -95,7 +95,7 @@ git switch <名字>/<功能>          # 5. 切回自己的分支，或開新分�
 
 ## 7. 專案資訊
 
-- 引擎：UE 5.8，VR 用 OpenXR，外加 PICO 控制器插件。
+- 引擎：UE 5.8.4，VR 用 OpenXR，外加 PICO 控制器插件。
 - `Intermediate/`、`Saved/`、`DerivedDataCache/`、`Binaries/` 是自動產生的，不要 commit。
 - 模板資料夾（`XRFramework`、`XRMannequins`、`LevelPrototyping`、`VRSpectator`、`Weapons`）
   屬於共用區塊，要客製化請複製到自己的區塊再改。
