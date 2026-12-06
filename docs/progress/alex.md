@@ -11,12 +11,16 @@
 - [x] 共用 C++（`Source/restaurantsim01/Core/`）：物品類型、配方、可互動介面、物品欄、餐廳評分 GameMode
 - [x] `Build.cs` 加入 `EnhancedInput`、`HeadMountedDisplay`、`UMG`、`Slate`、`SlateCore`
 
+- [x] `Content/Core/`：`BP_RestaurantPawn`（複製 `BP_XRPawn`，加上物品欄元件）、`BP_RestaurantGameMode`（繼承 `RestaurantGameMode`）
+- [x] 專案預設 GameMode 改為 `BP_RestaurantGameMode`
+
 ## 進行中
-- [ ] VR Pawn 基底與 PICO 控制器輸入設定
+- [ ] PICO 控制器輸入設定（互動、出拳）
 - [ ] 主地圖整合（15m × 10m，照 PLAN 配置）
 - [ ] PICO（Android）打包設定
 
 ## 遇到的問題 / 需要協助
+- 我沒有 VR 裝置，只能做一般 Play 測試。需要有 PICO 頭盔的組員幫忙做 VR 測試（移動、抓取、出拳）。
 
 ## 更新日期
 2026-12-07
