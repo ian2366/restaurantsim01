@@ -23,3 +23,12 @@
 - 主地圖 `Content/Maps/` 由 alex 整合；大家先在 `Content/Developers/<代號>/` 裡用自己的測試地圖開發。
 - `Content/` 底下各區塊的資料夾由負責人第一次放資源時自己建立；`Source/restaurantsim01/` 底下的 C++ 資料夾已經建好了。
 - C++ 的寫法規則見 [`CLAUDE.md`](../CLAUDE.md) 第 3.1 節。`.Build.cs` 和共用介面由 alex 負責，需要時請找他。
+- 共用 C++ 放在 `Source/restaurantsim01/Core/`（alex 維護），大家直接 include 來用：
+
+  | 檔案 | 內容 | 主要使用者 |
+  |---|---|---|
+  | `Core/RestaurantTypes.h` | `ERestaurantItem`（所有食材、菜色、咖啡、髒碗、打掃用具）、`FRestaurantRecipe` | 全部 |
+  | `Core/RestaurantRecipeLibrary.h` | 配方查詢：`FindDish`、`CanPlaceInAssembly`、`GetChoppedResult`、`GetWashedResult`、`IsDish` | neil（組裝區、砧板、水槽）、ian（點餐） |
+  | `Core/RestaurantInteractable.h` | 可互動介面 `IRestaurantInteractable`：`GetInteractionText`、`CanInteract`、`Interact` | neil（冰箱、水槽…）、ian（客人） |
+  | `Core/RestaurantInventoryComponent.h` | 玩家物品欄（5 格、不可疊加、`OnInventoryChanged` 事件） | kuoyc（物品欄 UI） |
+  | `Core/RestaurantGameMode.h` | 餐廳評分：`ReportCustomerServed`（+5）、`ReportCustomerFailed`（-25）、`OnRatingChanged`、`OnGameOver` | ian（客人）、kuoyc（評分條） |
