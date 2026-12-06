@@ -1,6 +1,6 @@
 # restaurantsim01 — VR 餐廳模擬遊戲
 
-Unreal Engine 5.8 · OpenXR · PICO
+Unreal Engine 5.8.4 · OpenXR · PICO
 
 ## 第一次取得專案
 
@@ -12,7 +12,10 @@ git config core.hooksPath .githooks   # 啟用團隊規則檢查（必做）
 git config user.email "<你在 .claude/owners.json 登記的 email>"
 ```
 
-用 UE 5.8 開啟 `restaurantsim01.uproject`。
+專案有 C++，需要先安裝 **Visual Studio**（含「使用 C++ 的遊戲開發」工作負載；用 VS 打開專案時，`.vsconfig` 會提示安裝缺少的元件）。
+
+用 UE 5.8.4 開啟 `restaurantsim01.uproject`，第一次打開時 UE 會問要不要編譯模組，按 **Yes**。
+如果編譯失敗：在 `restaurantsim01.uproject` 上按右鍵 → Generate Visual Studio project files，再用 VS 打開 `restaurantsim01.sln` 編譯。
 
 ## 協作規則
 

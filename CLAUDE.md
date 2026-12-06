@@ -1,6 +1,6 @@
 # CLAUDE.md — restaurantsim01 團隊協作規則
 
-這是多人協作的 VR 餐廳模擬遊戲（Unreal Engine 5.8 · OpenXR · PICO）。
+這是多人協作的 VR 餐廳模擬遊戲（Unreal Engine 5.8.4 · OpenXR · PICO）。
 每位組員都可能用自己的 Claude 在這個 repo 工作。**你（Claude）只能動目前使用者負責的區塊。**
 
 ## 1. 先確認你在幫誰工作
@@ -41,6 +41,26 @@
 - 檔案被別人鎖住 → 不要改，告訴使用者是誰鎖的。
 - 不要用 `git lfs unlock --force` 解別人的鎖。
 - 主地圖（`Content/Maps/`）是共用區塊。個人測試請用自己的地圖，例如 `Content/Developers/<名字>/Maps/`。
+
+## 3.1 C++ 程式碼（Source/）
+
+- 專案只有一個模組 `restaurantsim01`。每個人的 C++ 只放在自己的資料夾：
+
+  | 組員 | 資料夾 |
+  |---|---|
+  | ian | `Source/restaurantsim01/Systems/` |
+  | neil | `Source/restaurantsim01/Interaction/` |
+  | kuoyc | `Source/restaurantsim01/UI/`、`Source/restaurantsim01/Economy/` |
+
+- UE 的 New C++ Class：Class Type **不要選 Public / Private**，Path 填自己的資料夾。
+  `.h` 和 `.cpp` 放在同一個資料夾，不要再建 `Public/`、`Private/`。
+- include 別人資料夾的檔案時，路徑從模組根目錄開始寫，例如 `#include "Systems/OrderManager.h"`。
+  可以 include、繼承、呼叫別人的類別，但不能改別人的檔案。
+- `.Build.cs`、`.Target.cs`、模組主檔（`restaurantsim01.h/.cpp`）和 `Source/` 底下其他沒分配的路徑都是共用區塊。
+  需要新增模組相依（例如 `UMG`、`EnhancedInput`）或共用介面，請找組長。
+- 改到 header（新增類別、`UPROPERTY`、`UFUNCTION`）時，建議關掉 UE、用 Visual Studio 編譯；Live Coding 容易出錯。
+- pull 到別人的 C++ 變更後要重新編譯：打開 `.uproject`，UE 問要不要重建模組時按 Yes。
+- `*.sln`、`*.slnx`、`Binaries/`、`Intermediate/` 是自動產生的，不要 commit。
 
 ## 4. 分支規則
 
@@ -95,7 +115,7 @@ git switch <名字>/<功能>          # 5. 切回自己的分支，或開新分�
 
 ## 7. 專案資訊
 
-- 引擎：UE 5.8，VR 用 OpenXR，外加 PICO 控制器插件。
+- 引擎：UE 5.8.4，VR 用 OpenXR，外加 PICO 控制器插件。
 - `Intermediate/`、`Saved/`、`DerivedDataCache/`、`Binaries/` 是自動產生的，不要 commit。
 - 模板資料夾（`XRFramework`、`XRMannequins`、`LevelPrototyping`、`VRSpectator`、`Weapons`）
   屬於共用區塊，要客製化請複製到自己的區塊再改。
