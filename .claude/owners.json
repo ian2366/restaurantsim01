@@ -18,6 +18,7 @@
       "lead": false,
       "paths": [
         "Content/Systems/",
+        "Source/restaurantsim01/Systems/",
         "Content/Developers/ian/",
         "docs/progress/ian.md"
       ]
@@ -30,6 +31,7 @@
       "paths": [
         "Content/Interaction/",
         "Content/Environment/",
+        "Source/restaurantsim01/Interaction/",
         "Content/Developers/neil/",
         "docs/progress/neil.md"
       ]
@@ -42,6 +44,8 @@
       "paths": [
         "Content/UI/",
         "Content/Economy/",
+        "Source/restaurantsim01/UI/",
+        "Source/restaurantsim01/Economy/",
         "Content/Developers/kuoyc/",
         "docs/progress/kuoyc.md"
       ]
