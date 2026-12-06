@@ -14,9 +14,12 @@
 - [x] `Content/Core/`：`BP_RestaurantPawn`（複製 `BP_XRPawn`，加上物品欄元件）、`BP_RestaurantGameMode`（繼承 `RestaurantGameMode`）
 - [x] 專案預設 GameMode 改為 `BP_RestaurantGameMode`
 
+- [x] 主地圖 `Content/Maps/L_Restaurant`（15m × 10m 方塊配置，照 PLAN）
+- [x] Unreal MCP + EditorToolset（Claude 可以直接操作開著的 UE）
+- [x] VR 輸入：右手光線 + 扳機互動、揮拳傷害、物品欄切換格子（C++ 元件，已掛到 `BP_RestaurantPawn`）
+
 ## 進行中
-- [ ] PICO 控制器輸入設定（互動、出拳）
-- [ ] 主地圖整合（15m × 10m，照 PLAN 配置）
+- [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔）
 - [ ] PICO（Android）打包設定
 
 ## 遇到的問題 / 需要協助

@@ -32,3 +32,11 @@
   | `Core/RestaurantInteractable.h` | 可互動介面 `IRestaurantInteractable`：`GetInteractionText`、`CanInteract`、`Interact` | neil（冰箱、水槽…）、ian（客人） |
   | `Core/RestaurantInventoryComponent.h` | 玩家物品欄（5 格、不可疊加、`OnInventoryChanged` 事件） | kuoyc（物品欄 UI） |
   | `Core/RestaurantGameMode.h` | 餐廳評分：`ReportCustomerServed`（+5）、`ReportCustomerFailed`（-25）、`OnRatingChanged`、`OnGameOver` | ian（客人）、kuoyc（評分條） |
+  | `Core/RestaurantPointerComponent.h` | 右手光線：指到實作 `IRestaurantInteractable` 的東西就記為目前目標，`OnHoverChanged` 事件 | kuoyc（互動提示 UI） |
+  | `Core/RestaurantPunchComponent.h` | 揮拳判定：手速 ≥ 200 cm/s 碰到 Pawn 就 `ApplyDamage` 25 | ian（客人受傷） |
+  | `Core/RestaurantPlayerInputComponent.h` | 按鍵：右扳機/E 互動、右 A/Tab 下一格、左 X/Q 上一格 | — |
+
+- 玩家（`Content/Core/BP_RestaurantPawn`）已經掛好以上元件，大家要接的方式：
+  - **可互動的東西**（冰箱、水槽、砧板、食材格、客人…）：實作 `IRestaurantInteractable`。玩家「手上拿的東西」就是物品欄目前選的那格，`Interact` 回傳值會放回那一格。物件要有碰撞（Visibility 通道要擋住），光線才指得到。
+  - **客人受傷**：覆寫 `TakeDamage` 或綁 `OnTakeAnyDamage`，每拳 25。
+  - **物品欄 UI**：綁 `URestaurantInventoryComponent` 的 `OnInventoryChanged`、`OnSelectedSlotChanged`。
