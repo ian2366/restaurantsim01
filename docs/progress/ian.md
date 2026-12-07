@@ -13,9 +13,12 @@
   - 移動：客人從門口（`CustomerSpawner` 的位置）滑到排隊點／座位，吃完滑回門口才消失（`WalkSpeed` 150 cm/s）。之後的走路動畫用 `IsMoving()` 判斷
   - 吃飯：餐點到齊後坐著吃 5 秒（`EatDuration`）才離開，吃的時候不收東西、不會不耐煩
   - 髒碗：吃完留在桌上，拿走前那個座位不能坐
-  - 被打：一拳 25，100 血，打死留血漬、不扣分
+  - 被打：一拳 25，100 血，打死留血漬、不扣分；倒在原地 1 秒（`DeathDelay`）才消失，動畫藍圖用 `IsDead()`
   - 點餐單：`OrderSubsystem` 記錄所有單，文字「2 號桌：蛋炒飯 + 咖啡」
+  - 凝視客人約 1 秒展開完整點單（#9）：`OnOrderExpanded(Customer, bExpanded)`，UI 由 kuoyc 做
   - 關卡：一關 10 分鐘；時間到過關、評分扣到 0 失敗
+  - 結算統計（#13）：服務完成、紅燈離開、給錯、打倒的次數，存活時間
+  - 桌上的菜可以換成 rayyo 的模型（#6）：`AServingSpot` 的 `ItemMeshes`、`BowlMesh`
   - 測試用主控台指令 `restaurant.*`（見下面）
 
 ## 進行中
@@ -57,11 +60,11 @@
 
 | 類別 | 是什麼 | 誰會用到 |
 |---|---|---|
-| `ACustomer` | 客人。實作 `IRestaurantInteractable`：光線指著按扳機就把手上的東西給他 | 全部 |
+| `ACustomer` | 客人。實作 `IRestaurantInteractable`（光線指著按扳機就把手上的東西給他）和 `IRestaurantGazeTarget`（凝視展開點單） | 全部 |
 | `ACustomerSpawner` | 放在場景裡：生客人、排隊、座位、髒碗。放了它就會自動開始一關 | alex（主地圖） |
-| `AServingSpot` | 桌上的上菜點（Spawner 自動生成）。`PlaceItem(Item)` = 把東西放到桌上給客人 | neil |
+| `AServingSpot` | 桌上的上菜點（Spawner 自動生成）。`PlaceItem(Item)` = 把東西放到桌上給客人；`ItemMeshes`、`BowlMesh` 設定桌上的模型 | neil、rayyo |
 | `ADirtyBowl` | 桌上的髒碗。空手按扳機 → 物品欄拿到 `DirtyBowl`、座位空出來 | neil |
-| `URestaurantLevelSubsystem` | 一關 10 分鐘倒數、過關／失敗 | kuoyc |
+| `URestaurantLevelSubsystem` | 一關 10 分鐘倒數、過關／失敗、結算統計 | kuoyc |
 | `UOrderSubsystem` | 點餐單 | 做點餐架的人 |
 | `UItemNameLibrary` | 物品中文名稱 | kuoyc |
 | `UOrderBubbleWidget` | 頭上氣泡的父類別（`WBP_OrderBubble` 繼承它） | — |
@@ -82,8 +85,13 @@
 - 評分條：綁 `ARestaurantGameMode` 的 `OnRatingChanged(NewRating, Delta)`。
 - 倒數計時：`URestaurantLevelSubsystem` 的 `GetRemainingTime()`（秒）。
 - 結算畫面：綁 `URestaurantLevelSubsystem` 的 `OnLevelEnded(Result)`，`Result` 是 `Cleared`（過關）或 `Failed`（失敗）。
-- 客人狀態：`IsMoving()`（走路中）、`IsSeated()`（坐著）、`IsEating()`（吃飯中）。動畫藍圖也用這些。
-- 剩下的耐心（凝視展開完整點單用，PLAN 5.4）：`GetRemainingPatience()`（再幾秒變紅燈離開）、`GetPatienceRatio()`（0～1，耐心條用）、`GetMoodTimeRemaining()`（目前燈號還剩幾秒）。都是 BlueprintPure，每幀讀就好。
+  - 統計（#13）：`GetServedCount()`（服務完成）、`GetRanOutCount()`（紅燈離開）、`GetWrongItemCount()`（給錯）、
+    `GetKilledCount()`（打倒）、`GetElapsedTime()`（存活秒數，暫停不算）。關卡結束後數字停住，開始新的一關歸零。
+- 客人狀態：`IsMoving()`（走路中）、`IsSeated()`（坐著）、`IsEating()`（吃飯中）、`IsDead()`（被打倒）。動畫藍圖也用這些。
+- 完整點單（#9，PLAN 5.4）：綁客人的 `OnOrderExpanded(Customer, bExpanded)`，true 顯示、false 收起（視線移開、開始吃、離開都會收起）。
+  - 內容：`GetOrderText()`（「蛋炒飯 + 咖啡」）、`WantsCoffee()`、`IsDishDelivered()`、`IsCoffeeDelivered()`、`GetTableNumber()`
+  - 剩下的耐心：`GetRemainingPatience()`（再幾秒變紅燈離開）、`GetPatienceRatio()`（0～1，耐心條用）、`GetMoodTimeRemaining()`（目前燈號還剩幾秒）。都是 BlueprintPure，每幀讀就好。
+  - 想知道現在是不是展開的：`IsOrderExpanded()`。凝視提示文字是「查看點單」。
 - 客人血條：綁 `ACustomer` 的 `OnHealthChanged`（第一次被打才顯示）；心情顏色綁 `OnMoodChanged`。
 - 點餐架／點餐單：`UOrderSubsystem` 的 `OnOrderAdded`、`OnOrderRemoved`，文字用 `GetOrderText(Order)`。
 
@@ -97,7 +105,7 @@
 | `restaurant.RemoveBowl 1` | 拿走 1 號桌的髒碗 |
 | `restaurant.LevelTime 30` | 這一關剩下的時間改成 30 秒 |
 | `restaurant.Orders` | 列出所有點餐單 |
-| `restaurant.Status` | 分數、時間、排隊、每桌狀態 |
+| `restaurant.Status` | 分數、時間、排隊、結算統計、每桌狀態 |
 | `restaurant.GiveMe EggFriedRice` | 把一個物品放進玩家物品欄（名稱用上面表格的英文代號），用來測試光線給東西 |
 | `restaurant.Debug 0` | 關掉畫面左上角的測試訊息 |
 

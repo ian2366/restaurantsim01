@@ -64,10 +64,7 @@ void ACustomer::ShowOrderBubble()
 	}
 
 	// 企劃：頭上氣泡顯示要的餐點，有點咖啡就加上「+ 咖啡」
-	const FText Text = bWantsCoffee
-		? FText::Format(LOCTEXT("BubbleWithCoffee", "{0} + {1}"), OrderedDishName, UItemNameLibrary::GetItemDisplayName(ERestaurantItem::Coffee))
-		: OrderedDishName;
-	Bubble->SetOrderText(Text);
+	Bubble->SetOrderText(GetOrderText());
 
 	OrderBubble->SetVisibility(true);
 	FaceBubbleToPlayer();
@@ -76,6 +73,17 @@ void ACustomer::ShowOrderBubble()
 void ACustomer::HideOrderBubble()
 {
 	OrderBubble->SetVisibility(false);
+}
+
+FText ACustomer::GetOrderText() const
+{
+	if (!HasOrdered())
+	{
+		return FText::GetEmpty();
+	}
+	return bWantsCoffee
+		? FText::Format(LOCTEXT("OrderWithCoffee", "{0} + {1}"), OrderedDishName, UItemNameLibrary::GetItemDisplayName(ERestaurantItem::Coffee))
+		: OrderedDishName;
 }
 
 void ACustomer::FaceBubbleToPlayer()
@@ -372,7 +380,7 @@ bool ACustomer::ReceiveItem(ERestaurantItem Item)
 	{
 		RestaurantDebug::Print(FString::Printf(TEXT("Table %d got WRONG item %s"), GetTableNumber(),
 			*UItemNameLibrary::GetItemCodeName(Item)), FColor::Red);
-		ReportFailed(); // 企劃：給錯食物 -25
+		ReportFailed(ECustomerLeaveReason::WrongItem); // 企劃：給錯食物 -25
 		if (bLeaveOnWrongItem)
 		{
 			Leave(ECustomerLeaveReason::WrongItem);
@@ -402,9 +410,10 @@ void ACustomer::StartEating()
 	}
 	bEating = true;
 
-	// 餐點到齊：不再不耐煩、氣泡收起來、點餐單拿掉，馬上 +5（吃到一半關卡結束也算分）
+	// 餐點到齊：不再不耐煩、氣泡和展開的點單收起來、點餐單拿掉，馬上 +5（吃到一半關卡結束也算分）
 	GetWorldTimerManager().ClearTimer(MoodTimer);
 	HideOrderBubble();
+	SetOrderExpanded(false);
 	if (UOrderSubsystem* Orders = GetWorld()->GetSubsystem<UOrderSubsystem>())
 	{
 		Orders->RemoveOrder(this);
@@ -460,6 +469,48 @@ ERestaurantItem ACustomer::Interact_Implementation(APawn* InteractingPawn, ERest
 	return ReceiveItem(HeldItem) ? ERestaurantItem::None : HeldItem;
 }
 
+// ---------------------------------------------------------------- alex 的凝視介面（展開完整點單）
+
+bool ACustomer::CanGaze_Implementation(APawn* Viewer) const
+{
+	// 入座點好餐、還沒開始吃才有點單可以看
+	return !bLeaving && !bEating && bSeated && HasOrdered();
+}
+
+FText ACustomer::GetGazeText_Implementation(APawn* Viewer) const
+{
+	return LOCTEXT("ViewOrder", "查看點單");
+}
+
+void ACustomer::OnGazeTriggered_Implementation(APawn* Viewer)
+{
+	SetOrderExpanded(true);
+}
+
+void ACustomer::OnGazeEnd_Implementation(APawn* Viewer)
+{
+	SetOrderExpanded(false); // 視線移開就收起
+}
+
+void ACustomer::SetOrderExpanded(bool bExpanded)
+{
+	if (bExpanded && !CanGaze_Implementation(nullptr))
+	{
+		return;
+	}
+	if (bOrderExpanded == bExpanded)
+	{
+		return;
+	}
+	bOrderExpanded = bExpanded;
+	if (bExpanded)
+	{
+		RestaurantDebug::Print(FString::Printf(TEXT("Table %d order: %s (patience %.0f s)"), GetTableNumber(),
+			*GetOrderText().ToString(), GetRemainingPatience()), FColor::Cyan);
+	}
+	OnOrderExpanded.Broadcast(this, bExpanded);
+}
+
 // ---------------------------------------------------------------- 受傷、離開
 
 float ACustomer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser)
@@ -472,6 +523,7 @@ float ACustomer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
 
 	Health = FMath::Max(Health - Applied, 0.f);
 	RestaurantDebug::Print(FString::Printf(TEXT("%s hit, health %.0f"), *GetName(), Health), FColor::Red);
+	PlayHit(GetHitLocation(DamageCauser), DamageCauser);
 	OnHealthChanged.Broadcast(this, Health, MaxHealth);
 
 	if (Health <= 0.f)
@@ -481,8 +533,32 @@ float ACustomer::TakeDamage(float DamageAmount, FDamageEvent const& DamageEvent,
 	return Applied;
 }
 
+FVector ACustomer::GetHitLocation(const AActor* DamageCauser) const
+{
+	// 膠囊表面朝向出拳的人那一側，胸口高度
+	const UCapsuleComponent* Capsule = GetCapsuleComponent();
+	const FVector Center = GetActorLocation();
+	FVector Direction = DamageCauser ? DamageCauser->GetActorLocation() - Center : FVector::ZeroVector;
+	Direction.Z = 0.f;
+	if (!Direction.Normalize())
+	{
+		Direction = GetActorForwardVector();
+	}
+	return Center + Direction * Capsule->GetScaledCapsuleRadius()
+		+ FVector(0.f, 0.f, Capsule->GetScaledCapsuleHalfHeight() * 0.4f);
+}
+
+void ACustomer::PlayHit_Implementation(FVector HitLocation, AActor* DamageCauser)
+{
+}
+
 void ACustomer::Die()
 {
+	// 倒地：停在原地、關掉碰撞（光線、凝視、拳頭都打不到了），過 DeathDelay 秒再消失（見 PlayLeave）
+	bDead = true;
+	bMoving = false;
+	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+
 	// 企劃：打死客人地上留血漬，不扣店家分數。
 	if (BloodStainClass)
 	{
@@ -501,11 +577,19 @@ void ACustomer::ReportServed() const
 	}
 }
 
-void ACustomer::ReportFailed() const
+void ACustomer::ReportFailed(ECustomerLeaveReason Reason) const
 {
 	if (URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>())
 	{
-		Level->ReportCustomerFailed(); // GameMode -25
+		Level->ReportCustomerFailed(Reason); // GameMode -25，結算統計 +1
+	}
+}
+
+void ACustomer::ReportKilled() const
+{
+	if (URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>())
+	{
+		Level->ReportCustomerKilled(); // 不扣分，結算統計 +1
 	}
 }
 
@@ -520,6 +604,7 @@ void ACustomer::Leave(ECustomerLeaveReason Reason)
 	GetWorldTimerManager().ClearTimer(OrderTimer);
 	GetWorldTimerManager().ClearTimer(EatTimer);
 	HideOrderBubble();
+	SetOrderExpanded(false);
 	RestaurantDebug::Print(FString::Printf(TEXT("%s left: %s"), *GetName(), *UEnum::GetDisplayValueAsText(Reason).ToString()), FColor::Orange);
 
 	// 點餐單從點餐架拿掉
@@ -530,9 +615,13 @@ void ACustomer::Leave(ECustomerLeaveReason Reason)
 
 	if (Reason == ECustomerLeaveReason::RanOutOfPatience)
 	{
-		ReportFailed(); // -25（排隊中等到紅燈也算）
+		ReportFailed(Reason); // -25（排隊中等到紅燈也算）
 	}
-	// Served 在開始吃的時候已經 +5；WrongItem 已在 ReceiveItem 扣過分；Killed 不扣分。
+	else if (Reason == ECustomerLeaveReason::Killed)
+	{
+		ReportKilled(); // 不扣分，只記在結算統計
+	}
+	// Served 在開始吃的時候已經 +5；WrongItem 已在 ReceiveItem 扣過分。
 
 	OnLeft.Broadcast(this, Reason);
 	PlayLeave(Reason);
@@ -542,7 +631,15 @@ void ACustomer::PlayLeave_Implementation(ECustomerLeaveReason Reason)
 {
 	if (Reason == ECustomerLeaveReason::Killed)
 	{
-		Destroy(); // 被打死：直接消失（地上留血漬）
+		// 被打倒：倒在原地 DeathDelay 秒（播倒地動畫）再消失，地上留血漬
+		if (DeathDelay > 0.f)
+		{
+			SetLifeSpan(DeathDelay);
+		}
+		else
+		{
+			Destroy();
+		}
 		return;
 	}
 	// 其他：走回門口再消失

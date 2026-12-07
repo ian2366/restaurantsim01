@@ -4,13 +4,17 @@
 // 分工：
 //   - 評分（+5／-25、扣到 0）由 alex 的 ARestaurantGameMode 管，這裡不重複做。
 //   - 這裡管「時間」：時間到 → 過關（Cleared）；GameMode 評分扣到 0（OnGameOver）→ 失敗（Failed）。
-//   - 客人系統透過 ReportCustomerServed / ReportCustomerFailed 加減分：關卡結束後就不再加減分。
+//   - 客人系統透過 ReportCustomerServed / ReportCustomerFailed / ReportCustomerKilled 加減分和計數：
+//     關卡結束後就不再加減分，統計數字也停住。
 //
 // kuoyc：倒數計時用 GetRemainingTime，結算畫面綁 OnLevelEnded；評分條綁 GameMode 的 OnRatingChanged。
+//        結算畫面的統計（#13）：在 OnLevelEnded 時讀 GetServedCount / GetRanOutCount / GetWrongItemCount /
+//        GetKilledCount / GetElapsedTime。開始新的一關（StartLevel）時歸零。
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Systems/Customer.h"
 #include "RestaurantLevelSubsystem.generated.h"
 
 class ARestaurantGameMode;
@@ -52,13 +56,39 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
 	void SetRemainingTime(float Seconds);
 
-	// 服務完一位客人 → GameMode +5（關卡進行中才有效）
+	// 服務完一位客人（餐點送齊）→ GameMode +5、服務完成 +1（關卡進行中才有效）
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
 	void ReportCustomerServed();
 
-	// 紅燈離開／給錯食物 → GameMode -25（關卡進行中才有效）
+	// 紅燈離開（RanOutOfPatience）／給錯食物（WrongItem）→ GameMode -25、對應的次數 +1（關卡進行中才有效）
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
-	void ReportCustomerFailed();
+	void ReportCustomerFailed(ECustomerLeaveReason Reason);
+
+	// 客人被打倒 → 打倒 +1，不扣分（企劃）（關卡進行中才有效）
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
+	void ReportCustomerKilled();
+
+	// ---- 結算統計（kuoyc 的結算畫面用）----
+
+	// 服務完成的客人數（餐點送齊就算，不用等吃完）
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Level|Stats")
+	int32 GetServedCount() const { return ServedCount; }
+
+	// 等到紅燈離開的客人數（排隊中或坐著都算）
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Level|Stats")
+	int32 GetRanOutCount() const { return RanOutCount; }
+
+	// 給錯食物的次數
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Level|Stats")
+	int32 GetWrongItemCount() const { return WrongItemCount; }
+
+	// 打倒的客人數
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Level|Stats")
+	int32 GetKilledCount() const { return KilledCount; }
+
+	// 這一關撐了幾秒（存活時間）。進行中一直增加，關卡結束後停住；暫停的時間不算。
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Level|Stats")
+	float GetElapsedTime() const;
 
 	// 目前評分（從 GameMode 讀）。場景的 GameMode 不是 BP_RestaurantGameMode 的話回傳 -1。
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Level")
@@ -86,4 +116,12 @@ private:
 
 	ERestaurantLevelState LevelState = ERestaurantLevelState::NotStarted;
 	FTimerHandle LevelTimer;
+
+	// 結算統計
+	int32 ServedCount = 0;
+	int32 RanOutCount = 0;
+	int32 WrongItemCount = 0;
+	int32 KilledCount = 0;
+	double LevelStartTime = 0.0; // 開始的遊戲時間（GetTimeSeconds，暫停時不會走）
+	double LevelEndTime = 0.0;   // 結束的遊戲時間
 };
