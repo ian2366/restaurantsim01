@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/WidgetComponent.h"
+#include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/DamageEvents.h"
 #include "Engine/World.h"
@@ -18,9 +19,8 @@
 
 ACustomer::ACustomer()
 {
-	// 狀態用計時器切換；Tick 只用來讓氣泡轉向玩家，所以氣泡出現時才打開
+	// 狀態用計時器切換；Tick 用來移動和讓氣泡轉向玩家
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = false;
 
 	// alex 的右手光線用 Visibility 通道找互動目標，但 Pawn 的膠囊預設會讓 Visibility 穿過去 → 改成擋住
 	GetCapsuleComponent()->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block);
@@ -38,6 +38,7 @@ ACustomer::ACustomer()
 void ACustomer::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+	UpdateMovement(DeltaSeconds);
 	FaceBubbleToPlayer();
 }
 
@@ -45,6 +46,10 @@ void ACustomer::BeginPlay()
 {
 	Super::BeginPlay();
 	Health = MaxHealth;
+	ExitLocation = GetActorLocation(); // 生成的位置 = 門口
+
+	// 移動由我們自己滑過去，不用角色移動元件的重力和碰撞（不然會被別的客人、桌子卡住）
+	GetCharacterMovement()->DisableMovement();
 }
 
 // ---------------------------------------------------------------- 頭上氣泡
@@ -66,13 +71,11 @@ void ACustomer::ShowOrderBubble()
 
 	OrderBubble->SetVisibility(true);
 	FaceBubbleToPlayer();
-	SetActorTickEnabled(true);
 }
 
 void ACustomer::HideOrderBubble()
 {
 	OrderBubble->SetVisibility(false);
-	SetActorTickEnabled(false);
 }
 
 void ACustomer::FaceBubbleToPlayer()
@@ -123,6 +126,20 @@ void ACustomer::StartOrder(int32 InSeatIndex)
 	// 企劃：入座後排隊的耐心就結束了。先回到綠燈、暫停計時，等 OrderDelay 秒再點餐。
 	SetMood(ECustomerMood::Green, /*bStartTimer=*/false);
 
+	if (bMoving)
+	{
+		bOrderWhenArrived = true; // 還在走去座位：坐下了才開始算
+		return;
+	}
+	BeginOrderDelay();
+}
+
+void ACustomer::BeginOrderDelay()
+{
+	if (bLeaving)
+	{
+		return;
+	}
 	if (OrderDelay > 0.f)
 	{
 		GetWorldTimerManager().SetTimer(OrderTimer, this, &ACustomer::PlaceOrder, OrderDelay, false);
@@ -168,11 +185,89 @@ void ACustomer::PlaceOrder()
 	SetMood(ECustomerMood::Green);
 }
 
+// ---------------------------------------------------------------- 移動（滑過去）
+
 void ACustomer::MoveToSpot_Implementation(AActor* Spot)
 {
-	if (Spot)
+	if (!Spot || bLeaving)
 	{
-		TeleportTo(Spot->GetActorLocation(), Spot->GetActorRotation());
+		return;
+	}
+	// Target Point 放在地板上；角色的位置是膠囊中心，所以往上加半個膠囊高
+	FVector Target = Spot->GetActorLocation();
+	Target.Z += GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	MoveToLocation(Target, Spot->GetActorRotation(), /*bUseFinalRotation=*/true);
+}
+
+void ACustomer::MoveToLocation(const FVector& Location, const FRotator& FinalRotation, bool bUseFinalRotation)
+{
+	MoveTarget = Location;
+	MoveFinalRotation = FRotator(0.f, FinalRotation.Yaw, 0.f);
+	bHasFinalRotation = bUseFinalRotation;
+	bMoving = true;
+
+	if (WalkSpeed <= 0.f)
+	{
+		// 不走：瞬間移動
+		SetActorLocation(MoveTarget);
+		if (bHasFinalRotation)
+		{
+			SetActorRotation(MoveFinalRotation);
+		}
+		bMoving = false;
+		OnArrived();
+	}
+}
+
+void ACustomer::UpdateMovement(float DeltaSeconds)
+{
+	if (!bMoving)
+	{
+		return;
+	}
+
+	FVector Location = GetActorLocation();
+	FRotator Rotation = GetActorRotation();
+
+	// 1. 還沒到：一邊轉向前進方向，一邊等速滑過去
+	if (!Location.Equals(MoveTarget, 1.f))
+	{
+		const FVector Flat(MoveTarget.X - Location.X, MoveTarget.Y - Location.Y, 0.f);
+		if (!Flat.IsNearlyZero())
+		{
+			Rotation = FMath::RInterpConstantTo(Rotation, FRotator(0.f, Flat.Rotation().Yaw, 0.f), DeltaSeconds, TurnSpeed);
+		}
+		Location = FMath::VInterpConstantTo(Location, MoveTarget, DeltaSeconds, WalkSpeed);
+		SetActorLocationAndRotation(Location, Rotation);
+		return;
+	}
+
+	// 2. 到了：轉向座位／排隊點的方向
+	if (bHasFinalRotation && !Rotation.Equals(MoveFinalRotation, 1.f))
+	{
+		SetActorRotation(FMath::RInterpConstantTo(Rotation, MoveFinalRotation, DeltaSeconds, TurnSpeed));
+		return;
+	}
+	if (bHasFinalRotation)
+	{
+		SetActorRotation(MoveFinalRotation);
+	}
+
+	bMoving = false;
+	OnArrived();
+}
+
+void ACustomer::OnArrived()
+{
+	if (bDestroyWhenArrived)
+	{
+		Destroy(); // 走到門口了
+		return;
+	}
+	if (bOrderWhenArrived)
+	{
+		bOrderWhenArrived = false;
+		BeginOrderDelay(); // 坐下了，等 OrderDelay 秒點餐
 	}
 }
 
@@ -415,7 +510,15 @@ void ACustomer::Leave(ECustomerLeaveReason Reason)
 
 void ACustomer::PlayLeave_Implementation(ECustomerLeaveReason Reason)
 {
-	Destroy();
+	if (Reason == ECustomerLeaveReason::Killed)
+	{
+		Destroy(); // 被打死：直接消失（地上留血漬）
+		return;
+	}
+	// 其他：走回門口再消失
+	bOrderWhenArrived = false;
+	bDestroyWhenArrived = true;
+	MoveToLocation(ExitLocation, FRotator::ZeroRotator, /*bUseFinalRotation=*/false);
 }
 
 #undef LOCTEXT_NAMESPACE
