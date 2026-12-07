@@ -7,12 +7,14 @@
 //   - 排隊最多 MaxQueueLength 人；排隊時計時照跑，到紅燈就離開（扣分）
 //   - 排隊滿了：新客人直接不來，不扣分
 //   - 吃完的客人會在桌上留髒碗；髒碗沒拿走之前，這個座位不能坐
+//   - 每個座位的桌面自動放一個上菜點（AServingSpot）：把菜放到桌上 = 給客人
 #pragma once
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
 #include "Systems/Customer.h"
 #include "Systems/RestaurantLevelSubsystem.h"
+#include "Systems/ServingSpot.h"
 #include "CustomerSpawner.generated.h"
 
 USTRUCT(BlueprintType)
@@ -35,6 +37,10 @@ struct RESTAURANTSIM01_API FCustomerSeat
 	// 桌上還沒收走的髒碗（有的話這個座位不能坐）
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Seat")
 	TObjectPtr<AActor> DirtyBowl = nullptr;
+
+	// 桌上的上菜點（開始遊戲時自動在 TablePoint 生成）
+	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Seat")
+	TObjectPtr<AServingSpot> ServingSpot = nullptr;
 };
 
 UCLASS()
@@ -76,6 +82,10 @@ public:
 	// 客人吃完後留在桌上的髒碗。預設是 ADirtyBowl（扁圓柱替代品，可以用光線拿起來）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
 	TSubclassOf<AActor> DirtyBowlClass;
+
+	// 每個座位桌面上的上菜點（把菜放到桌上 = 給客人）。預設 AServingSpot；清空就不生成。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
+	TSubclassOf<AServingSpot> ServingSpotClass;
 
 	// 企劃：3 個座位。只能在場景裡的這個 Spawner 上設定。
 	UPROPERTY(EditInstanceOnly, BlueprintReadOnly, Category = "Restaurant|Spawner")

@@ -9,10 +9,14 @@
 //   restaurant.LevelTime 30     這一關剩下的時間改成 30 秒
 //   restaurant.Orders           列出點餐架上所有的單
 //   restaurant.Status           顯示分數、剩下時間、排隊人數、每張桌子的狀態
+//   restaurant.GiveMe EggFriedRice  把一個物品放進玩家的物品欄（測試光線給東西）
 
 #include "CoreMinimal.h"
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "Core/RestaurantInventoryComponent.h"
 #include "Systems/Customer.h"
 #include "Systems/CustomerSpawner.h"
 #include "Systems/ItemNameLibrary.h"
@@ -95,7 +99,7 @@ namespace
 			Customer->ReceiveItem(Dish);
 		}
 		// 客人收到菜就離開的話（沒點咖啡），不能再給咖啡
-		if ((What == TEXT("all") || What == TEXT("coffee")) && IsValid(Customer) && !Customer->IsLeaving())
+		if ((What == TEXT("all") || What == TEXT("coffee")) && IsValid(Customer) && !Customer->IsLeaving() && !Customer->IsEating())
 		{
 			if (bWantsCoffee || What == TEXT("coffee"))
 			{
@@ -187,7 +191,8 @@ namespace
 			if (IsValid(Seat.Occupant))
 			{
 				const ACustomer* C = Seat.Occupant;
-				State = C->HasOrdered()
+				State = C->IsEating() ? TEXT("eating")
+				: C->HasOrdered()
 					? FString::Printf(TEXT("%s, wants %s%s"), *UEnum::GetDisplayValueAsText(C->GetMood()).ToString(),
 						*ItemName(C->GetOrderedDish()), C->WantsCoffee() ? TEXT(" + Coffee") : TEXT(""))
 					: TEXT("seated, not ordered yet");
@@ -198,6 +203,31 @@ namespace
 			}
 			RestaurantDebug::Print(FString::Printf(TEXT("  Table %d: %s"), i + 1, *State), FColor::White);
 		}
+	}
+
+	void GiveMe(const TArray<FString>& Args, UWorld* World)
+	{
+		const UEnum* ItemEnum = StaticEnum<ERestaurantItem>();
+		const int64 Value = Args.Num() > 0 ? ItemEnum->GetValueByNameString(Args[0]) : INDEX_NONE;
+		if (Value == INDEX_NONE || Value == static_cast<int64>(ERestaurantItem::None))
+		{
+			RestaurantDebug::Print(TEXT("Usage: restaurant.GiveMe <Item>, e.g. EggFriedRice, Coffee, Salad"), FColor::Red);
+			return;
+		}
+		APawn* Pawn = UGameplayStatics::GetPlayerPawn(World, 0);
+		URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
+		if (!Inventory)
+		{
+			RestaurantDebug::Print(TEXT("Player has no inventory (is the pawn BP_RestaurantPawn?)"), FColor::Red);
+			return;
+		}
+		const ERestaurantItem Item = static_cast<ERestaurantItem>(Value);
+		if (!Inventory->AddItem(Item))
+		{
+			RestaurantDebug::Print(TEXT("Inventory is full"), FColor::Red);
+			return;
+		}
+		RestaurantDebug::Print(FString::Printf(TEXT("[cmd] Added %s to inventory"), *ItemName(Item)), FColor::Silver);
 	}
 
 	// 向 UE 註冊指令（程式載入時自動執行）
@@ -219,4 +249,7 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs GStatusCmd(TEXT("restaurant.Status"),
 		TEXT("restaurant.Status: show rating, time, queue and tables"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&Status));
+	FAutoConsoleCommandWithWorldAndArgs GGiveMeCmd(TEXT("restaurant.GiveMe"),
+		TEXT("restaurant.GiveMe <Item>: put an item (e.g. EggFriedRice) into the player's inventory"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&GiveMe));
 }

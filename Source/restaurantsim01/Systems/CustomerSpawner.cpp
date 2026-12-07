@@ -9,11 +9,24 @@ ACustomerSpawner::ACustomerSpawner()
 {
 	PrimaryActorTick.bCanEverTick = false;
 	DirtyBowlClass = ADirtyBowl::StaticClass();
+	ServingSpotClass = AServingSpot::StaticClass();
 }
 
 void ACustomerSpawner::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 每個座位的桌面放一個上菜點
+	if (ServingSpotClass)
+	{
+		for (FCustomerSeat& Seat : Seats)
+		{
+			if (Seat.TablePoint)
+			{
+				Seat.ServingSpot = GetWorld()->SpawnActor<AServingSpot>(ServingSpotClass, Seat.TablePoint->GetActorTransform());
+			}
+		}
+	}
 
 	if (URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>())
 	{
@@ -112,6 +125,10 @@ void ACustomerSpawner::SeatCustomer(ACustomer* Customer, int32 SeatIndex)
 	FCustomerSeat& Seat = Seats[SeatIndex];
 	Seat.Occupant = Customer;
 	Customer->MoveToSpot(Seat.SeatPoint);
+	if (Seat.ServingSpot)
+	{
+		Seat.ServingSpot->SetCustomer(Customer); // 要在 StartOrder 之前，才收得到點餐事件
+	}
 	Customer->StartOrder(SeatIndex);
 }
 

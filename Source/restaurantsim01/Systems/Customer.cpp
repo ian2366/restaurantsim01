@@ -226,9 +226,9 @@ void ACustomer::OnMoodTimerElapsed()
 
 bool ACustomer::ReceiveItem(ERestaurantItem Item)
 {
-	if (bLeaving || !bSeated || !HasOrdered() || Item == ERestaurantItem::None)
+	if (bLeaving || bEating || !bSeated || !HasOrdered() || Item == ERestaurantItem::None)
 	{
-		return false; // 排隊中、還沒點餐、正在離開、空手：不收，也不算給錯
+		return false; // 排隊中、還沒點餐、正在吃、正在離開、空手：不收，也不算給錯
 	}
 
 	bool bCorrect = false;
@@ -261,9 +261,51 @@ bool ACustomer::ReceiveItem(ERestaurantItem Item)
 	// 企劃：點咖啡的客人，菜和咖啡兩樣都給了才算完成
 	if (bDishDelivered && bCoffeeDelivered)
 	{
-		Leave(ECustomerLeaveReason::Served);
+		StartEating();
 	}
+	OnItemReceived.Broadcast(this, Item); // 在 StartEating 之後：上菜點收到時 IsEating() 已經是對的
 	return true;
+}
+
+// ---------------------------------------------------------------- 吃飯
+
+void ACustomer::StartEating()
+{
+	if (bLeaving || bEating)
+	{
+		return;
+	}
+	bEating = true;
+
+	// 餐點到齊：不再不耐煩、氣泡收起來、點餐單拿掉，馬上 +5（吃到一半關卡結束也算分）
+	GetWorldTimerManager().ClearTimer(MoodTimer);
+	HideOrderBubble();
+	if (UOrderSubsystem* Orders = GetWorld()->GetSubsystem<UOrderSubsystem>())
+	{
+		Orders->RemoveOrder(this);
+	}
+	ReportServed();
+	RestaurantDebug::Print(FString::Printf(TEXT("Table %d eating for %.0f s"), GetTableNumber(), EatDuration), FColor::Green);
+
+	PlayEat();
+
+	if (EatDuration > 0.f)
+	{
+		GetWorldTimerManager().SetTimer(EatTimer, this, &ACustomer::FinishEating, EatDuration, false);
+	}
+	else
+	{
+		FinishEating();
+	}
+}
+
+void ACustomer::FinishEating()
+{
+	Leave(ECustomerLeaveReason::Served); // 吃完離開 → Spawner 在桌上放髒碗
+}
+
+void ACustomer::PlayEat_Implementation()
+{
 }
 
 // ---------------------------------------------------------------- alex 的互動介面
@@ -275,8 +317,8 @@ FText ACustomer::GetInteractionText_Implementation(APawn* InteractingPawn, ERest
 
 bool ACustomer::CanInteract_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const
 {
-	// 坐下並且點好餐才收東西。髒碗、乾淨的碗、打掃用具不算「食物」，不能給客人。
-	return !bLeaving && bSeated && HasOrdered()
+	// 坐下並且點好餐、還沒開始吃才收東西。髒碗、乾淨的碗、打掃用具不算「食物」，不能給客人。
+	return !bLeaving && !bEating && bSeated && HasOrdered()
 		&& HeldItem != ERestaurantItem::None
 		&& HeldItem != ERestaurantItem::DirtyBowl
 		&& HeldItem != ERestaurantItem::CleanBowl
@@ -351,6 +393,7 @@ void ACustomer::Leave(ECustomerLeaveReason Reason)
 	bLeaving = true;
 	GetWorldTimerManager().ClearTimer(MoodTimer);
 	GetWorldTimerManager().ClearTimer(OrderTimer);
+	GetWorldTimerManager().ClearTimer(EatTimer);
 	HideOrderBubble();
 	RestaurantDebug::Print(FString::Printf(TEXT("%s left: %s"), *GetName(), *UEnum::GetDisplayValueAsText(Reason).ToString()), FColor::Orange);
 
@@ -360,15 +403,11 @@ void ACustomer::Leave(ECustomerLeaveReason Reason)
 		Orders->RemoveOrder(this);
 	}
 
-	if (Reason == ECustomerLeaveReason::Served)
-	{
-		ReportServed(); // +5
-	}
-	else if (Reason == ECustomerLeaveReason::RanOutOfPatience)
+	if (Reason == ECustomerLeaveReason::RanOutOfPatience)
 	{
 		ReportFailed(); // -25（排隊中等到紅燈也算）
 	}
-	// WrongItem 已在 ReceiveItem 扣過分；Killed 不扣分。
+	// Served 在開始吃的時候已經 +5；WrongItem 已在 ReceiveItem 扣過分；Killed 不扣分。
 
 	OnLeft.Broadcast(this, Reason);
 	PlayLeave(Reason);

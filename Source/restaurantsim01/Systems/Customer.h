@@ -1,5 +1,6 @@
 ﻿// 客人（ian）：到店後開始綠→黃→紅計時（排隊時也在算）、入座點餐、收餐判定、血量。
-// 流程：到店（排隊的耐心）→ 入座，等 OrderDelay 秒 → 點餐（換成等餐的耐心，重新從綠燈開始）→ 收到餐離開
+// 流程：到店（排隊的耐心）→ 入座，等 OrderDelay 秒 → 點餐（換成等餐的耐心，重新從綠燈開始）
+//       → 收到餐（+5）→ 吃 EatDuration 秒 → 離開，桌上留下髒碗
 //
 // 使用方式：建立藍圖子類別 BP_Customer（設定模型、動畫、BloodStainClass），交給 ACustomerSpawner 生成。
 // 頭上的點餐氣泡（OrderBubble 元件）是 C++ 建立的：在 BP_Customer 選 OrderBubble，Widget Class 選 WBP_OrderBubble。
@@ -41,6 +42,7 @@ enum class ECustomerLeaveReason : uint8
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnCustomerOrdered, ACustomer*, Customer, ERestaurantItem, Dish, bool, bWantsCoffee);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerMoodChanged, ACustomer*, Customer, ECustomerMood, NewMood);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnCustomerHealthChanged, ACustomer*, Customer, float, Health, float, MaxHealth);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerItemReceived, ACustomer*, Customer, ERestaurantItem, Item);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerLeft, ACustomer*, Customer, ECustomerLeaveReason, Reason);
 
 UCLASS()
@@ -115,6 +117,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	bool IsLeaving() const { return bLeaving; }
 
+	// 餐點都收到了，正在吃（吃完才離開）
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsEating() const { return bEating; }
+
 	// ---- 事件（UI、Spawner 綁定）----
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
 	FOnCustomerOrdered OnOrdered;
@@ -125,6 +131,10 @@ public:
 	// 第一次受傷時 UI 才顯示血條
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
 	FOnCustomerHealthChanged OnHealthChanged;
+
+	// 收下一樣對的東西（菜或咖啡）。上菜點用它把菜擺到桌上。
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
+	FOnCustomerItemReceived OnItemReceived;
 
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
 	FOnCustomerLeft OnLeft;
@@ -152,6 +162,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	float OrderDelay = 3.f;
 
+	// 企劃：餐點都收到後，坐著吃幾秒才離開（吃完桌上才留下髒碗）。這段時間不計時、不收東西。0 = 馬上離開。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	float EatDuration = 5.f;
+
 	// 被打死時在地上生成的血漬（rayyo／neil 做的藍圖）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	TSubclassOf<AActor> BloodStainClass;
@@ -163,7 +177,13 @@ protected:
 	UFUNCTION(BlueprintNativeEvent, Category = "Restaurant|Customer")
 	void PlayLeave(ECustomerLeaveReason Reason);
 
+	// 開始吃飯時的表現（播吃飯動畫、把菜放到桌上等）。預設什麼都不做；BP_Customer 可以覆寫。
+	UFUNCTION(BlueprintNativeEvent, Category = "Restaurant|Customer")
+	void PlayEat();
+
 private:
+	void StartEating();
+	void FinishEating();
 	void SetMood(ECustomerMood NewMood, bool bStartTimer = true);
 	void OnMoodTimerElapsed();
 	void PlaceOrder();
@@ -195,7 +215,9 @@ private:
 	bool bDishDelivered = false;
 	bool bCoffeeDelivered = false;
 	bool bLeaving = false;
+	bool bEating = false;
 	int32 SeatIndex = INDEX_NONE;
 	FTimerHandle MoodTimer;
 	FTimerHandle OrderTimer;
+	FTimerHandle EatTimer;
 };
