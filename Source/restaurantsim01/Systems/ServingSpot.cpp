@@ -27,28 +27,53 @@ AServingSpot::AServingSpot()
 	Area->SetHiddenInGame(true);
 
 	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (Cylinder.Succeeded())
+	{
+		PlaceholderMesh = Cylinder.Object;
+	}
 
-	// 盤子＋菜：直徑 24 cm、高 6 cm，放在桌面上（圓柱的中心在一半高度）
+	// 菜（位置、大小在 ShowItem 依「模型／替代品」設定）
 	DishMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DishMesh"));
 	DishMesh->SetupAttachment(RootComponent);
-	DishMesh->SetRelativeLocation(FVector(0.f, 0.f, 3.f));
-	DishMesh->SetRelativeScale3D(FVector(0.24f, 0.24f, 0.06f));
 	DishMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	DishMesh->SetVisibility(false);
 
-	// 咖啡杯：直徑 8 cm、高 10 cm，放在菜的右邊
+	// 碗：軸心在碗底中心，直接放在桌面上
+	Bowl = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Bowl"));
+	Bowl->SetupAttachment(RootComponent);
+	Bowl->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Bowl->SetVisibility(false);
+
+	// 咖啡：放在菜的右邊 20 cm
 	CoffeeMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CoffeeMesh"));
 	CoffeeMesh->SetupAttachment(RootComponent);
-	CoffeeMesh->SetRelativeLocation(FVector(0.f, 20.f, 5.f));
-	CoffeeMesh->SetRelativeScale3D(FVector(0.08f, 0.08f, 0.1f));
 	CoffeeMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CoffeeMesh->SetVisibility(false);
+}
 
-	if (Cylinder.Succeeded())
+bool AServingSpot::ShowItem(UStaticMeshComponent* Mesh, ERestaurantItem Item, const FVector2D& TableOffset,
+	float PlaceholderHeight, const FVector& PlaceholderScale, const FLinearColor& PlaceholderColor)
+{
+	const TObjectPtr<UStaticMesh>* Model = ItemMeshes.Find(Item);
+	const bool bUseModel = Model && *Model;
+	if (bUseModel)
 	{
-		DishMesh->SetStaticMesh(Cylinder.Object);
-		CoffeeMesh->SetStaticMesh(Cylinder.Object);
+		// rayyo 的模型：軸心在底部，放在桌面上、原本大小、用模型自己的材質
+		Mesh->SetStaticMesh(*Model);
+		Mesh->EmptyOverrideMaterials();
+		Mesh->SetRelativeLocation(FVector(TableOffset.X, TableOffset.Y, 0.f));
+		Mesh->SetRelativeScale3D(FVector::OneVector);
 	}
+	else
+	{
+		// 替代品：引擎的圓柱（中心在一半高度，100 cm 大），縮小後抬高一半
+		Mesh->SetStaticMesh(PlaceholderMesh);
+		Mesh->SetRelativeLocation(FVector(TableOffset.X, TableOffset.Y, PlaceholderHeight * 0.5f));
+		Mesh->SetRelativeScale3D(PlaceholderScale);
+		SetPlaceholderColor(Mesh, PlaceholderColor);
+	}
+	Mesh->SetVisibility(true);
+	return bUseModel;
 }
 
 // ---------------------------------------------------------------- 客人
@@ -89,12 +114,12 @@ void AServingSpot::HandleItemReceived(ACustomer* InCustomer, ERestaurantItem Ite
 	// 收下的東西擺在桌上，讓玩家看到「菜放上去了」
 	if (Item == ERestaurantItem::Coffee)
 	{
-		SetPlaceholderColor(CoffeeMesh, FLinearColor(0.25f, 0.12f, 0.05f)); // 咖啡色
-		CoffeeMesh->SetVisibility(true);
+		// 替代品：直徑 8 cm、高 10 cm，咖啡色
+		ShowItem(CoffeeMesh, Item, FVector2D(0.f, 20.f), 10.f, FVector(0.08f, 0.08f, 0.1f), FLinearColor(0.25f, 0.12f, 0.05f));
 	}
 	else
 	{
-		// 替代品顏色：每道菜不一樣，等之後換成真的模型
+		// 替代品：直徑 24 cm、高 6 cm，每道菜顏色不一樣
 		FLinearColor Color = FLinearColor::White;
 		switch (Item)
 		{
@@ -104,8 +129,14 @@ void AServingSpot::HandleItemReceived(ACustomer* InCustomer, ERestaurantItem Ite
 		case ERestaurantItem::Salad:            Color = FLinearColor(0.3f, 0.8f, 0.2f);  break; // 綠
 		default: break;
 		}
-		SetPlaceholderColor(DishMesh, Color);
-		DishMesh->SetVisibility(true);
+		const bool bModel = ShowItem(DishMesh, Item, FVector2D::ZeroVector, 6.f, FVector(0.24f, 0.24f, 0.06f), Color);
+
+		// 菜是模型的話，碗一起放上去（菜的模型不含碗）
+		if (bModel && BowlMesh)
+		{
+			Bowl->SetStaticMesh(BowlMesh);
+			Bowl->SetVisibility(true);
+		}
 	}
 	UpdatePointerCollision(); // 開始吃了就關掉光線
 }
@@ -122,13 +153,14 @@ void AServingSpot::HandleCustomerLeft(ACustomer* InCustomer, ECustomerLeaveReaso
 void AServingSpot::ClearTable()
 {
 	DishMesh->SetVisibility(false);
+	Bowl->SetVisibility(false);
 	CoffeeMesh->SetVisibility(false);
 }
 
 void AServingSpot::UpdatePointerCollision()
 {
 	// 只有客人在等餐時光線才指得到；其他時候讓光線穿過去，才拿得到桌上的髒碗
-	const bool bWaitingForFood = IsValid(Customer) && Customer->HasOrdered() && !Customer->IsEating() && !Customer->IsLeaving();
+	const bool bWaitingForFood = IsValid(Customer) && Customer->IsWaitingForFood();
 	Area->SetCollisionResponseToChannel(ECC_Visibility, bWaitingForFood ? ECR_Block : ECR_Ignore);
 }
 
@@ -162,7 +194,7 @@ bool AServingSpot::PlaceItem(ERestaurantItem Item)
 
 FVector AServingSpot::GetPlaceLocation() const
 {
-	return DishMesh->GetComponentLocation();
+	return GetActorLocation(); // 這個 Actor 就放在桌面上（TablePoint）
 }
 
 // ---------------------------------------------------------------- alex 的互動介面

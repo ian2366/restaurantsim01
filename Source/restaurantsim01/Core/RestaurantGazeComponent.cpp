@@ -20,6 +20,7 @@ URestaurantGazeComponent::URestaurantGazeComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
+	PrimaryComponentTick.bTickEvenWhenPaused = true; // 暫停選單也要能用凝視選
 }
 
 void URestaurantGazeComponent::BeginPlay()
@@ -183,6 +184,22 @@ void URestaurantGazeComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	if (GetWorld()->LineTraceSingleByChannel(Hit, Start, End, TraceChannel, Params))
 	{
 		UObject* Found = FindGazeTarget(Hit);
+		// 暫停中只能凝視暫停選單（Actor 有勾 Tick Even When Paused），冰箱、客人等都不會觸發
+		if (Found && GetWorld()->IsPaused())
+		{
+			const AActor* FoundActor = Cast<AActor>(Found);
+			if (!FoundActor)
+			{
+				if (const UActorComponent* FoundComponent = Cast<UActorComponent>(Found))
+				{
+					FoundActor = FoundComponent->GetOwner();
+				}
+			}
+			if (!FoundActor || !FoundActor->PrimaryActorTick.bTickEvenWhenPaused)
+			{
+				Found = nullptr;
+			}
+		}
 		if (Found && IRestaurantGazeTarget::Execute_CanGaze(Found, Viewer))
 		{
 			NewTarget = Found;

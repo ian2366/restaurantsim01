@@ -31,10 +31,11 @@
   | `Core/RestaurantRecipeLibrary.h` | 配方查詢：`FindDish`、`CanPlaceInAssembly`、`GetChoppedResult`、`GetWashedResult`、`IsDish` | neil（組裝區、砧板、水槽）、ian（點餐） |
   | `Core/RestaurantInteractable.h` | 可互動介面 `IRestaurantInteractable`：`GetInteractionText`、`CanInteract`、`Interact` | neil（冰箱、水槽…）、ian（客人） |
   | `Core/RestaurantInventoryComponent.h` | 玩家物品欄（5 格、不可疊加、`OnInventoryChanged` 事件） | kuoyc（物品欄 UI） |
-  | `Core/RestaurantGameMode.h` | 餐廳評分：`ReportCustomerServed`（+5）、`ReportCustomerFailed`（-25）、`OnRatingChanged`、`OnGameOver` | ian（客人）、kuoyc（評分條） |
+  | `Core/RestaurantItemComponent.h` | 實體物品標籤：掛在可以拿在手上的東西上，Details 設 `Item`。`GetItemOfActor(Actor)` 讀出是哪種物品（沒有元件就是 None），`SetItem` 改種類（切蔥、洗碗）並觸發 `OnItemChanged` | neil（可抓取的食材、料理、碗…）、ian（上菜點判斷放上來的是哪道菜） |
+  | `Core/RestaurantGameMode.h` | 餐廳評分：`ReportCustomerServed`（+5）、`ReportCustomerFailed`（-25）、`OnRatingChanged`、`OnGameOver`。暫停：`TogglePause`、`SetRestaurantPaused`、`IsRestaurantPaused`、`OnPauseChanged(bool)` | ian（客人）、kuoyc（評分條、暫停選單） |
   | `Core/RestaurantPointerComponent.h` | 右手光線：指到實作 `IRestaurantInteractable` 的東西就記為目前目標，`OnHoverChanged` 事件 | kuoyc（互動提示 UI） |
   | `Core/RestaurantPunchComponent.h` | 揮拳判定：手速 ≥ 200 cm/s 碰到 Pawn 就 `ApplyDamage` 25 | ian（客人受傷） |
-  | `Core/RestaurantPlayerInputComponent.h` | 按鍵：右扳機/E 互動、右 A/Tab 下一格、左 X/Q 上一格 | — |
+  | `Core/RestaurantPlayerInputComponent.h` | 按鍵：右扳機/E 互動、右 A/Tab 下一格、左 X/Q 上一格、左 Menu/M 暫停 | — |
   | `Core/RestaurantGazeTarget.h` | 凝視目標介面 `IRestaurantGazeTarget`：`CanGaze`、`GetGazeText`、`OnGazeBegin`／`OnGazeEnd`／`OnGazeTriggered`（看滿約 1 秒） | ian（客人展開點單）、kuoyc（選單按鈕） |
   | `Core/RestaurantGazeButtonComponent.h` | 現成的凝視按鈕（方塊範圍）：設 `Give Item` 看 1 秒就放進物品欄，或綁 `On Gaze Triggered` | neil（冰箱 6 個拿取鍵、咖啡機） |
   | `Core/RestaurantGazeComponent.h` | 玩家的凝視（PLAN 6.2）：從頭部打射線、計時、畫面中央準心。`GetGazeProgress()`（0～1）、`GetGazeText()`、`OnGazeTargetChanged` | kuoyc（凝視進度圈） |
@@ -47,4 +48,7 @@
   - **凝視**（冰箱拿取鍵、咖啡機、客人點單、選單）：最簡單是加一個 `Restaurant Gaze Button` 元件，擺到按鈕位置、調大小。
     要自己處理的（例如客人）就實作 `IRestaurantGazeTarget`。玩家身上的 `URestaurantGazeComponent` 會自動加上，不用另外掛。
     目標要擋 Visibility 通道，視線才打得到。
+  - **暫停選單**（PLAN 6.1）：選單鍵（PICO 左手 Menu、鍵盤 M）會暫停整個遊戲。綁 GameMode 的 `OnPauseChanged`：true 顯示選單、false 收起；
+    「繼續」按鈕呼叫 `TogglePause` 或 `SetRestaurantPaused(false)`。暫停中只有勾了 **Tick Even When Paused** 的 Actor 能被凝視
+    （Class Defaults → Actor Tick），暫停選單 Actor 記得勾。
   - **沒有頭盔時測試**：直接按 Play 就是電腦測試模式；看著凝視目標不動約 1 秒就會觸發，左上角會顯示凝視進度。

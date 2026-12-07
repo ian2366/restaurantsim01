@@ -1,6 +1,7 @@
 #include "Core/RestaurantPlayerInputComponent.h"
 
 #include "Core/RestaurantDesktopModeComponent.h"
+#include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPointerComponent.h"
@@ -20,6 +21,7 @@ URestaurantPlayerInputComponent::URestaurantPlayerInputComponent()
 	InteractKeys = { FKey(TEXT("PICO_Right_Trigger_Click")), EKeys::E };
 	NextSlotKeys = { FKey(TEXT("PICO_Right_A_Click")), EKeys::Tab };
 	PreviousSlotKeys = { FKey(TEXT("PICO_Left_X_Click")), EKeys::Q };
+	MenuKeys = { FKey(TEXT("PICO_Left_Menu_Click")), EKeys::M };
 }
 
 void URestaurantPlayerInputComponent::BeginPlay()
@@ -35,11 +37,14 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	InteractAction = MakeAction(TEXT("IA_Restaurant_Interact"));
 	NextSlotAction = MakeAction(TEXT("IA_Restaurant_NextSlot"));
 	PreviousSlotAction = MakeAction(TEXT("IA_Restaurant_PreviousSlot"));
+	MenuAction = MakeAction(TEXT("IA_Restaurant_Menu"));
+	MenuAction->bTriggerWhenPaused = true; // 暫停中也要能按選單鍵繼續
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Restaurant"));
 	for (const FKey& Key : InteractKeys)      { MappingContext->MapKey(InteractAction, Key); }
 	for (const FKey& Key : NextSlotKeys)      { MappingContext->MapKey(NextSlotAction, Key); }
 	for (const FKey& Key : PreviousSlotKeys)  { MappingContext->MapKey(PreviousSlotAction, Key); }
+	for (const FKey& Key : MenuKeys)          { MappingContext->MapKey(MenuAction, Key); }
 
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
@@ -99,7 +104,7 @@ void URestaurantPlayerInputComponent::Setup(APlayerController* PC)
 	InputComp->BindAction(InteractAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnInteract);
 	InputComp->BindAction(NextSlotAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnNextSlot);
 	InputComp->BindAction(PreviousSlotAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnPreviousSlot);
-	PC->PushInputComponent(InputComp);
+	InputComp->BindAction(MenuAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnMenu);	PC->PushInputComponent(InputComp);
 
 	BoundController = PC;
 }
@@ -168,6 +173,14 @@ void URestaurantPlayerInputComponent::OnNextSlot(const FInputActionValue& Value)
 	if (URestaurantInventoryComponent* Inventory = GetInventory())
 	{
 		Inventory->SelectNextSlot();
+	}
+}
+
+void URestaurantPlayerInputComponent::OnMenu(const FInputActionValue& Value)
+{
+	if (ARestaurantGameMode* GameMode = ARestaurantGameMode::GetRestaurantGameMode(this))
+	{
+		GameMode->TogglePause();
 	}
 }
 

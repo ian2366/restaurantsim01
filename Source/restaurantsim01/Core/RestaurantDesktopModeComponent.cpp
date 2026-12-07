@@ -15,6 +15,7 @@
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
 #include "StereoRendering.h"
+#include "UObject/UnrealType.h"
 
 namespace
 {
@@ -57,6 +58,7 @@ URestaurantDesktopModeComponent::URestaurantDesktopModeComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup = TG_PrePhysics;
+	PrimaryComponentTick.bTickEvenWhenPaused = true; // 暫停中還能轉視角，才能凝視暫停選單
 }
 
 bool URestaurantDesktopModeComponent::IsVRActive()
@@ -123,6 +125,13 @@ bool URestaurantDesktopModeComponent::TryActivate()
 	Yaw = Owner->GetActorRotation().Yaw;
 	Pitch = 0.f;
 
+	// 暫停時引擎預設不更新相機（VR 會自動更新，電腦沒有），這樣暫停中滑鼠轉視角畫面不會動
+	// （這個屬性是 protected、沒有 setter，藍圖可寫，所以用反射設定）
+	if (FBoolProperty* FullTickWhenPaused = FindFProperty<FBoolProperty>(APlayerController::StaticClass(), TEXT("bShouldPerformFullTickWhenPaused")))
+	{
+		FullTickWhenPaused->SetPropertyValue_InContainer(PC, true);
+	}
+
 	// 光線改從相機（畫面正中央）射出；從眼睛射出的光線看不到，所以隱藏，改畫準心
 	if (Pointer)
 	{
@@ -159,6 +168,16 @@ void URestaurantDesktopModeComponent::TickComponent(float DeltaTime, ELevelTick 
 	}
 
 	UpdateLook(PC);
+	if (GetWorld()->IsPaused())
+	{
+		// 暫停中：只能轉視角（凝視暫停選單），不能走路、出拳、切物品欄
+		if (bShowHelpText && GEngine)
+		{
+			GEngine->AddOnScreenDebugMessage(HelpMessageKey, 0.f, FColor::Yellow,
+				TEXT("[電腦測試模式] 暫停中｜M 繼續｜滑鼠 轉視角（可以凝視暫停選單）"));
+		}
+		return;
+	}
 	UpdateMove(PC, DeltaTime);
 	UpdateKeys(PC);
 	DrawHud();
@@ -304,7 +323,7 @@ void URestaurantDesktopModeComponent::DrawHud() const
 	}
 
 	GEngine->AddOnScreenDebugMessage(HelpMessageKey, 0.f, FColor::Cyan,
-		TEXT("[電腦測試模式] 滑鼠 轉視角｜WASD 走路（Shift 快跑）｜E 互動｜左鍵 出拳｜1～5 / Tab / Q 物品欄"));
+		TEXT("[電腦測試模式] 滑鼠 轉視角｜WASD 走路（Shift 快跑）｜E 互動｜左鍵 出拳｜1～5 / Tab / Q 物品欄｜M 暫停"));
 
 	const ERestaurantItem Held = Inventory ? Inventory->GetSelectedItem() : ERestaurantItem::None;
 	FString HoverText = TEXT("指著：（沒有可互動的東西）");

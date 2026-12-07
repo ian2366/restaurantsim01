@@ -4,6 +4,8 @@
 // 高度：Spawner、排隊點、座位點的位置都是「客人身體中心」（站著約離地 90 cm，坐著看椅子高度），
 //       桌面點放在桌面上（菜和髒碗放這裡）。
 // 場景裡放了 Spawner，開始遊戲時就會自動開始一關（10 分鐘，見 URestaurantLevelSubsystem）。
+// 時間到（打烊）：不再生客人、排隊的客人離開（不扣分），座位上的客人照常服務完；座位都空了 → 過關。
+// 評分扣到 0（失敗）：所有客人生氣離開。
 //
 // 企劃規則（2026-12-06 確認）：
 //   - 排隊最多 MaxQueueLength 人（12）；排隊時計時照跑，到紅燈就離開（扣分）
@@ -119,7 +121,13 @@ private:
 	void HandleBowlDestroyed(AActor* DestroyedActor);
 
 	UFUNCTION()
+	void HandleClosingStarted();
+
+	UFUNCTION()
 	void HandleLevelEnded(ERestaurantLevelState Result);
+
+	bool HasSeatedCustomer() const;
+	void CheckClosingFinished();
 
 	FTimerHandle SpawnTimer;
 

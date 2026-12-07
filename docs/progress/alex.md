@@ -40,15 +40,39 @@
   - `URestaurantGazeComponent`：玩家身上自動加上；從頭部打射線、畫面中央準心會變大變綠；UI 用 `GetGazeProgress()`
   - 測試：玩家正前方放一個 `Give Item = Coffee` 的凝視按鈕，看 1 秒物品欄拿到 1 杯咖啡（只觸發一次）
   - 用法寫在 `docs/TEAM.md` 的共用 C++ 表格
+- [x] 瞬移範圍（PLAN 7.4）：`L_Restaurant` 的 NavMeshBoundsVolume 收緊到餐廳地板（x 0～15m、y 0～10m、z -0.5～0.5m）
+  - 原本高度到 2m，櫃台、後牆櫃、凳子、冰箱頂面都會長出 NavMesh，可以瞬移上去；現在只有地板有
+  - 不含門外；廚房走道、排隊區都可以瞬移
+  - 客人移動不用 NavMesh，不受影響
+- [x] 暫停（PLAN 6.1 選單鍵）：`ARestaurantGameMode` 加 `TogglePause` / `SetRestaurantPaused` / `OnPauseChanged`
+  - 選單鍵：PICO 左手 Menu、鍵盤 M；暫停中也能按
+  - 暫停中凝視只對勾了 Tick Even When Paused 的 Actor（暫停選單）有效；電腦測試模式只能轉視角
+  - 暫停選單畫面由 kuoyc 做（綁 `OnPauseChanged`）
+- [x] 共用物品標籤 `Core/RestaurantItemComponent`（#3 第 3 點、#4）：實體物件標記是哪種 `ERestaurantItem`
+  - `GetItemOfActor`、`FindItemComponent`、`SetItem` + `OnItemChanged`
+  - 先做好備用：achen 在 #4 選 A/C（實體料理）時 neil、ian 直接用；選 B 也不影響任何東西
+- [x] 主地圖放入 neil 的冰箱、咖啡機（#15，已關閉）：
+  - 刪掉原本的冰箱、咖啡機方塊和文字標籤（咖啡櫃保留）
+  - `BP_Fridge` (1400, 955, 0)、`BP_CoffeeMachine` (1200, 955, 90)，Yaw -90 面向餐廳，放在 `Blockout/Counter`
+  - 電腦測試模式：冰箱 6 顆凝視按鈕、咖啡機招牌都能拿到東西
+- [x] 主地圖燈光（#17，neil 回報廚房和左下角太暗）：
+  - 原因：燈光資料是重新排版前建置的，一直沒重建；室內也沒有任何燈
+  - 新增 6 盞 Static 暖色點光源（`Lighting & Nav/Interior`）：廚房 2 盞 15 cd，座位、用餐區、排隊區、打掃用具區各 10 cd
+  - 太陽 10 → 5 lux，白色方塊比較有明暗；重新 Build Lighting
+  - Static 燈只在建置時烘焙，PICO 上沒有執行成本
+- [x] 關閉 #13（結算統計）：ian 的 getter 已經在 main，kuoyc 有缺再重開
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用打包出來的 APK）
 
-- [ ] 共用物品標籤（`URestaurantItemComponent`）：等 achen 在 #4 確認做好的菜是不是實體物件
+## 等其他人
+- [ ] 主地圖放水槽、組裝區、砧板、拖把架（#17）：等 neil 的 `neil/counter-stations` 合進 main
+- [ ] #4 第 1 題「做好的菜怎麼拿」：等 achen 決定（影響物品欄、`RestaurantItemComponent` 的用法）
+
 
 ## 遇到的問題 / 需要協助
 - **給 neil：** 主地圖的互動物件（水槽、冰箱…）位置以新的 `L_Restaurant` 方塊為準。
 - 我沒有 VR 裝置，只能做一般 Play 測試。需要有 PICO 頭盔的組員幫忙做 VR 測試（移動、抓取、出拳）。
 
 ## 更新日期
-2026-12-07
+2026-12-08
