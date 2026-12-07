@@ -1,5 +1,6 @@
 ﻿#include "UI/RestaurantUIStyle.h"
 
+#include "Components/TextBlock.h"
 #include "Engine/Font.h"
 #include "Misc/PackageName.h"
 #include "Styling/CoreStyle.h"
@@ -9,12 +10,21 @@ DEFINE_LOG_CATEGORY(LogRestaurantUI);
 
 const TCHAR* FRestaurantUIStyle::ProjectFontPath = TEXT("/Game/UI/Fonts/F_RestaurantUI.F_RestaurantUI");
 
-const FLinearColor FRestaurantUIStyle::PanelBackground(0.02f, 0.02f, 0.03f, 0.55f);
+const FLinearColor FRestaurantUIStyle::PanelBackground(0.02f, 0.02f, 0.03f, 0.82f);
 const FLinearColor FRestaurantUIStyle::TextPrimary(1.f, 1.f, 1.f, 1.f);
+const FLinearColor FRestaurantUIStyle::TextDim(0.7f, 0.7f, 0.72f, 1.f);
 const FLinearColor FRestaurantUIStyle::BarBackground(0.15f, 0.15f, 0.15f, 0.9f);
+const FLinearColor FRestaurantUIStyle::SlotBackground(0.1f, 0.1f, 0.12f, 0.96f);
+const FLinearColor FRestaurantUIStyle::Highlight(1.f, 0.85f, 0.1f, 1.f);
 const FLinearColor FRestaurantUIStyle::Good(0.15f, 0.85f, 0.25f, 1.f);
 const FLinearColor FRestaurantUIStyle::Warning(1.f, 0.78f, 0.05f, 1.f);
 const FLinearColor FRestaurantUIStyle::Danger(0.95f, 0.15f, 0.1f, 1.f);
+
+const FLinearColor FRestaurantUIStyle::ItemIngredient(0.95f, 0.55f, 0.15f, 1.f); // 橘
+const FLinearColor FRestaurantUIStyle::ItemPrepared(0.55f, 0.85f, 0.3f, 1.f);    // 淺綠
+const FLinearColor FRestaurantUIStyle::ItemDrink(0.6f, 0.38f, 0.22f, 1.f);       // 咖啡色
+const FLinearColor FRestaurantUIStyle::ItemDish(0.95f, 0.25f, 0.45f, 1.f);       // 桃紅
+const FLinearColor FRestaurantUIStyle::ItemOther(0.55f, 0.6f, 0.7f, 1.f);        // 灰藍
 
 namespace
 {
@@ -51,4 +61,62 @@ FSlateFontInfo FRestaurantUIStyle::GetFont(int32 Size, bool bBold)
 bool FRestaurantUIStyle::IsUsingProjectFont()
 {
 	return LoadProjectFont() != nullptr;
+}
+
+FSlateBrush FRestaurantUIStyle::MakeRoundedBrush(const FLinearColor& Color, float Radius, const FLinearColor& OutlineColor, float OutlineWidth)
+{
+	FSlateBrush Brush;
+	Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
+	Brush.TintColor = FSlateColor(Color);
+	Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+	Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
+	Brush.OutlineSettings.Color = FSlateColor(OutlineColor);
+	Brush.OutlineSettings.Width = OutlineWidth;
+	return Brush;
+}
+
+void FRestaurantUIStyle::StyleText(UTextBlock* Text, int32 FontSize, bool bBold)
+{
+	if (!Text)
+	{
+		return;
+	}
+	Text->SetFont(GetFont(FontSize, bBold));
+	Text->SetColorAndOpacity(FSlateColor(TextPrimary));
+	Text->SetShadowOffset(FVector2D(2.f, 2.f));
+	Text->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.8f));
+}
+
+FLinearColor FRestaurantUIStyle::GetItemCategoryColor(ERestaurantItem Item)
+{
+	using E = ERestaurantItem;
+	switch (Item)
+	{
+	case E::None:
+		return FLinearColor::Transparent;
+
+	case E::Egg:
+	case E::Scallion:
+	case E::Rice:
+	case E::Meat:
+	case E::Sauce:
+	case E::Vegetable:
+		return ItemIngredient;
+
+	case E::ChoppedScallion:
+	case E::WashedVegetable:
+		return ItemPrepared;
+
+	case E::Coffee:
+		return ItemDrink;
+
+	case E::EggFriedRice:
+	case E::BeefBrisketRice:
+	case E::SauceStirFryMeat:
+	case E::Salad:
+		return ItemDish;
+
+	default:
+		return ItemOther; // 髒碗、打掃用具、乾淨的碗，以及之後新增的物品
+	}
 }

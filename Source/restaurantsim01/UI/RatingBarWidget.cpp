@@ -19,8 +19,8 @@
 
 #define LOCTEXT_NAMESPACE "RestaurantRatingBar"
 
-// 上方 70 像素留給浮動文字，下方是評分面板
-const FVector2D URatingBarWidget::DesignSize(480.f, 180.f);
+// 上方 150 像素留給浮動文字（最多 3 層），下方 110 像素是評分面板
+const FVector2D URatingBarWidget::DesignSize(480.f, 260.f);
 
 namespace RatingBar
 {
@@ -29,23 +29,11 @@ namespace RatingBar
 	constexpr int32 ValueFontSize = 34;
 	constexpr int32 FloatFontSize = 36;
 
-	FSlateBrush MakeRoundedBrush(const FLinearColor& Color, float Radius)
-	{
-		FSlateBrush Brush;
-		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
-		Brush.TintColor = FSlateColor(Color);
-		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
-		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
-		return Brush;
-	}
-
-	void StyleText(UTextBlock* Text, int32 FontSize)
-	{
-		Text->SetFont(FRestaurantUIStyle::GetFont(FontSize, true));
-		Text->SetColorAndOpacity(FSlateColor(FRestaurantUIStyle::TextPrimary));
-		Text->SetShadowOffset(FVector2D(2.f, 2.f));
-		Text->SetShadowColorAndOpacity(FLinearColor(0.f, 0.f, 0.f, 0.8f));
-	}
+	// 浮動文字：第 0 層的中心在評分面板上緣再往上 22 像素（不會蓋到分數數字），每層再往上 42 像素
+	constexpr int32 LaneCount = 3;
+	constexpr float LaneHeight = 42.f;
+	constexpr float FirstLaneGap = 22.f;
+	constexpr float FloatX = 480.f - 70.f; // 對齊分數數字
 }
 
 TSharedRef<SWidget> URatingBarWidget::RebuildWidget()
@@ -73,7 +61,7 @@ void URatingBarWidget::BuildWidgetTree()
 	WidgetTree->RootWidget = Root;
 
 	UBorder* Panel = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Panel"));
-	Panel->SetBrush(RatingBar::MakeRoundedBrush(FRestaurantUIStyle::PanelBackground, 12.f));
+	Panel->SetBrush(FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::PanelBackground, 12.f));
 	Panel->SetPadding(FMargin(18.f, 10.f, 18.f, 16.f));
 	if (UOverlaySlot* PanelSlot = Root->AddChildToOverlay(Panel))
 	{
@@ -97,7 +85,7 @@ void URatingBarWidget::BuildWidgetTree()
 	}
 
 	UTextBlock* Title = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("Title"));
-	RatingBar::StyleText(Title, RatingBar::TitleFontSize);
+	FRestaurantUIStyle::StyleText(Title, RatingBar::TitleFontSize);
 	Title->SetText(LOCTEXT("Title", "餐廳評分"));
 	if (UHorizontalBoxSlot* TitleSlot = Header->AddChildToHorizontalBox(Title))
 	{
@@ -106,7 +94,7 @@ void URatingBarWidget::BuildWidgetTree()
 	}
 
 	ValueText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("ValueText"));
-	RatingBar::StyleText(ValueText, RatingBar::ValueFontSize);
+	FRestaurantUIStyle::StyleText(ValueText, RatingBar::ValueFontSize);
 	ValueText->SetJustification(ETextJustify::Right);
 	if (UHorizontalBoxSlot* ValueSlot = Header->AddChildToHorizontalBox(ValueText))
 	{
@@ -125,8 +113,8 @@ void URatingBarWidget::BuildWidgetTree()
 
 	Bar = WidgetTree->ConstructWidget<UProgressBar>(UProgressBar::StaticClass(), TEXT("Bar"));
 	FProgressBarStyle BarStyle = Bar->GetWidgetStyle();
-	BarStyle.BackgroundImage = RatingBar::MakeRoundedBrush(FRestaurantUIStyle::BarBackground, 8.f);
-	BarStyle.FillImage = RatingBar::MakeRoundedBrush(FLinearColor::White, 8.f); // 顏色由 FillColorAndOpacity 決定
+	BarStyle.BackgroundImage = FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::BarBackground, 8.f);
+	BarStyle.FillImage = FRestaurantUIStyle::MakeRoundedBrush(FLinearColor::White, 8.f); // 顏色由 FillColorAndOpacity 決定
 	BarStyle.MarqueeImage = BarStyle.FillImage;
 	Bar->SetWidgetStyle(BarStyle);
 	Bar->SetBarFillType(EProgressBarFillType::LeftToRight);
@@ -194,18 +182,11 @@ bool URatingBarWidget::TryBindGameMode()
 	return true;
 }
 
-void URatingBarWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+bool URatingBarWidget::TickHUD(float DeltaSeconds)
 {
-	Super::NativeTick(MyGeometry, InDeltaTime);
-
-	if (!TryBindGameMode())
+	if (TryBindGameMode() && !bSyncedAfterBeginPlay)
 	{
-		return;
-	}
-
-	// HUD 可能比 GameMode 的 BeginPlay 早建立：GameMode BeginPlay 之後再同步一次初始分數
-	if (!bSyncedAfterBeginPlay)
-	{
+		// HUD 可能比 GameMode 的 BeginPlay 早建立：GameMode BeginPlay 之後再同步一次初始分數
 		ARestaurantGameMode* GameMode = BoundGameMode.Get();
 		if (GameMode && GameMode->HasActorBegunPlay())
 		{
@@ -217,7 +198,10 @@ void URatingBarWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime
 		}
 	}
 
-	UpdateFloatingTexts(InDeltaTime);
+	const bool bAnimating = UpdateFloatingTexts(DeltaSeconds);
+	const bool bRedraw = bNeedsRedraw || bAnimating;
+	bNeedsRedraw = false;
+	return bRedraw;
 }
 
 void URatingBarWidget::HandleRatingChanged(int32 NewRating, int32 Delta)
@@ -246,6 +230,7 @@ void URatingBarWidget::SetRating(int32 NewRating, int32 Delta)
 	{
 		SpawnFloatingText(Delta);
 	}
+	bNeedsRedraw = true;
 }
 
 FLinearColor URatingBarWidget::GetRatingColor(int32 Rating) const
@@ -261,6 +246,20 @@ FLinearColor URatingBarWidget::GetRatingColor(int32 Rating) const
 	return FRestaurantUIStyle::Good;
 }
 
+int32 URatingBarWidget::FindFreeLane() const
+{
+	// 從最下面一層開始找沒有人用的；全部都有人用時，用最舊那個的層（它快消失了）
+	for (int32 Lane = 0; Lane < RatingBar::LaneCount; ++Lane)
+	{
+		const bool bUsed = FloatingTexts.ContainsByPredicate([Lane](const FFloatingText& F) { return F.Lane == Lane; });
+		if (!bUsed)
+		{
+			return Lane;
+		}
+	}
+	return FloatingTexts.Num() > 0 ? FloatingTexts[0].Lane : 0;
+}
+
 void URatingBarWidget::SpawnFloatingText(int32 Delta)
 {
 	if (!WidgetTree || !FloatLayer)
@@ -269,7 +268,7 @@ void URatingBarWidget::SpawnFloatingText(int32 Delta)
 	}
 
 	UTextBlock* Text = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
-	RatingBar::StyleText(Text, RatingBar::FloatFontSize);
+	FRestaurantUIStyle::StyleText(Text, RatingBar::FloatFontSize);
 	Text->SetText(FText::FromString(FString::Printf(TEXT("%+d"), Delta)));
 	Text->SetColorAndOpacity(FSlateColor(Delta > 0 ? FRestaurantUIStyle::Good : FRestaurantUIStyle::Danger));
 
@@ -281,19 +280,24 @@ void URatingBarWidget::SpawnFloatingText(int32 Delta)
 	TextSlot->SetAutoSize(true);
 	TextSlot->SetAlignment(FVector2D(0.5f, 0.5f));
 
-	// 從分數數字上方出發；同時有好幾個時錯開一點
+	// 從評分面板上方出發（不蓋到分數數字）；同時有好幾個時一層一層往上疊
 	FFloatingText Floating;
 	Floating.Text = Text;
-	Floating.Start = FVector2D(DesignSize.X - 70.f - 45.f * (FloatingTexts.Num() % 3), DesignSize.Y - RatingBar::PanelHeight + 5.f);
+	Floating.Lane = FindFreeLane();
+	const float PanelTop = DesignSize.Y - RatingBar::PanelHeight;
+	Floating.Start = FVector2D(RatingBar::FloatX, PanelTop - RatingBar::FirstLaneGap - RatingBar::LaneHeight * Floating.Lane);
 	TextSlot->SetPosition(Floating.Start);
 	FloatingTexts.Add(Floating);
+	bNeedsRedraw = true;
 
-	UE_LOG(LogRestaurantUI, Log, TEXT("RatingBar: floating text \"%s\" spawned (%s)"),
-		*Text->GetText().ToString(), Delta > 0 ? TEXT("green") : TEXT("red"));
+	UE_LOG(LogRestaurantUI, Log, TEXT("RatingBar: floating text \"%s\" spawned (%s, lane %d)"),
+		*Text->GetText().ToString(), Delta > 0 ? TEXT("green") : TEXT("red"), Floating.Lane);
 }
 
-void URatingBarWidget::UpdateFloatingTexts(float DeltaTime)
+bool URatingBarWidget::UpdateFloatingTexts(float DeltaTime)
 {
+	const bool bHadTexts = FloatingTexts.Num() > 0;
+
 	for (int32 Index = FloatingTexts.Num() - 1; Index >= 0; --Index)
 	{
 		FFloatingText& Floating = FloatingTexts[Index];
@@ -322,6 +326,9 @@ void URatingBarWidget::UpdateFloatingTexts(float DeltaTime)
 		const float Pop = 1.f + 0.3f * (1.f - FMath::Min(T * 5.f, 1.f));
 		Text->SetRenderScale(FVector2D(Pop, Pop));
 	}
+
+	// 有文字在播放（或剛好最後一個消失，要再畫一次把它清掉）就需要重繪
+	return bHadTexts;
 }
 
 #undef LOCTEXT_NAMESPACE

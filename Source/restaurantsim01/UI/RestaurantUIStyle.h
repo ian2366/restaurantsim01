@@ -1,14 +1,20 @@
-﻿// kuoyc：UI 共用的字型和顏色。不是 UCLASS，所有 UI Widget 直接呼叫。
+﻿// kuoyc：UI 共用的字型、顏色和小工具。不是 UCLASS，所有 UI Widget 直接呼叫。
 //
 // 字型：
 //   - 專案裡有 /Game/UI/Fonts/F_RestaurantUI（Font 資源，例如 Noto Sans TC 匯入後建立）就用它。
 //   - 沒有的話用引擎預設字型（Roboto + 引擎內建的中文 fallback）。編輯器、桌面模式都正常；
 //     PICO（Android）打包後中文可能變方塊，所以正式打包前要放上面的字型資源。詳見 docs/progress/kuoyc.md。
+//
+// 物品的中文名稱不放這裡：一律用 ian 的 UItemNameLibrary::GetItemDisplayName（打包後也是中文）。
 
 #pragma once
 
 #include "CoreMinimal.h"
 #include "Fonts/SlateFontInfo.h"
+#include "Styling/SlateBrush.h"
+#include "Core/RestaurantTypes.h"
+
+class UTextBlock;
 
 /** kuoyc 的 UI 共用 Log 分類。Output Log 篩選「LogRestaurantUI」 */
 RESTAURANTSIM01_API DECLARE_LOG_CATEGORY_EXTERN(LogRestaurantUI, Log, All);
@@ -24,11 +30,31 @@ struct RESTAURANTSIM01_API FRestaurantUIStyle
 	/** 目前是否用到專案字型（false = 引擎預設字型） */
 	static bool IsUsingProjectFont();
 
+	/** 圓角色塊。OutlineWidth > 0 時加外框 */
+	static FSlateBrush MakeRoundedBrush(const FLinearColor& Color, float Radius,
+		const FLinearColor& OutlineColor = FLinearColor::Transparent, float OutlineWidth = 0.f);
+
+	/** 套用 UI 字型、白字、陰影 */
+	static void StyleText(UTextBlock* Text, int32 FontSize, bool bBold = true);
+
 	// ---- 顏色 ----
-	static const FLinearColor PanelBackground; // 半透明深色底
+	static const FLinearColor PanelBackground; // 深色底（不能太透明：白牆前面字會看不清楚）
 	static const FLinearColor TextPrimary;     // 白字
+	static const FLinearColor TextDim;         // 灰字（次要資訊）
 	static const FLinearColor BarBackground;   // 進度條底色
+	static const FLinearColor SlotBackground;  // 物品欄格子底色
+	static const FLinearColor Highlight;       // 選取框（黃）
 	static const FLinearColor Good;            // 綠
 	static const FLinearColor Warning;         // 黃
 	static const FLinearColor Danger;          // 紅
+
+	// ---- 物品類別顏色（物品欄格子底下的色條） ----
+	static const FLinearColor ItemIngredient;  // 食材（冰箱拿的）
+	static const FLinearColor ItemPrepared;    // 處理過的食材（蔥末、洗過的菜）
+	static const FLinearColor ItemDrink;       // 飲料（咖啡）
+	static const FLinearColor ItemDish;        // 料理
+	static const FLinearColor ItemOther;       // 碗、打掃用具
+
+	/** 物品所屬類別的顏色。None 回傳透明 */
+	static FLinearColor GetItemCategoryColor(ERestaurantItem Item);
 };

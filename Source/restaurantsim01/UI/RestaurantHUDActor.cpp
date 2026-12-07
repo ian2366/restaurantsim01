@@ -1,13 +1,18 @@
 ﻿#include "UI/RestaurantHUDActor.h"
 
+#include "UI/InventoryBarWidget.h"
 #include "UI/RatingBarWidget.h"
 #include "UI/RestaurantUIStyle.h"
+#include "Core/RestaurantDesktopModeComponent.h"
 #include "Core/RestaurantGameMode.h"
+#include "Core/RestaurantInventoryComponent.h"
+#include "Systems/ItemNameLibrary.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "MotionControllerComponent.h"
 
 namespace RestaurantHUD
 {
@@ -25,6 +30,8 @@ namespace RestaurantHUD
 		Widget->SetReceivesDecals(false);
 		Widget->CanCharacterStepUpOn = ECB_No;
 		Widget->SetTickWhenOffscreen(true);
+		Widget->SetManuallyRedraw(true);                         // 不要每幀重繪：由 ARestaurantHUDActor 在需要時 RequestRedraw()
+		Widget->PrimaryComponentTick.bTickEvenWhenPaused = true; // 暫停中也要能重繪（動畫播完、暫停時物品欄變動）
 	}
 }
 
@@ -32,6 +39,7 @@ ARestaurantHUDActor::ARestaurantHUDActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PostPhysics;
+	PrimaryActorTick.bTickEvenWhenPaused = true;
 	SetCanBeDamaged(false);
 	SetActorEnableCollision(false);
 	bReplicates = false;
@@ -44,12 +52,19 @@ ARestaurantHUDActor::ARestaurantHUDActor()
 	RestaurantHUD::SetupWorldWidget(RatingPanel);
 	RatingPanel->SetWidgetClass(URatingBarWidget::StaticClass());
 	RatingPanel->SetDrawSize(URatingBarWidget::DesignSize);
+
+	InventoryPanel = CreateDefaultSubobject<UWidgetComponent>(TEXT("InventoryPanel"));
+	InventoryPanel->SetupAttachment(Root);
+	RestaurantHUD::SetupWorldWidget(InventoryPanel);
+	InventoryPanel->SetWidgetClass(UInventoryBarWidget::StaticClass());
+	InventoryPanel->SetDrawSize(UInventoryBarWidget::ComputeDesignSize(UInventoryBarWidget::DefaultSlotCount));
 }
 
 void ARestaurantHUDActor::BeginPlay()
 {
 	Super::BeginPlay();
-	ApplyPanelTransform(RatingPanel, RatingPanelOffset, RatingPanelWorldWidth, URatingBarWidget::DesignSize);
+	ApplyPanelTransform(RatingPanel, RatingPanelOffset, RatingPanelWorldWidth);
+	ApplyPanelTransform(InventoryPanel, InventoryDesktopOffset, InventoryDesktopWorldWidth);
 	TryAttachToPlayerCamera();
 }
 
@@ -64,31 +79,9 @@ void ARestaurantHUDActor::Tick(float DeltaSeconds)
 		TryAttachToPlayerCamera();
 	}
 
-	ApplyDebugRatingDelta();
-}
-
-void ARestaurantHUDActor::ApplyDebugRatingDelta()
-{
-	if (DebugRatingDelta == 0)
-	{
-		return;
-	}
-
-	const int32 Delta = DebugRatingDelta;
-	DebugRatingDelta = 0;
-
-#if !UE_BUILD_SHIPPING
-	if (ARestaurantGameMode* GameMode = ARestaurantGameMode::GetRestaurantGameMode(this))
-	{
-		const int32 Before = GameMode->GetRating();
-		GameMode->AddRating(Delta); // 走正式的路徑：GameMode -> OnRatingChanged -> 評分條
-		UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: AddRating(%+d), rating %d -> %d"), Delta, Before, GameMode->GetRating());
-	}
-	else
-	{
-		UE_LOG(LogRestaurantUI, Warning, TEXT("HUD debug: no ARestaurantGameMode, AddRating(%+d) ignored"), Delta);
-	}
-#endif
+	ApplyDebugActions();
+	UpdateWidgets(DeltaSeconds);
+	UpdateInventoryPlacement();
 }
 
 void ARestaurantHUDActor::TryAttachToPlayerCamera()
@@ -114,12 +107,141 @@ void ARestaurantHUDActor::TryAttachToPlayerCamera()
 	SetActorHiddenInGame(false);
 	AttachedPawn = Pawn;
 	AttachedCamera = Camera;
+	InventoryAttachParent.Reset(); // 換了 Pawn：物品欄重新找左手
 
-	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: attached to %s.%s (rating panel offset %s)"),
-		*Pawn->GetName(), *Camera->GetName(), *RatingPanelOffset.ToCompactString());
+	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: attached to %s.%s (rating panel offset %s, %.0f cm away)"),
+		*Pawn->GetName(), *Camera->GetName(), *RatingPanelOffset.ToCompactString(), RatingPanelOffset.Size());
 }
 
-void ARestaurantHUDActor::ApplyPanelTransform(UWidgetComponent* Panel, const FVector& Offset, float WorldWidth, const FVector2D& DrawSize)
+void ARestaurantHUDActor::UpdateWidgets(float DeltaSeconds)
+{
+	if (URatingBarWidget* Rating = GetRatingWidget())
+	{
+		if (Rating->TickHUD(DeltaSeconds))
+		{
+			RatingPanel->RequestRedraw();
+		}
+	}
+
+	if (UInventoryBarWidget* Inventory = GetInventoryWidget())
+	{
+		if (Inventory->TickHUD(DeltaSeconds))
+		{
+			InventoryPanel->RequestRedraw();
+		}
+
+		// 格數變了（alex 改 SlotCount）→ 調整 Draw Size，並重新算位置和大小
+		const FVector2D WantedSize = Inventory->GetDesignSize();
+		if (!InventoryPanel->GetDrawSize().Equals(WantedSize, 0.5))
+		{
+			InventoryPanel->SetDrawSize(WantedSize);
+			InventoryPanel->RequestRedraw();
+			InventoryAttachParent.Reset();
+		}
+	}
+}
+
+USceneComponent* ARestaurantHUDActor::FindLeftHandController(APawn* Pawn) const
+{
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+
+	// BP_RestaurantPawn 有 MotionControllerLeftGrip、MotionControllerLeftAim……
+	// 要的是 Grip（手握的位置），Aim 是指向用的，方向不同
+	TInlineComponentArray<UMotionControllerComponent*> Controllers(Pawn);
+	UMotionControllerComponent* Best = nullptr;
+	int32 BestScore = 0;
+	for (UMotionControllerComponent* Controller : Controllers)
+	{
+		const FString Source = Controller->MotionSource.ToString();
+		const FString Name = Controller->GetName();
+		int32 Score = 0;
+		if (Source.Equals(TEXT("Left"), ESearchCase::IgnoreCase) || Source.Equals(TEXT("LeftGrip"), ESearchCase::IgnoreCase))
+		{
+			Score += 2;
+		}
+		if (Name.Contains(TEXT("LeftGrip")))
+		{
+			Score += 1;
+		}
+		if (Score > BestScore)
+		{
+			Best = Controller;
+			BestScore = Score;
+		}
+	}
+	return Best;
+}
+
+void ARestaurantHUDActor::UpdateInventoryPlacement()
+{
+	APawn* Pawn = AttachedPawn.Get();
+	UCameraComponent* Camera = AttachedCamera.Get();
+	if (!Pawn || !Camera)
+	{
+		return;
+	}
+
+	// 有頭盔、而且不是電腦測試模式 → 左手腕；否則 → 相機前方
+	const bool bWantWrist = URestaurantDesktopModeComponent::IsVRActive()
+		&& !Pawn->FindComponentByClass<URestaurantDesktopModeComponent>();
+	USceneComponent* LeftHand = bWantWrist ? FindLeftHandController(Pawn) : nullptr;
+	USceneComponent* WantedParent = LeftHand ? LeftHand : Root.Get();
+
+	if (WantedParent != InventoryAttachParent.Get())
+	{
+		InventoryPanel->AttachToComponent(WantedParent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		bInventoryOnWrist = LeftHand != nullptr;
+		if (bInventoryOnWrist)
+		{
+			const FVector2D DrawSize = InventoryPanel->GetDrawSize();
+			InventoryPanel->SetRelativeLocation(InventoryWristOffset);
+			InventoryPanel->SetWorldScale3D(FVector(DrawSize.X > 0.f ? InventoryWristWorldWidth / DrawSize.X : 0.03f));
+		}
+		else
+		{
+			ApplyPanelTransform(InventoryPanel, InventoryDesktopOffset, InventoryDesktopWorldWidth);
+		}
+		InventoryAttachParent = WantedParent;
+
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: inventory panel on %s (%s)"),
+			bInventoryOnWrist ? TEXT("left wrist") : TEXT("camera"),
+			bInventoryOnWrist ? *WantedParent->GetName() : *FString::Printf(TEXT("offset %s, %.0f cm away"),
+				*InventoryDesktopOffset.ToCompactString(), InventoryDesktopOffset.Size()));
+	}
+
+	// 手腕上：位置跟著手，但永遠轉向玩家的眼睛（保持水平，字不會歪）
+	if (bInventoryOnWrist)
+	{
+		const FVector ToEyes = Camera->GetComponentLocation() - InventoryPanel->GetComponentLocation();
+		if (!ToEyes.IsNearlyZero())
+		{
+			InventoryPanel->SetWorldRotation(ToEyes.Rotation());
+		}
+	}
+}
+
+FVector ARestaurantHUDActor::GetInventorySlotWorldLocation(int32 SlotIndex) const
+{
+	UInventoryBarWidget* Widget = GetInventoryWidget();
+	if (!Widget || !InventoryPanel)
+	{
+		return GetActorLocation();
+	}
+
+	// UWidgetComponent 的換算（引擎 GetLocalHitLocation 的反向）：
+	//   Widget 像素 X = Pivot.X * 寬 - 本地 Y；Widget 像素 Y = Pivot.Y * 高 - 本地 Z
+	const int32 Clamped = FMath::Clamp(SlotIndex, 0, FMath::Max(Widget->GetSlotCount() - 1, 0));
+	const FVector2D Pixel = Widget->GetSlotCenter(Clamped);
+	const FVector2D DrawSize = InventoryPanel->GetDrawSize();
+	const FVector2D Pivot = InventoryPanel->GetPivot();
+	const FVector Local(0.f, Pivot.X * DrawSize.X - Pixel.X, Pivot.Y * DrawSize.Y - Pixel.Y);
+	return InventoryPanel->GetComponentTransform().TransformPosition(Local);
+}
+
+void ARestaurantHUDActor::ApplyPanelTransform(UWidgetComponent* Panel, const FVector& Offset, float WorldWidth)
 {
 	if (!Panel)
 	{
@@ -127,7 +249,118 @@ void ARestaurantHUDActor::ApplyPanelTransform(UWidgetComponent* Panel, const FVe
 	}
 
 	// 面板放在 Offset，正面朝向相機（WidgetComponent 的正面是 +X，所以轉向「指回相機」的方向）
+	const FVector2D DrawSize = Panel->GetDrawSize();
 	const FRotator FaceCamera = (-Offset).GetSafeNormal().Rotation();
 	const float Scale = DrawSize.X > 0.f ? WorldWidth / DrawSize.X : 0.05f;
 	Panel->SetRelativeTransform(FTransform(FaceCamera, Offset, FVector(Scale)));
+}
+
+URatingBarWidget* ARestaurantHUDActor::GetRatingWidget() const
+{
+	return RatingPanel ? Cast<URatingBarWidget>(RatingPanel->GetUserWidgetObject()) : nullptr;
+}
+
+UInventoryBarWidget* ARestaurantHUDActor::GetInventoryWidget() const
+{
+	return InventoryPanel ? Cast<UInventoryBarWidget>(InventoryPanel->GetUserWidgetObject()) : nullptr;
+}
+
+URestaurantInventoryComponent* ARestaurantHUDActor::GetPlayerInventory() const
+{
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	return Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
+}
+
+// ---- 測試用 ----
+
+void ARestaurantHUDActor::ApplyDebugActions()
+{
+	// 勾選框當按鈕用：先轉成要做的事，再全部歸零
+	int32 RatingDelta = DebugRatingDelta;
+	if (bDebugAddFive)
+	{
+		RatingDelta += 5;
+	}
+	if (bDebugSubtractTwentyFive)
+	{
+		RatingDelta -= 25;
+	}
+	ERestaurantItem GiveItem = DebugGiveItem;
+	if (bDebugGiveRandomItem && GiveItem == ERestaurantItem::None)
+	{
+		GiveItem = static_cast<ERestaurantItem>(FMath::RandRange(1, static_cast<int32>(ERestaurantItem::CleanBowl)));
+	}
+	const bool bLogSlots = bDebugLogSlotLocations;
+	const bool bClearSelected = bDebugClearSelectedSlot;
+	const bool bSelectNext = bDebugSelectNextSlot;
+
+	DebugRatingDelta = 0;
+	DebugGiveItem = ERestaurantItem::None;
+	bDebugLogSlotLocations = false;
+	bDebugAddFive = false;
+	bDebugSubtractTwentyFive = false;
+	bDebugGiveRandomItem = false;
+	bDebugClearSelectedSlot = false;
+	bDebugSelectNextSlot = false;
+
+#if !UE_BUILD_SHIPPING
+	if (bClearSelected || bSelectNext)
+	{
+		if (URestaurantInventoryComponent* Inventory = GetPlayerInventory())
+		{
+			if (bClearSelected)
+			{
+				const ERestaurantItem Taken = Inventory->TakeItemAt(Inventory->GetSelectedSlot());
+				UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: cleared slot %d (%s)"), Inventory->GetSelectedSlot() + 1, *UItemNameLibrary::GetItemCodeName(Taken));
+			}
+			if (bSelectNext)
+			{
+				Inventory->SelectNextSlot();
+			}
+		}
+	}
+
+	if (RatingDelta != 0)
+	{
+		if (ARestaurantGameMode* GameMode = ARestaurantGameMode::GetRestaurantGameMode(this))
+		{
+			const int32 Before = GameMode->GetRating();
+			GameMode->AddRating(RatingDelta); // 走正式的路徑：GameMode -> OnRatingChanged -> 評分條
+			UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: AddRating(%+d), rating %d -> %d"), RatingDelta, Before, GameMode->GetRating());
+		}
+		else
+		{
+			UE_LOG(LogRestaurantUI, Warning, TEXT("HUD debug: no ARestaurantGameMode, AddRating(%+d) ignored"), RatingDelta);
+		}
+	}
+
+	if (GiveItem != ERestaurantItem::None)
+	{
+		URestaurantInventoryComponent* Inventory = GetPlayerInventory();
+		const bool bAdded = Inventory && Inventory->AddItem(GiveItem); // 走正式的路徑：AddItem -> OnInventoryChanged -> 物品欄
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: AddItem(%s) %s"), *UItemNameLibrary::GetItemCodeName(GiveItem),
+			bAdded ? TEXT("ok") : (Inventory ? TEXT("failed (inventory full)") : TEXT("failed (no inventory)")));
+	}
+
+	if (bLogSlots)
+	{
+		const UInventoryBarWidget* Widget = GetInventoryWidget();
+		const int32 Count = Widget ? Widget->GetSlotCount() : 0;
+		for (int32 Index = 0; Index < Count; ++Index)
+		{
+			UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: inventory slot %d at %s"), Index + 1, *GetInventorySlotWorldLocation(Index).ToCompactString());
+		}
+		// 檢查左右沒有反：從相機看，第 1 格要在最後一格的左邊
+		UCameraComponent* Camera = AttachedCamera.Get();
+		if (Camera && Count > 1)
+		{
+			const FVector FirstToLast = GetInventorySlotWorldLocation(Count - 1) - GetInventorySlotWorldLocation(0);
+			const float Right = FVector::DotProduct(FirstToLast, Camera->GetRightVector());
+			UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: slot 1 -> slot %d is %.1f cm to the camera's right (%s), panel %.0f cm from camera, on wrist: %s"),
+				Count, Right, Right > 0.f ? TEXT("OK") : TEXT("MIRRORED"),
+				FVector::Distance(Camera->GetComponentLocation(), InventoryPanel->GetComponentLocation()),
+				bInventoryOnWrist ? TEXT("yes") : TEXT("no"));
+		}
+	}
+#endif
 }

@@ -1,0 +1,445 @@
+﻿#include "UI/InventoryBarWidget.h"
+
+#include "UI/RestaurantUIStyle.h"
+#include "Core/RestaurantInventoryComponent.h"
+#include "Systems/ItemNameLibrary.h"
+
+#include "Blueprint/WidgetTree.h"
+#include "Components/Border.h"
+#include "Components/CanvasPanel.h"
+#include "Components/CanvasPanelSlot.h"
+#include "Components/Image.h"
+#include "Components/Overlay.h"
+#include "Components/OverlaySlot.h"
+#include "Components/SizeBox.h"
+#include "Components/TextBlock.h"
+#include "Engine/Texture2D.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/PackageName.h"
+
+#define LOCTEXT_NAMESPACE "RestaurantInventoryBar"
+
+const TCHAR* UInventoryBarWidget::IconFolder = TEXT("/Game/UI/Icons");
+
+namespace InventoryBar
+{
+	// 版面（像素）：上方「手上：xxx」，下方一排格子。格子位置用固定數字算，
+	// GetSlotCenter() 和 ARestaurantHUDActor::GetInventorySlotWorldLocation() 也用同一組數字。
+	constexpr float SlotSize = 104.f;
+	constexpr float SlotGap = 12.f;
+	constexpr float PadX = 18.f;
+	constexpr float HeldAreaHeight = 50.f;   // 「手上：xxx」
+	constexpr float RowTop = HeldAreaHeight; // 格子底板的上緣
+	constexpr float RowPadY = 16.f;          // 底板上下留白（選取放大、彈跳時不會超出）
+	constexpr float SlotTop = RowTop + RowPadY;
+	constexpr float StripHeight = 8.f;
+
+	constexpr int32 HeldFontSize = 26;
+	constexpr int32 NumberFontSize = 16;
+	constexpr int32 NameFontSize = 22;
+	constexpr int32 NameWithIconFontSize = 15;
+
+	constexpr float EmptyOpacity = 0.45f;
+	constexpr float EmptySelectedOpacity = 0.75f;
+	constexpr float SelectedOutline = 4.f;
+}
+
+FVector2D UInventoryBarWidget::ComputeDesignSize(int32 SlotCount)
+{
+	using namespace InventoryBar;
+	const int32 Count = FMath::Max(SlotCount, 1);
+	const float Width = PadX * 2.f + Count * SlotSize + (Count - 1) * SlotGap;
+	const float Height = SlotTop + SlotSize + RowPadY;
+	return FVector2D(Width, Height);
+}
+
+FVector2D UInventoryBarWidget::GetSlotCenter(int32 SlotIndex) const
+{
+	using namespace InventoryBar;
+	return FVector2D(PadX + SlotIndex * (SlotSize + SlotGap) + SlotSize * 0.5f, SlotTop + SlotSize * 0.5f);
+}
+
+TSharedRef<SWidget> UInventoryBarWidget::RebuildWidget()
+{
+	if (!WidgetTree)
+	{
+		WidgetTree = NewObject<UWidgetTree>(this, TEXT("WidgetTree"), RF_Transient);
+	}
+	if (!WidgetTree->RootWidget)
+	{
+		BuildWidgetTree();
+	}
+	return Super::RebuildWidget();
+}
+
+void UInventoryBarWidget::BuildWidgetTree()
+{
+	// RootCanvas（固定座標，方便算格子在世界中的位置）
+	//  ├─ HeldPill（深色圓角底）→ HeldText：「手上：蛋炒飯」
+	//  ├─ Background：格子底板
+	//  └─ Slot 0..N-1：Frame（Border）→ Overlay [Icon、Name、Number、Strip]
+	RootCanvas = WidgetTree->ConstructWidget<UCanvasPanel>(UCanvasPanel::StaticClass(), TEXT("RootCanvas"));
+	WidgetTree->RootWidget = RootCanvas;
+
+	HeldPill = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("HeldPill"));
+	HeldPill->SetBrush(FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::PanelBackground, 18.f));
+	HeldPill->SetPadding(FMargin(16.f, 2.f, 16.f, 4.f));
+
+	HeldText = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass(), TEXT("HeldText"));
+	FRestaurantUIStyle::StyleText(HeldText, InventoryBar::HeldFontSize);
+	HeldText->SetJustification(ETextJustify::Center);
+	HeldPill->SetContent(HeldText);
+	if (UCanvasPanelSlot* HeldSlot = RootCanvas->AddChildToCanvas(HeldPill))
+	{
+		HeldSlot->SetAutoSize(true);
+		HeldSlot->SetAlignment(FVector2D(0.5f, 0.5f));
+	}
+
+	Background = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("Background"));
+	Background->SetBrush(FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::PanelBackground, 14.f));
+	RootCanvas->AddChildToCanvas(Background);
+
+	RebuildSlots(DefaultSlotCount);
+}
+
+void UInventoryBarWidget::RebuildSlots(int32 Count)
+{
+	using namespace InventoryBar;
+	if (!WidgetTree || !RootCanvas)
+	{
+		return;
+	}
+
+	for (FInventorySlotWidgets& Old : SlotWidgets)
+	{
+		if (Old.Frame)
+		{
+			Old.Frame->RemoveFromParent();
+		}
+	}
+	SlotWidgets.Reset();
+
+	Count = FMath::Max(Count, 1);
+	const FVector2D Size = ComputeDesignSize(Count);
+
+	if (UCanvasPanelSlot* HeldSlot = Cast<UCanvasPanelSlot>(HeldPill->Slot))
+	{
+		HeldSlot->SetPosition(FVector2D(Size.X * 0.5f, HeldAreaHeight * 0.5f - 2.f));
+	}
+	if (UCanvasPanelSlot* BackgroundSlot = Cast<UCanvasPanelSlot>(Background->Slot))
+	{
+		BackgroundSlot->SetPosition(FVector2D(0.f, RowTop));
+		BackgroundSlot->SetSize(FVector2D(Size.X, Size.Y - RowTop));
+		BackgroundSlot->SetZOrder(0);
+	}
+
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		FInventorySlotWidgets Widgets;
+
+		Widgets.Frame = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		Widgets.Frame->SetPadding(FMargin(0.f));
+		Widgets.Frame->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+		if (UCanvasPanelSlot* FrameSlot = RootCanvas->AddChildToCanvas(Widgets.Frame))
+		{
+			FrameSlot->SetPosition(FVector2D(PadX + Index * (SlotSize + SlotGap), SlotTop));
+			FrameSlot->SetSize(FVector2D(SlotSize, SlotSize));
+			FrameSlot->SetZOrder(1);
+		}
+
+		UOverlay* Content = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
+		Widgets.Frame->SetContent(Content);
+
+		// 圖示（有 T_Item_xxx 才顯示）
+		Widgets.Icon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
+		Widgets.Icon->SetDesiredSizeOverride(FVector2D(60.f, 60.f));
+		Widgets.Icon->SetVisibility(ESlateVisibility::Collapsed);
+		if (UOverlaySlot* IconSlot = Content->AddChildToOverlay(Widgets.Icon))
+		{
+			IconSlot->SetHorizontalAlignment(HAlign_Center);
+			IconSlot->SetVerticalAlignment(VAlign_Top);
+			IconSlot->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+		}
+
+		// 名稱
+		Widgets.Name = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		FRestaurantUIStyle::StyleText(Widgets.Name, NameFontSize);
+		Widgets.Name->SetJustification(ETextJustify::Center);
+		Widgets.Name->SetAutoWrapText(true);
+		if (UOverlaySlot* NameSlot = Content->AddChildToOverlay(Widgets.Name))
+		{
+			NameSlot->SetHorizontalAlignment(HAlign_Fill);
+			NameSlot->SetVerticalAlignment(VAlign_Center);
+			NameSlot->SetPadding(FMargin(6.f, 14.f, 6.f, StripHeight + 4.f));
+		}
+
+		// 編號（左上角）
+		Widgets.Number = WidgetTree->ConstructWidget<UTextBlock>(UTextBlock::StaticClass());
+		FRestaurantUIStyle::StyleText(Widgets.Number, NumberFontSize);
+		Widgets.Number->SetColorAndOpacity(FSlateColor(FRestaurantUIStyle::TextDim));
+		Widgets.Number->SetText(FText::AsNumber(Index + 1));
+		if (UOverlaySlot* NumberSlot = Content->AddChildToOverlay(Widgets.Number))
+		{
+			NumberSlot->SetHorizontalAlignment(HAlign_Left);
+			NumberSlot->SetVerticalAlignment(VAlign_Top);
+			NumberSlot->SetPadding(FMargin(8.f, 4.f, 0.f, 0.f));
+		}
+
+		// 類別顏色條（底部）
+		USizeBox* StripSize = WidgetTree->ConstructWidget<USizeBox>(USizeBox::StaticClass());
+		StripSize->SetHeightOverride(StripHeight);
+		Widgets.Strip = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass());
+		StripSize->SetContent(Widgets.Strip);
+		if (UOverlaySlot* StripSlot = Content->AddChildToOverlay(StripSize))
+		{
+			StripSlot->SetHorizontalAlignment(HAlign_Fill);
+			StripSlot->SetVerticalAlignment(VAlign_Bottom);
+			StripSlot->SetPadding(FMargin(8.f, 0.f, 8.f, 6.f));
+		}
+
+		SlotWidgets.Add(Widgets);
+	}
+
+	for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
+	{
+		RefreshSlot(Index, false);
+	}
+	RefreshSelection();
+	RefreshHeldText();
+}
+
+void UInventoryBarWidget::NativeDestruct()
+{
+	Unbind();
+	Super::NativeDestruct();
+}
+
+bool UInventoryBarWidget::TryBindInventory()
+{
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
+	if (Inventory == BoundInventory.Get())
+	{
+		return Inventory != nullptr;
+	}
+
+	Unbind();
+	if (!Inventory)
+	{
+		return false;
+	}
+
+	BoundInventory = Inventory;
+	Inventory->OnInventoryChanged.AddUniqueDynamic(this, &UInventoryBarWidget::HandleInventoryChanged);
+	Inventory->OnSelectedSlotChanged.AddUniqueDynamic(this, &UInventoryBarWidget::HandleSelectedSlotChanged);
+	SelectedSlot = Inventory->GetSelectedSlot();
+	RefreshAll(false);
+
+	UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: bound to %s.%s, %d slots, selected slot %d"),
+		*Pawn->GetName(), *Inventory->GetName(), SlotWidgets.Num(), SelectedSlot + 1);
+	return true;
+}
+
+void UInventoryBarWidget::Unbind()
+{
+	if (URestaurantInventoryComponent* Inventory = BoundInventory.Get())
+	{
+		Inventory->OnInventoryChanged.RemoveDynamic(this, &UInventoryBarWidget::HandleInventoryChanged);
+		Inventory->OnSelectedSlotChanged.RemoveDynamic(this, &UInventoryBarWidget::HandleSelectedSlotChanged);
+	}
+	BoundInventory.Reset();
+}
+
+bool UInventoryBarWidget::TickHUD(float DeltaSeconds)
+{
+	TryBindInventory();
+
+	bool bAnimating = false;
+	for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
+	{
+		FInventorySlotWidgets& Widgets = SlotWidgets[Index];
+		if (Widgets.PopRemaining > 0.f)
+		{
+			Widgets.PopRemaining = FMath::Max(Widgets.PopRemaining - DeltaSeconds, 0.f);
+			ApplySlotTransform(Index);
+			bAnimating = true; // 最後一幀（剛好歸零）也要畫，才會回到原本大小
+		}
+	}
+
+	const bool bRedraw = bNeedsRedraw || bAnimating;
+	bNeedsRedraw = false;
+	return bRedraw;
+}
+
+void UInventoryBarWidget::HandleInventoryChanged()
+{
+	RefreshAll(true);
+}
+
+void UInventoryBarWidget::HandleSelectedSlotChanged(int32 NewSelectedSlot)
+{
+	SelectedSlot = NewSelectedSlot;
+	RefreshSelection();
+	RefreshHeldText();
+	UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: selected slot %d (%s)"), SelectedSlot + 1,
+		BoundInventory.IsValid() ? *UItemNameLibrary::GetItemCodeName(BoundInventory->GetItemAt(SelectedSlot)) : TEXT("-"));
+}
+
+void UInventoryBarWidget::RefreshAll(bool bPopChanged)
+{
+	URestaurantInventoryComponent* Inventory = BoundInventory.Get();
+	if (Inventory)
+	{
+		const int32 Count = FMath::Max(Inventory->SlotCount, Inventory->GetSlots().Num());
+		if (Count != SlotWidgets.Num())
+		{
+			RebuildSlots(Count); // 格數不同（例如 alex 改了 SlotCount）就重建
+		}
+		SelectedSlot = Inventory->GetSelectedSlot();
+	}
+
+	for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
+	{
+		RefreshSlot(Index, bPopChanged);
+	}
+	RefreshSelection();
+	RefreshHeldText();
+}
+
+void UInventoryBarWidget::RefreshSlot(int32 SlotIndex, bool bPopIfChanged)
+{
+	using namespace InventoryBar;
+	if (!SlotWidgets.IsValidIndex(SlotIndex))
+	{
+		return;
+	}
+
+	FInventorySlotWidgets& Widgets = SlotWidgets[SlotIndex];
+	const ERestaurantItem Item = BoundInventory.IsValid() ? BoundInventory->GetItemAt(SlotIndex) : ERestaurantItem::None;
+	const bool bChanged = Item != Widgets.Item;
+
+	if (bChanged && bPopIfChanged)
+	{
+		UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: slot %d %s -> %s"), SlotIndex + 1,
+			*UItemNameLibrary::GetItemCodeName(Widgets.Item), *UItemNameLibrary::GetItemCodeName(Item));
+		Widgets.PopRemaining = PopDuration;
+	}
+	Widgets.Item = Item;
+
+	const bool bEmpty = Item == ERestaurantItem::None;
+	Widgets.Name->SetText(bEmpty ? FText::GetEmpty() : UItemNameLibrary::GetItemDisplayName(Item));
+	Widgets.Strip->SetBrush(FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::GetItemCategoryColor(Item), 3.f));
+	Widgets.Strip->SetVisibility(bEmpty ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
+
+	UTexture2D* Icon = bEmpty ? nullptr : FindIcon(Item);
+	if (Icon)
+	{
+		Widgets.Icon->SetBrushFromTexture(Icon);
+		Widgets.Icon->SetVisibility(ESlateVisibility::HitTestInvisible);
+		Widgets.Name->SetFont(FRestaurantUIStyle::GetFont(NameWithIconFontSize, true));
+		if (UOverlaySlot* NameSlot = Cast<UOverlaySlot>(Widgets.Name->Slot))
+		{
+			NameSlot->SetVerticalAlignment(VAlign_Bottom);
+		}
+	}
+	else
+	{
+		Widgets.Icon->SetVisibility(ESlateVisibility::Collapsed);
+		Widgets.Name->SetFont(FRestaurantUIStyle::GetFont(NameFontSize, true));
+		if (UOverlaySlot* NameSlot = Cast<UOverlaySlot>(Widgets.Name->Slot))
+		{
+			NameSlot->SetVerticalAlignment(VAlign_Center);
+		}
+	}
+
+	bNeedsRedraw = true;
+}
+
+void UInventoryBarWidget::RefreshSelection()
+{
+	using namespace InventoryBar;
+	for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
+	{
+		FInventorySlotWidgets& Widgets = SlotWidgets[Index];
+		const bool bSelected = Index == SelectedSlot;
+		const bool bEmpty = Widgets.Item == ERestaurantItem::None;
+
+		Widgets.Frame->SetBrush(bSelected
+			? FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::SlotBackground, 10.f, FRestaurantUIStyle::Highlight, SelectedOutline)
+			: FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::SlotBackground, 10.f));
+		Widgets.Frame->SetRenderOpacity(bEmpty ? (bSelected ? EmptySelectedOpacity : EmptyOpacity) : 1.f);
+		Widgets.Number->SetColorAndOpacity(FSlateColor(bSelected ? FRestaurantUIStyle::Highlight : FRestaurantUIStyle::TextDim));
+
+		if (UCanvasPanelSlot* FrameSlot = Cast<UCanvasPanelSlot>(Widgets.Frame->Slot))
+		{
+			FrameSlot->SetZOrder(bSelected ? 2 : 1); // 放大的格子畫在旁邊格子上面
+		}
+		ApplySlotTransform(Index);
+	}
+	bNeedsRedraw = true;
+}
+
+void UInventoryBarWidget::RefreshHeldText()
+{
+	if (!HeldText)
+	{
+		return;
+	}
+
+	const ERestaurantItem Held = BoundInventory.IsValid() ? BoundInventory->GetItemAt(SelectedSlot) : ERestaurantItem::None;
+	HeldText->SetText(Held == ERestaurantItem::None
+		? LOCTEXT("HeldNothing", "手上：（空）")
+		: FText::Format(LOCTEXT("HeldItem", "手上：{0}"), UItemNameLibrary::GetItemDisplayName(Held)));
+	HeldText->SetColorAndOpacity(FSlateColor(Held == ERestaurantItem::None ? FRestaurantUIStyle::TextDim : FRestaurantUIStyle::TextPrimary));
+	bNeedsRedraw = true;
+}
+
+void UInventoryBarWidget::ApplySlotTransform(int32 SlotIndex)
+{
+	if (!SlotWidgets.IsValidIndex(SlotIndex))
+	{
+		return;
+	}
+
+	FInventorySlotWidgets& Widgets = SlotWidgets[SlotIndex];
+	const float Base = SlotIndex == SelectedSlot ? SelectedScale : 1.f;
+	const float T = PopDuration > 0.f ? 1.f - Widgets.PopRemaining / PopDuration : 1.f; // 0 → 1
+	const float Pop = Widgets.PopRemaining > 0.f ? PopScale * FMath::Sin(PI * T) : 0.f;
+	const float Scale = Base * (1.f + Pop);
+	Widgets.Frame->SetRenderScale(FVector2D(Scale, Scale));
+}
+
+UTexture2D* UInventoryBarWidget::FindIcon(ERestaurantItem Item)
+{
+	if (TObjectPtr<UTexture2D>* Cached = IconCache.Find(Item))
+	{
+		return *Cached;
+	}
+	if (MissingIcons.Contains(Item))
+	{
+		return nullptr;
+	}
+
+	// 只找一次；不存在時不要每次都讀檔、也不要在 Log 刷警告
+	const FString AssetName = FString::Printf(TEXT("T_Item_%s"), *UItemNameLibrary::GetItemCodeName(Item));
+	const FString PackageName = FString::Printf(TEXT("%s/%s"), IconFolder, *AssetName);
+	UTexture2D* Texture = nullptr;
+	if (FPackageName::DoesPackageExist(PackageName))
+	{
+		Texture = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("%s.%s"), *PackageName, *AssetName), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	if (Texture)
+	{
+		IconCache.Add(Item, Texture);
+		UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: using icon %s"), *PackageName);
+	}
+	else
+	{
+		MissingIcons.Add(Item);
+	}
+	return Texture;
+}
+
+#undef LOCTEXT_NAMESPACE

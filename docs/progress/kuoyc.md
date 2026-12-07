@@ -8,18 +8,33 @@
   - `ARestaurantHUDActor`：自己找玩家 Pawn 的 `UCameraComponent` 掛上去，跟著視線移動；VR 和電腦測試模式都看得到
   - HUD 的 WidgetComponent 都沒有碰撞：凝視射線、右手光線、桌面準心都會穿過去
 - [x] 餐廳評分條 `URatingBarWidget`（PLAN 第 8 節）
-  - 位置：相機前 80 cm、偏左上（寬約 22 cm）
+  - 位置：相機前 1.5 公尺、偏左上（寬約 41 cm，2026-12-08 從 80 cm 調遠並等比例放大）
   - 綁 `ARestaurantGameMode::OnRatingChanged`，開始時用 `GetRating()` 初始化
   - 0～100 進度條 + 數字；30 分（含）以下紅、31～60 黃、61 以上綠
-  - 加減分跳出「+5」「-25」浮動文字，往上飄、淡出，1 秒後消失
+  - 加減分跳出「+5」「-25」浮動文字，往上飄、淡出，1 秒後消失；同時好幾個時往上疊（最多 3 層），不會蓋到分數
   - 版面全部用 C++ 的 `WidgetTree` 產生，沒有 WBP
   - PIE 測試（`L_Restaurant`）：HUD 生成、掛到 `BP_RestaurantPawn` 的相機、初始 100；客人紅燈離開時 100 → 75 → 50 → 25 → 0，進度條和紅色「-25」正常
-  - 測試工具：`ARestaurantHUDActor` 的 `DebugRatingDelta` 和 Details 按鈕，透過 `AddRating` 走正式的加減分路徑（Shipping 版無效）
+  - 測試工具：`ARestaurantHUDActor` 的 `DebugRatingDelta` 和 `Debug Add Five`／`Debug Subtract Twenty Five` 勾選框，透過 `AddRating` 走正式的加減分路徑（Shipping 版無效）
+- [x] 物品欄 `UInventoryBarWidget`（PLAN 4.5、第 8 節，2026-12-08）
+  - 綁 `URestaurantInventoryComponent` 的 `OnInventoryChanged`、`OnSelectedSlotChanged`；格數照 `SlotCount`
+  - 每格：編號 1～5、物品中文名稱（ian 的 `UItemNameLibrary::GetItemDisplayName`）、底部類別顏色條（食材橘、處理過淺綠、咖啡咖啡色、料理桃紅、其他灰藍）
+  - 選取的格子黃框 + 放大；空格變淡；有變動的格子彈一下；上方「手上：xxx」
+  - 圖示：`/Game/UI/Icons/T_Item_<英文代號>`（例如 `T_Item_EggFriedRice`）存在就自動顯示，沒有就只顯示文字
+  - 位置：VR 掛在 `BP_RestaurantPawn` 的 `MotionControllerLeftGrip`（只讀取，不改 Pawn），手腕上方、永遠面向玩家；電腦測試模式在相機前 1.6 公尺偏下
+  - `ARestaurantHUDActor::GetInventorySlotWorldLocation(SlotIndex)`：每一格的世界座標（給 neil 做食材飛進物品欄的動畫，#17）
+  - 測試工具：`DebugGiveItem`（走 `AddItem`）、`Debug Give Random Item`、`Debug Clear Selected Slot`、`Debug Select Next Slot`、`Debug Log Slot Locations`（勾選框當按鈕用：勾一下就執行，然後自動取消）
+  - PIE 測試：放入 蛋炒飯／咖啡／洗過的菜／髒碗，格子、名稱、顏色條、黃框、「手上：蛋炒飯」都正確；第 1 格到第 5 格從相機看是由左到右
+- [x] 效能與暫停（2026-12-08）
+  - 兩個 WidgetComponent 都改成手動重繪（`SetManuallyRedraw`），只在資料變動或動畫播放中才 `RequestRedraw()`
+  - HUD Actor 和元件都 `Tick Even When Paused`：暫停中動畫不會卡住、手腕上的物品欄會跟著手
+  - 底色加深（白牆前也看得清楚）
 
 ## 進行中
-- [ ] 物品欄 UI（綁 `URestaurantInventoryComponent` 的 `OnInventoryChanged`、`OnSelectedSlotChanged`）
-- [ ] 客人血條、凝視展開的完整點單
-- [ ] 開始選單、結算畫面、暫停選單
+- [ ] 凝視進度圈（#10）
+- [ ] 客人展開的完整點單、客人血條（ian 的 API 已經在 main，#9）
+- [ ] 暫停選單（alex 的 `OnPauseChanged` 已經在 main，#10）
+- [ ] 開始選單、結算畫面（統計 API 已經在 main，#13；收入等 #14 回覆）
+- [ ] 小問題：「洗過的菜」這種 4 個字的名稱會換行，稍微碰到左上角的編號，下一輪改小字
 
 ## 遇到的問題 / 需要協助
 
@@ -30,11 +45,12 @@
 - ian 的頭上氣泡（`WBP_OrderBubble`）也有同樣的字型問題，可以一起用這個字型。
 
 **給 ian：**
-- 「凝視客人 1 秒展開完整點單」需要 `ACustomer` 實作 `IRestaurantGazeTarget`（或在 `BP_Customer` 加一個凝視元件），現在凝視射線打不到客人。
-- 客人血條需要一個掛 Widget 的地方：請在 `ACustomer` 加第二個 `UWidgetComponent`（例如 `HealthBar`），Widget Class 之後用我的類別。
-- 開始選單需要「等按下開始才開始」：希望 `CustomerSpawner` 有一個不要在 BeginPlay 自動 `StartLevel()` 的選項。
+- ~~客人凝視、點單事件、血條~~：已在 #9 完成（`OnOrderExpanded`、`OnHealthChanged`；血條由我在執行時動態加 `UWidgetComponent`）。
+- 開始選單需要「等按下開始才開始」：希望 `CustomerSpawner` 有一個不要在 BeginPlay 自動 `StartLevel()` 的選項（做開始選單時再確認）。
 
-**給 achen：** PLAN 沒有金錢、價格系統；TEAM.md 寫的「價格 / 收入 / 升級」要不要做？結算畫面的內容（PLAN 15 節）我會提一個版本。
+**給 Huang-Tzu-Chen（#14）：** PLAN 沒有金錢、價格系統；TEAM.md 寫的「價格 / 收入 / 升級」要不要做？結算畫面要不要顯示收入取決於這張，已請 12/10 前回覆。
+
+**已知限制：** HUD 是 3D 面板（World Space），比 1.5 公尺更近的牆或物體會擋住評分條。如果實際玩的時候常被擋，可以做一個「不做深度測試」的材質給 WidgetComponent 用。
 
 ## 怎麼測試評分條
 1. 打開 `L_Restaurant`，按 Play（不用頭盔就是電腦測試模式）。
@@ -46,8 +62,16 @@
    - 桌子沒有已點餐的客人時會顯示 `Table N has no customer with an order`，分數不變。
 5. 等下一位客人點餐，再用 `restaurant.Status` 查桌號，輸入 `restaurant.Serve <桌號>` → 綠色「+5」，75 → 80。
    - 分數是 100 時不會再加，也不會跳字，所以要先扣分。
-6. 不用 console 的方法：PIE 時在 Outliner 選 `RestaurantHUDActor_0`，Details 的 `Restaurant|Debug` 有 `Debug Add Five`、`Debug Subtract Twenty Five` 按鈕（只在編輯器 / Development 版有效）。
+6. 不用 console 的方法：PIE 時按 `Shift+F1` 叫出滑鼠，在 Outliner 搜尋並選 `RestaurantHUDActor_0`，Details（Window → Details）的 **Restaurant → Debug** 有 `Debug Add Five`、`Debug Subtract Twenty Five` 勾選框，勾一下就執行（只在編輯器 / Development 版有效）。1 秒內勾兩次 `Debug Subtract Twenty Five` 可以看到兩個「-25」上下疊著。
 7. Output Log 篩選 `LogRestaurantUI`：會看到 `rating changed -> 80 (+5)`、`floating text "+5" spawned (green)`、`removed after 1.00 s`。
 
+## 怎麼測試物品欄
+1. 打開 `L_Restaurant`，按 Play（電腦測試模式）。畫面下方會看到 5 個空格和「手上：（空）」。
+2. 拿東西：走到冰箱前，準心對著食材按鈕約 1 秒；或按 `Shift+F1`，在 Outliner 選 `RestaurantHUDActor_0` → Details 的 **Restaurant → Debug** → 勾 `Debug Give Random Item`。
+3. 放進去的格子會彈一下、顯示中文名稱和顏色條；按 `1`～`5`、`Tab`、`Q` 切換格子，黃框和「手上：xxx」會跟著變。
+4. 暫停測試：按 `M` 暫停，再勾 `Debug Give Random Item`，物品欄照樣更新。
+5. VR：戴上頭盔用 VR Preview 開，抬起左手看手腕，物品欄會在手腕上方面向你。
+6. Output Log 篩選 `LogRestaurantUI`：`Inventory: bound to ...`、`slot 1 None -> Egg`、`selected slot 2`、`inventory panel on left wrist / camera`。
+
 ## 更新日期
-2026-12-07
+2026-12-08
