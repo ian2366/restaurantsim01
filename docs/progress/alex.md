@@ -40,6 +40,10 @@
   - `URestaurantGazeComponent`：玩家身上自動加上；從頭部打射線、畫面中央準心會變大變綠；UI 用 `GetGazeProgress()`
   - 測試：玩家正前方放一個 `Give Item = Coffee` 的凝視按鈕，看 1 秒物品欄拿到 1 杯咖啡（只觸發一次）
   - 用法寫在 `docs/TEAM.md` 的共用 C++ 表格
+- [x] 瞬移範圍（PLAN 7.4）：`L_Restaurant` 的 NavMeshBoundsVolume 收緊到餐廳地板（x 0～15m、y 0～10m、z -0.5～0.5m）
+  - 原本高度到 2m，櫃台、後牆櫃、凳子、冰箱頂面都會長出 NavMesh，可以瞬移上去；現在只有地板有
+  - 不含門外；廚房走道、排隊區都可以瞬移
+  - 客人移動不用 NavMesh，不受影響
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用打包出來的 APK）
