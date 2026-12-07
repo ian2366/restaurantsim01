@@ -33,6 +33,14 @@ void URestaurantLevelSubsystem::StartLevel()
 	}
 	LevelState = ERestaurantLevelState::Playing;
 
+	// 新的一關：統計歸零
+	ServedCount = 0;
+	RanOutCount = 0;
+	WrongItemCount = 0;
+	KilledCount = 0;
+	LevelStartTime = World->GetTimeSeconds();
+	LevelEndTime = LevelStartTime;
+
 	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
 	{
 		GameMode->OnGameOver.AddUniqueDynamic(this, &URestaurantLevelSubsystem::HandleGameOver);
@@ -67,12 +75,30 @@ void URestaurantLevelSubsystem::SetRemainingTime(float Seconds)
 	World->GetTimerManager().SetTimer(LevelTimer, this, &URestaurantLevelSubsystem::OnLevelTimerElapsed, FMath::Max(Seconds, 0.01f), false);
 }
 
+float URestaurantLevelSubsystem::GetElapsedTime() const
+{
+	switch (LevelState)
+	{
+	case ERestaurantLevelState::NotStarted:
+		return 0.f;
+	case ERestaurantLevelState::Playing:
+	case ERestaurantLevelState::Closing:
+	{
+		const UWorld* World = GetWorld();
+		return World ? static_cast<float>(World->GetTimeSeconds() - LevelStartTime) : 0.f;
+	}
+	default:
+		return static_cast<float>(LevelEndTime - LevelStartTime); // 結束了：停在結束那一刻
+	}
+}
+
 void URestaurantLevelSubsystem::ReportCustomerServed()
 {
-	if (!IsPlaying())
+	if (!IsInProgress())
 	{
-		return; // 關卡結束後場上剩下的客人不再影響分數
+		return; // 關卡結束後場上剩下的客人不再影響分數和統計（打烊中照算）
 	}
+	++ServedCount;
 	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
 	{
 		const int32 Old = GameMode->GetRating();
@@ -81,12 +107,28 @@ void URestaurantLevelSubsystem::ReportCustomerServed()
 	}
 }
 
-void URestaurantLevelSubsystem::ReportCustomerFailed()
+void URestaurantLevelSubsystem::ReportCustomerKilled()
 {
-	if (!IsPlaying())
+	if (!IsInProgress())
 	{
 		return;
 	}
+	++KilledCount; // 企劃：打倒客人不扣店家分數
+}
+
+void URestaurantLevelSubsystem::ReportCustomerFailed(ECustomerLeaveReason Reason)
+{
+	if (!IsInProgress())
+	{
+		return;
+	}
+	switch (Reason)
+	{
+	case ECustomerLeaveReason::RanOutOfPatience: ++RanOutCount;    break;
+	case ECustomerLeaveReason::WrongItem:        ++WrongItemCount; break;
+	default: break;
+	}
+	// 計數要在扣分之前：扣到 0 時會馬上結束關卡，結算畫面要看到最後這一次
 	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
 	{
 		const int32 Old = GameMode->GetRating();
@@ -103,8 +145,22 @@ int32 URestaurantLevelSubsystem::GetRating() const
 
 void URestaurantLevelSubsystem::OnLevelTimerElapsed()
 {
-	// 企劃：撐到時間到就過關（扣到 0 的話早就失敗了）
-	EndLevel(ERestaurantLevelState::Cleared);
+	if (!IsPlaying())
+	{
+		return;
+	}
+	// 時間到 → 打烊：不再來客人、排隊的離開（Spawner 處理），座位上的服務完才過關
+	LevelState = ERestaurantLevelState::Closing;
+	RestaurantDebug::Print(TEXT("TIME UP! Closing: serve the seated customers"), FColor::Magenta);
+	OnClosingStarted.Broadcast();
+}
+
+void URestaurantLevelSubsystem::FinishClosing()
+{
+	if (IsClosing())
+	{
+		EndLevel(ERestaurantLevelState::Cleared); // 座位上的客人都走了：過關
+	}
 }
 
 void URestaurantLevelSubsystem::HandleGameOver()
@@ -115,7 +171,7 @@ void URestaurantLevelSubsystem::HandleGameOver()
 
 void URestaurantLevelSubsystem::EndLevel(ERestaurantLevelState Result)
 {
-	if (!IsPlaying())
+	if (!IsInProgress())
 	{
 		return;
 	}
@@ -124,6 +180,7 @@ void URestaurantLevelSubsystem::EndLevel(ERestaurantLevelState Result)
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(LevelTimer);
+		LevelEndTime = World->GetTimeSeconds();
 	}
 
 	RestaurantDebug::Print(FString::Printf(TEXT("LEVEL %s! Rating %d"),

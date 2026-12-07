@@ -3,7 +3,7 @@
 //
 // 現在（物品欄版）：
 //   右手光線指著客人面前的桌面、按扳機（鍵盤 E）→ 物品欄目前選的那格放到桌上 = 給客人。
-//   給對 → 桌上出現那道菜（先用彩色圓柱代替），客人吃完離開後換成髒碗。給錯 → 扣分、客人離開，東西留在手上。
+//   給對 → 桌上出現那道菜（ItemMeshes 設定的模型，沒設定就用彩色圓柱），客人吃完離開後換成髒碗。給錯 → 扣分、客人離開，東西留在手上。
 //   只有「客人點好餐、還在等」的時候光線才指得到這裡，其他時候光線會穿過去（才拿得到桌上的髒碗）。
 //
 // 之後（實體食物版，等 alex 的共用物品標籤和 neil 的抓取）：
@@ -18,6 +18,7 @@
 #include "ServingSpot.generated.h"
 
 class UBoxComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 
 UCLASS()
@@ -44,9 +45,23 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|ServingSpot")
 	bool PlaceItem(ERestaurantItem Item);
 
-	// 菜放在桌上的位置（實體食物吸附用）
+	// 菜放在桌上的位置（實體食物吸附用）= 桌面上、碗底中心
 	UFUNCTION(BlueprintPure, Category = "Restaurant|ServingSpot")
 	FVector GetPlaceLocation() const;
+
+	// ---- 桌上顯示的模型（rayyo 的模型，#6）----
+	// 做法：建一個藍圖子類別 BP_ServingSpot（放 Content/Systems/），在這裡設定模型，
+	//       再把 CustomerSpawner 的 Serving Spot Class 改成 BP_ServingSpot。
+	// 模型的軸心要在「碗底中心 = 桌面高度」（菜和碗放同一個位置就剛好裝在碗裡），用模型自己的材質、原本的大小。
+	// 沒設定的物品維持彩色圓柱替代品。
+
+	// 每種物品在桌上的模型，例如 EggFriedRice → SM_EggFriedRice、Coffee → SM_CoffeeCup
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|ServingSpot")
+	TMap<ERestaurantItem, TObjectPtr<UStaticMesh>> ItemMeshes;
+
+	// 裝菜的碗（例如 SM_CleanBowl）。菜用的是模型（ItemMeshes 有設定）時，碗會一起顯示在同一個位置。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|ServingSpot")
+	TObjectPtr<UStaticMesh> BowlMesh;
 
 	// ---- IRestaurantInteractable（alex 的互動介面）----
 	virtual FText GetInteractionText_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const override;
@@ -57,11 +72,15 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|ServingSpot")
 	TObjectPtr<UBoxComponent> Area;
 
-	// 桌上的菜（替代品：扁圓柱，顏色依菜不同）。之後換成 alex 的物品外觀表／rayyo 的模型。
+	// 桌上的菜（ItemMeshes 沒設定時用替代品：扁圓柱，顏色依菜不同）
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|ServingSpot")
 	TObjectPtr<UStaticMeshComponent> DishMesh;
 
-	// 桌上的咖啡（替代品：細圓柱）
+	// 裝菜的碗（BowlMesh 有設定、菜是模型時才顯示）
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|ServingSpot")
+	TObjectPtr<UStaticMeshComponent> Bowl;
+
+	// 桌上的咖啡（ItemMeshes 沒設定 Coffee 時用替代品：細圓柱）
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|ServingSpot")
 	TObjectPtr<UStaticMeshComponent> CoffeeMesh;
 
@@ -77,8 +96,15 @@ private:
 
 	void ClearTable();
 	void UpdatePointerCollision();
+	// 把 Item 顯示在 Mesh 上：有模型就用模型（放在桌面、原本大小），沒有就用彩色圓柱。回傳 true = 用了模型
+	bool ShowItem(UStaticMeshComponent* Mesh, ERestaurantItem Item, const FVector2D& TableOffset,
+		float PlaceholderHeight, const FVector& PlaceholderScale, const FLinearColor& PlaceholderColor);
 	static void SetPlaceholderColor(UStaticMeshComponent* Mesh, const FLinearColor& Color);
 
 	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|ServingSpot")
 	TObjectPtr<ACustomer> Customer;
+
+	// 替代品用的圓柱
+	UPROPERTY()
+	TObjectPtr<UStaticMesh> PlaceholderMesh;
 };
