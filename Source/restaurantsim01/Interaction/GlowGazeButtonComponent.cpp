@@ -1,0 +1,111 @@
+#include "Interaction/GlowGazeButtonComponent.h"
+
+#include "Components/StaticMeshComponent.h"
+#include "Core/RestaurantGazeComponent.h"
+#include "GameFramework/Pawn.h"
+#include "Materials/MaterialInstanceDynamic.h"
+
+UGlowGazeButtonComponent::UGlowGazeButtonComponent()
+{
+	PrimaryComponentTick.bCanEverTick = true;
+	PrimaryComponentTick.bStartWithTickEnabled = false; // 只有被看著或正在「彈」的時候才 Tick
+}
+
+void UGlowGazeButtonComponent::BeginPlay()
+{
+	Super::BeginPlay();
+
+	BaseScale = GetRelativeScale3D();
+
+	// 底下所有模型的材質都換成動態材質，之後才能改 Glow
+	TArray<USceneComponent*> Children;
+	GetChildrenComponents(/*bIncludeAllDescendants*/ true, Children);
+	for (USceneComponent* Child : Children)
+	{
+		UStaticMeshComponent* Mesh = Cast<UStaticMeshComponent>(Child);
+		if (!Mesh)
+		{
+			continue;
+		}
+		for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
+		{
+			if (UMaterialInstanceDynamic* MID = Mesh->CreateAndSetMaterialInstanceDynamic(Index))
+			{
+				GlowMaterials.Add(MID);
+			}
+		}
+	}
+}
+
+void UGlowGazeButtonComponent::OnGazeBegin_Implementation(APawn* Viewer)
+{
+	Super::OnGazeBegin_Implementation(Viewer);
+
+	bGazed = true;
+	ViewerGaze = Viewer ? Viewer->FindComponentByClass<URestaurantGazeComponent>() : nullptr;
+	SetComponentTickEnabled(true);
+}
+
+void UGlowGazeButtonComponent::OnGazeEnd_Implementation(APawn* Viewer)
+{
+	Super::OnGazeEnd_Implementation(Viewer);
+
+	bGazed = false;
+	ViewerGaze = nullptr;
+	// 繼續 Tick，等「彈一下」結束後再恢復原狀並停止
+}
+
+void UGlowGazeButtonComponent::OnGazeTriggered_Implementation(APawn* Viewer)
+{
+	Super::OnGazeTriggered_Implementation(Viewer);
+
+	PulseTimeLeft = PulseDuration;
+	SetComponentTickEnabled(true);
+}
+
+void UGlowGazeButtonComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	// 凝視進度（0～1）：只有玩家的目標真的是這個按鈕時才算
+	float Progress = 0.f;
+	if (bGazed)
+	{
+		if (const URestaurantGazeComponent* Gaze = ViewerGaze.Get(); Gaze && Gaze->GetGazeTarget() == this)
+		{
+			Progress = Gaze->GetGazeProgress();
+		}
+	}
+
+	float Glow = Progress * MaxGlow;
+	float ScaleMultiplier = bGazed ? HoverScale : 1.f;
+
+	if (PulseTimeLeft > 0.f)
+	{
+		PulseTimeLeft = FMath::Max(PulseTimeLeft - DeltaTime, 0.f);
+		const float Alpha = PulseTimeLeft / PulseDuration; // 1 → 0
+		Glow = FMath::Max(Glow, PulseGlow * Alpha);
+		ScaleMultiplier *= FMath::Lerp(1.f, PulseScale, Alpha);
+	}
+
+	ApplyFeedback(Glow, ScaleMultiplier);
+
+	if (!bGazed && PulseTimeLeft <= 0.f)
+	{
+		ApplyFeedback(0.f, 1.f);
+		SetComponentTickEnabled(false);
+	}
+}
+
+void UGlowGazeButtonComponent::ApplyFeedback(float Glow, float ScaleMultiplier)
+{
+	CurrentGlow = Glow;
+	for (UMaterialInstanceDynamic* MID : GlowMaterials)
+	{
+		if (MID)
+		{
+			MID->SetScalarParameterValue(GlowParameterName, Glow);
+		}
+	}
+	SetRelativeScale3D(BaseScale * ScaleMultiplier);
+}
