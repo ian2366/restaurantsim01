@@ -34,12 +34,17 @@
   - 滑鼠轉視角、WASD 走路（Shift 快跑）、準心 + E 互動、左鍵出拳、1～5 / Tab / Q 物品欄
   - 光線改從畫面中央射出、加長到 10m；指到東西但太遠會提示
   - 有頭盔（VR Preview、PICO）時完全不啟動
+- [x] Gaze 核心元件（PLAN 第 2、6.2 節，課程必用）：
+  - `IRestaurantGazeTarget` 介面：Actor 或元件都能實作；看滿停留時間（預設 1 秒）觸發一次，移開再看才會再觸發
+  - `URestaurantGazeButtonComponent`：現成凝視按鈕，`Give Item` 看滿就放進物品欄（滿了不觸發）
+  - `URestaurantGazeComponent`：玩家身上自動加上；從頭部打射線、畫面中央準心會變大變綠；UI 用 `GetGazeProgress()`
+  - 測試：玩家正前方放一個 `Give Item = Coffee` 的凝視按鈕，看 1 秒物品欄拿到 1 杯咖啡（只觸發一次）
+  - 用法寫在 `docs/TEAM.md` 的共用 C++ 表格
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用打包出來的 APK）
 
 - [ ] 共用物品標籤（`URestaurantItemComponent`）：等 achen 在 #4 確認做好的菜是不是實體物件
-- [ ] Gaze 核心元件（PLAN 第 2、6.2 節，課程必用）：凝視停留約 1 秒觸發，給冰箱、咖啡機、客人點單、選單用
 
 ## 遇到的問題 / 需要協助
 - **給 neil：** 主地圖的互動物件（水槽、冰箱…）位置以新的 `L_Restaurant` 方塊為準。

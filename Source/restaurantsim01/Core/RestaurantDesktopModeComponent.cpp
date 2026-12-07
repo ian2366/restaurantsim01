@@ -1,6 +1,7 @@
 #include "Core/RestaurantDesktopModeComponent.h"
 
 #include "Camera/CameraComponent.h"
+#include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInteractable.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPointerComponent.h"
@@ -22,6 +23,7 @@ namespace
 	constexpr uint64 HoverMessageKey = 0x52455354'00000002ull;
 	constexpr uint64 InventoryMessageKey = 0x52455354'00000003ull;
 	constexpr uint64 PunchMessageKey = 0x52455354'00000004ull;
+	constexpr uint64 GazeMessageKey = 0x52455354'00000005ull;
 
 	// 電腦上沒辦法把手伸出去，光線至少要這麼長（公分）；餐廳 15m 寬，10m 夠從走道指到每張桌子
 	constexpr float DesktopMinPointerDistance = 1000.f;
@@ -320,6 +322,19 @@ void URestaurantDesktopModeComponent::DrawHud() const
 			Action.IsEmpty() ? TEXT("（不能互動）") : *Action.ToString());
 	}
 	GEngine->AddOnScreenDebugMessage(HoverMessageKey, 0.f, HoverColor, HoverText);
+
+	// 凝視：看著不動約 1 秒就觸發（跟戴頭盔一樣）
+	if (const URestaurantGazeComponent* Gaze = GetOwner()->FindComponentByClass<URestaurantGazeComponent>())
+	{
+		FString GazeLine = TEXT("凝視：（沒有）");
+		if (const AActor* GazeActor = Gaze->GetGazeTargetActor())
+		{
+			const FText GazeText = Gaze->GetGazeText();
+			GazeLine = FString::Printf(TEXT("凝視：%s%s%s　%.0f%%"), *GazeActor->GetActorNameOrLabel(),
+				GazeText.IsEmpty() ? TEXT("") : TEXT(" → "), *GazeText.ToString(), Gaze->GetGazeProgress() * 100.f);
+		}
+		GEngine->AddOnScreenDebugMessage(GazeMessageKey, 0.f, Gaze->GetGazeTarget() ? FColor::Green : FColor::White, GazeLine);
+	}
 
 	if (Inventory)
 	{
