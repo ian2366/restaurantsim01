@@ -73,7 +73,8 @@ public:
 	// 被攻擊：alex 的揮拳元件會 ApplyDamage（一拳 25），這裡扣血，扣到 0 就死。
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
-	// 移動到某個位置（排隊往前、入座）。預設直接瞬移；BP_Customer 可以覆寫成用走的。
+	// 移動到某個位置（排隊往前、入座）。預設用 WalkSpeed 滑過去（不會被東西擋住），到了再轉向 Spot 的方向。
+	// 之後有走路動畫時，動畫藍圖讀 IsMoving() 決定要不要播走路。
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Restaurant|Customer")
 	void MoveToSpot(AActor* Spot);
 
@@ -116,6 +117,10 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	bool IsLeaving() const { return bLeaving; }
+
+	// 正在走（滑）向某個位置：動畫藍圖用來播走路
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsMoving() const { return bMoving; }
 
 	// 餐點都收到了，正在吃（吃完才離開）
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
@@ -166,6 +171,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
 	float EatDuration = 5.f;
 
+	// 走路速度（公分／秒）。0 = 瞬間移動
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	float WalkSpeed = 150.f;
+
+	// 轉身速度（度／秒）
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "1"))
+	float TurnSpeed = 540.f;
+
 	// 被打死時在地上生成的血漬（rayyo／neil 做的藍圖）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	TSubclassOf<AActor> BloodStainClass;
@@ -173,7 +186,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-	// 客人離開時的表現。預設直接消失；BP_Customer 可以覆寫成走出門再 DestroyActor。
+	// 客人離開時的表現。預設走回進門的位置（Spawner 的位置）再消失；被打死的直接消失。
 	UFUNCTION(BlueprintNativeEvent, Category = "Restaurant|Customer")
 	void PlayLeave(ECustomerLeaveReason Reason);
 
@@ -182,6 +195,10 @@ protected:
 	void PlayEat();
 
 private:
+	void BeginOrderDelay();
+	void MoveToLocation(const FVector& Location, const FRotator& FinalRotation, bool bUseFinalRotation);
+	void UpdateMovement(float DeltaSeconds);
+	void OnArrived();
 	void StartEating();
 	void FinishEating();
 	void SetMood(ECustomerMood NewMood, bool bStartTimer = true);
@@ -216,6 +233,13 @@ private:
 	bool bCoffeeDelivered = false;
 	bool bLeaving = false;
 	bool bEating = false;
+	bool bMoving = false;
+	bool bHasFinalRotation = false;
+	bool bOrderWhenArrived = false;   // 走到座位才開始算點餐延遲
+	bool bDestroyWhenArrived = false; // 離開：走到門口才消失
+	FVector MoveTarget = FVector::ZeroVector;
+	FRotator MoveFinalRotation = FRotator::ZeroRotator;
+	FVector ExitLocation = FVector::ZeroVector; // 進門的位置，離開時走回去
 	int32 SeatIndex = INDEX_NONE;
 	FTimerHandle MoodTimer;
 	FTimerHandle OrderTimer;

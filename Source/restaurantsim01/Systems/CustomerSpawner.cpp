@@ -1,5 +1,7 @@
 ﻿#include "Systems/CustomerSpawner.h"
 
+#include "Components/ArrowComponent.h"
+#include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Systems/DirtyBowl.h"
@@ -8,6 +10,20 @@
 ACustomerSpawner::ACustomerSpawner()
 {
 	PrimaryActorTick.bCanEverTick = false;
+
+	// 根元件：有它才有 Location，可以在場景裡移動（放在門口）
+	SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("Root")));
+
+#if WITH_EDITORONLY_DATA
+	// 只在編輯器裡看得到的箭頭，方便在場景裡找到 Spawner（遊戲中看不到）
+	if (UArrowComponent* Arrow = CreateEditorOnlyDefaultSubobject<UArrowComponent>(TEXT("Arrow")))
+	{
+		Arrow->SetupAttachment(RootComponent);
+		Arrow->ArrowSize = 2.f;
+		Arrow->ArrowColor = FColor::Orange;
+	}
+#endif
+
 	DirtyBowlClass = ADirtyBowl::StaticClass();
 	ServingSpotClass = AServingSpot::StaticClass();
 }
@@ -63,16 +79,17 @@ void ACustomerSpawner::OnSpawnTimer()
 	const int32 FreeSeat = Queue.Num() == 0 ? FindFreeSeat() : INDEX_NONE;
 	if (FreeSeat != INDEX_NONE)
 	{
-		if (ACustomer* Customer = SpawnCustomer(Seats[FreeSeat].SeatPoint))
+		if (ACustomer* Customer = SpawnCustomer())
 		{
-			SeatCustomer(Customer, FreeSeat);
+			SeatCustomer(Customer, FreeSeat); // 從門口走去座位
 		}
 	}
 	else if (Queue.Num() < MaxQueueLength)
 	{
-		if (ACustomer* Customer = SpawnCustomer(GetQueueSpot(Queue.Num())))
+		if (ACustomer* Customer = SpawnCustomer())
 		{
 			Queue.Add(Customer);
+			Customer->MoveToSpot(GetQueueSpot(Queue.Num() - 1)); // 從門口走去排隊
 			RestaurantDebug::Print(FString::Printf(TEXT("Queue: %d / %d"), Queue.Num(), MaxQueueLength));
 		}
 	}
@@ -97,7 +114,7 @@ int32 ACustomerSpawner::FindFreeSeat() const
 	return INDEX_NONE;
 }
 
-ACustomer* ACustomerSpawner::SpawnCustomer(AActor* Spot)
+ACustomer* ACustomerSpawner::SpawnCustomer()
 {
 	if (!CustomerClass)
 	{
@@ -108,7 +125,12 @@ ACustomer* ACustomerSpawner::SpawnCustomer(AActor* Spot)
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 
-	const FTransform SpawnTransform = Spot ? Spot->GetActorTransform() : GetActorTransform();
+	// 在門口（Spawner 的位置）生成。Spawner 放在地板上，角色的位置是膠囊中心，所以往上加半個膠囊高
+	FTransform SpawnTransform = GetActorTransform();
+	if (const ACustomer* Defaults = CustomerClass->GetDefaultObject<ACustomer>())
+	{
+		SpawnTransform.AddToTranslation(FVector(0.f, 0.f, Defaults->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
+	}
 	ACustomer* Customer = GetWorld()->SpawnActor<ACustomer>(CustomerClass, SpawnTransform, Params);
 	if (!Customer)
 	{
