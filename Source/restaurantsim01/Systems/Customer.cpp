@@ -357,9 +357,27 @@ void ACustomer::OnMoodTimerElapsed()
 
 // ---------------------------------------------------------------- 收東西
 
+bool ACustomer::IsWaitingForFood() const
+{
+	return !bLeaving && !bEating && bSeated && HasOrdered();
+}
+
+void ACustomer::SendAway(bool bAngry)
+{
+	if (bLeaving)
+	{
+		return;
+	}
+	if (bAngry)
+	{
+		SetMood(ECustomerMood::Red, /*bStartTimer=*/false); // 變紅燈（UI 看得到生氣），不走「紅燈離開 -25」那條路
+	}
+	Leave(ECustomerLeaveReason::Closed); // 走回門口消失；Closed 不扣分、不算統計
+}
+
 bool ACustomer::ReceiveItem(ERestaurantItem Item)
 {
-	if (bLeaving || bEating || !bSeated || !HasOrdered() || Item == ERestaurantItem::None)
+	if (!IsWaitingForFood() || Item == ERestaurantItem::None)
 	{
 		return false; // 排隊中、還沒點餐、正在吃、正在離開、空手：不收，也不算給錯
 	}
@@ -452,7 +470,7 @@ FText ACustomer::GetInteractionText_Implementation(APawn* InteractingPawn, ERest
 bool ACustomer::CanInteract_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const
 {
 	// 坐下並且點好餐、還沒開始吃才收東西。髒碗、乾淨的碗、打掃用具不算「食物」，不能給客人。
-	return !bLeaving && !bEating && bSeated && HasOrdered()
+	return IsWaitingForFood()
 		&& HeldItem != ERestaurantItem::None
 		&& HeldItem != ERestaurantItem::DirtyBowl
 		&& HeldItem != ERestaurantItem::CleanBowl
@@ -474,7 +492,7 @@ ERestaurantItem ACustomer::Interact_Implementation(APawn* InteractingPawn, ERest
 bool ACustomer::CanGaze_Implementation(APawn* Viewer) const
 {
 	// 入座點好餐、還沒開始吃才有點單可以看
-	return !bLeaving && !bEating && bSeated && HasOrdered();
+	return IsWaitingForFood();
 }
 
 FText ACustomer::GetGazeText_Implementation(APawn* Viewer) const

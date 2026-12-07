@@ -3,11 +3,15 @@
 //
 // 分工：
 //   - 評分（+5／-25、扣到 0）由 alex 的 ARestaurantGameMode 管，這裡不重複做。
-//   - 這裡管「時間」：時間到 → 過關（Cleared）；GameMode 評分扣到 0（OnGameOver）→ 失敗（Failed）。
+//   - 這裡管「時間」（ian 2026-12-07 決定的規則）：
+//       時間到 → 打烊（Closing）：排隊的客人離開（不扣分），座位上的客人照常服務完（評分、統計照算）
+//              → 座位上最後一位客人離開 → 過關（Cleared）
+//       GameMode 評分扣到 0（OnGameOver）→ 失敗（Failed）：所有客人生氣離開，馬上結束。打烊中扣到 0 也一樣。
 //   - 客人系統透過 ReportCustomerServed / ReportCustomerFailed / ReportCustomerKilled 加減分和計數：
 //     關卡結束後就不再加減分，統計數字也停住。
 //
 // kuoyc：倒數計時用 GetRemainingTime，結算畫面綁 OnLevelEnded；評分條綁 GameMode 的 OnRatingChanged。
+//        想顯示「打烊了」之類的提示：綁 OnClosingStarted。
 //        結算畫面的統計（#13）：在 OnLevelEnded 時讀 GetServedCount / GetRanOutCount / GetWrongItemCount /
 //        GetKilledCount / GetElapsedTime。開始新的一關（StartLevel）時歸零。
 #pragma once
@@ -24,10 +28,12 @@ enum class ERestaurantLevelState : uint8
 {
 	NotStarted UMETA(DisplayName = "NotStarted"), // 還沒開始（場景裡有 CustomerSpawner 才會開始）
 	Playing    UMETA(DisplayName = "Playing"),    // 進行中
-	Cleared    UMETA(DisplayName = "Cleared"),    // 時間到，過關
-	Failed     UMETA(DisplayName = "Failed"),     // 評分扣到 0，失敗
+	Closing    UMETA(DisplayName = "Closing"),    // 時間到，打烊收尾：不再來客人，座位上的客人服務完（評分照算）
+	Cleared    UMETA(DisplayName = "Cleared"),    // 座位上最後一位客人離開，過關
+	Failed     UMETA(DisplayName = "Failed"),     // 評分扣到 0，失敗（所有客人生氣離開）
 };
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnRestaurantClosingStarted);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnRestaurantLevelEnded, ERestaurantLevelState, Result);
 
 UCLASS()
@@ -45,10 +51,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Level")
 	ERestaurantLevelState GetLevelState() const { return LevelState; }
 
+	// 營業中（還沒時間到）：會來新客人、排隊的會入座
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Level")
 	bool IsPlaying() const { return LevelState == ERestaurantLevelState::Playing; }
 
-	// 剩下幾秒（UI 倒數用）。沒在進行中回傳 0。
+	// 營業中或打烊收尾中：評分和統計照算
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Level")
+	bool IsInProgress() const { return LevelState == ERestaurantLevelState::Playing || LevelState == ERestaurantLevelState::Closing; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Level")
+	bool IsClosing() const { return LevelState == ERestaurantLevelState::Closing; }
+
+	// 由 CustomerSpawner 呼叫：打烊中座位上的客人都離開了 → 過關
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
+	void FinishClosing();
+
+	// 剩下幾秒（UI 倒數用）。沒在營業中（含打烊）回傳 0。
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Level")
 	float GetRemainingTime() const;
 
@@ -56,15 +74,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
 	void SetRemainingTime(float Seconds);
 
-	// 服務完一位客人（餐點送齊）→ GameMode +5、服務完成 +1（關卡進行中才有效）
+	// 服務完一位客人（餐點送齊）→ GameMode +5、服務完成 +1（營業中或打烊中才有效）
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
 	void ReportCustomerServed();
 
-	// 紅燈離開（RanOutOfPatience）／給錯食物（WrongItem）→ GameMode -25、對應的次數 +1（關卡進行中才有效）
+	// 紅燈離開（RanOutOfPatience）／給錯食物（WrongItem）→ GameMode -25、對應的次數 +1（營業中或打烊中才有效）
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
 	void ReportCustomerFailed(ECustomerLeaveReason Reason);
 
-	// 客人被打倒 → 打倒 +1，不扣分（企劃）（關卡進行中才有效）
+	// 客人被打倒 → 打倒 +1，不扣分（企劃）（營業中或打烊中才有效）
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Level")
 	void ReportCustomerKilled();
 
@@ -94,7 +112,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Level")
 	int32 GetRating() const;
 
-	// 關卡結束：Result 是 Cleared（過關）或 Failed（失敗）。Spawner 停止生客人、UI 顯示結算畫面。
+	// 時間到，開始打烊：Spawner 停止生客人、請排隊的客人離開
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Level")
+	FOnRestaurantClosingStarted OnClosingStarted;
+
+	// 關卡結束：Result 是 Cleared（打烊後客人都走了，過關）或 Failed（失敗）。UI 顯示結算畫面。
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Level")
 	FOnRestaurantLevelEnded OnLevelEnded;
 

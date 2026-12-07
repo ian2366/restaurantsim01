@@ -16,7 +16,9 @@
   - 被打：一拳 25，100 血，打死留血漬、不扣分；倒在原地 1 秒（`DeathDelay`）才消失，動畫藍圖用 `IsDead()`
   - 點餐單：`OrderSubsystem` 記錄所有單，文字「2 號桌：蛋炒飯 + 咖啡」
   - 凝視客人約 1 秒展開完整點單（#9）：`OnOrderExpanded(Customer, bExpanded)`，UI 由 kuoyc 做
-  - 關卡：一關 10 分鐘；時間到過關、評分扣到 0 失敗
+  - 關卡：一關 10 分鐘（ian 2026-12-07 決定的結束規則）
+    - 時間到 → **打烊**：不再來客人，排隊的客人離開（不扣分），座位上的客人照常服務完（評分照算）→ 座位都空了才過關
+    - 評分扣到 0 → **失敗**：所有客人變紅燈、生氣離開（不再扣分），馬上結束
   - 結算統計（#13）：服務完成、紅燈離開、給錯、打倒的次數，存活時間
   - 桌上的菜可以換成 rayyo 的模型（#6）：`AServingSpot` 的 `ItemMeshes`、`BowlMesh`
   - 測試用主控台指令 `restaurant.*`（見下面）
@@ -85,6 +87,10 @@
 - 評分條：綁 `ARestaurantGameMode` 的 `OnRatingChanged(NewRating, Delta)`。
 - 倒數計時：`URestaurantLevelSubsystem` 的 `GetRemainingTime()`（秒）。
 - 結算畫面：綁 `URestaurantLevelSubsystem` 的 `OnLevelEnded(Result)`，`Result` 是 `Cleared`（過關）或 `Failed`（失敗）。
+  - **時間到不會馬上結算**：先進入打烊（`OnClosingStarted`，狀態 `Closing`，`GetRemainingTime()` 是 0），
+    座位上的客人服務完、最後一位離開才發 `OnLevelEnded(Cleared)`。想顯示「打烊了，服務完最後的客人」可以綁 `OnClosingStarted`。
+  - 失敗（評分扣到 0）馬上發 `OnLevelEnded(Failed)`，客人在背景生氣離開。
+  - 客人離開原因多了 `Closed`（打烊被請走／失敗時生氣離開），不扣分、不算統計。
   - 統計（#13）：`GetServedCount()`（服務完成）、`GetRanOutCount()`（紅燈離開）、`GetWrongItemCount()`（給錯）、
     `GetKilledCount()`（打倒）、`GetElapsedTime()`（存活秒數，暫停不算）。關卡結束後數字停住，開始新的一關歸零。
 - 客人狀態：`IsMoving()`（走路中）、`IsSeated()`（坐著）、`IsEating()`（吃飯中）、`IsDead()`（被打倒）。動畫藍圖也用這些。
@@ -92,6 +98,7 @@
   - 內容：`GetOrderText()`（「蛋炒飯 + 咖啡」）、`WantsCoffee()`、`IsDishDelivered()`、`IsCoffeeDelivered()`、`GetTableNumber()`
   - 剩下的耐心：`GetRemainingPatience()`（再幾秒變紅燈離開）、`GetPatienceRatio()`（0～1，耐心條用）、`GetMoodTimeRemaining()`（目前燈號還剩幾秒）。都是 BlueprintPure，每幀讀就好。
   - 想知道現在是不是展開的：`IsOrderExpanded()`。凝視提示文字是「查看點單」。
+  - 客人現在能不能上菜：`IsWaitingForFood()`。
 - 客人血條：綁 `ACustomer` 的 `OnHealthChanged`（第一次被打才顯示）；心情顏色綁 `OnMoodChanged`。
 - 點餐架／點餐單：`UOrderSubsystem` 的 `OnOrderAdded`、`OnOrderRemoved`，文字用 `GetOrderText(Order)`。
 
