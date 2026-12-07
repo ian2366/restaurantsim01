@@ -87,6 +87,20 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	ECustomerMood GetMood() const { return Mood; }
 
+	// 剩下的耐心（秒）：再過幾秒變紅燈離開（綠燈時 = 綠燈剩下的秒數 + 整段黃燈）。
+	// 計時暫停時（剛入座還沒點餐、正在吃）回傳滿的耐心；正在離開回傳 0。
+	// kuoyc：凝視客人展開完整點單時顯示這個。
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	float GetRemainingPatience() const;
+
+	// 剩下的耐心比例：1 = 滿，0 = 變紅燈離開。耐心條用這個。
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	float GetPatienceRatio() const;
+
+	// 目前燈號（綠或黃）還剩幾秒
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	float GetMoodTimeRemaining() const;
+
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	ERestaurantItem GetOrderedDish() const { return OrderedDish; }
 

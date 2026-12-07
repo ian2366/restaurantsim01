@@ -102,16 +102,18 @@ void ACustomerSpawner::OnSpawnTimer()
 
 int32 ACustomerSpawner::FindFreeSeat() const
 {
+	TArray<int32> FreeSeats;
 	for (int32 i = 0; i < Seats.Num(); ++i)
 	{
 		const FCustomerSeat& Seat = Seats[i];
 		// 企劃：髒碗沒拿走之前，座位不能坐
 		if (Seat.SeatPoint && !IsValid(Seat.Occupant) && !IsValid(Seat.DirtyBowl))
 		{
-			return i;
+			FreeSeats.Add(i);
 		}
 	}
-	return INDEX_NONE;
+	// 隨機選一個空位：不會永遠先坐離廚房最遠的 1 號桌
+	return FreeSeats.Num() > 0 ? FreeSeats[FMath::RandRange(0, FreeSeats.Num() - 1)] : INDEX_NONE;
 }
 
 ACustomer* ACustomerSpawner::SpawnCustomer()
