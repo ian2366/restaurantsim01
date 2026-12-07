@@ -39,6 +39,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	TArray<FKey> PreviousSlotKeys;
 
+	/** 沒有 VR 頭盔時自動開啟電腦測試模式（URestaurantDesktopModeComponent：滑鼠轉視角、WASD 走路、E 互動） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	bool bEnableDesktopMode = true;
+
 	/** Mapping Context 優先順序（比模板的 0 高，避免被蓋掉） */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	int32 MappingPriority = 1;

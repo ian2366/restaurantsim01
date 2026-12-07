@@ -1,0 +1,95 @@
+// 電腦測試模式（組長維護）。沒有 VR 頭盔時，用鍵盤滑鼠測試餐廳玩法。
+// 不用手動掛：URestaurantPlayerInputComponent 在 BeginPlay 偵測到沒有頭盔時會自動加上這個元件。
+// 有頭盔（VR Preview、打包到 PICO）時完全不會啟動。
+//
+// 操作：
+//   滑鼠          轉視角
+//   W A S D       走路（Shift 加速）
+//   E             互動（等於右手扳機）：光線改從畫面正中央射出
+//   左鍵           出拳（打畫面中央的客人，傷害跟揮拳元件一樣）
+//   Tab / Q       物品欄下一格 / 上一格；1～5 直接選格子
+// 畫面左上角會顯示：目前指著什麼、物品欄內容。
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "RestaurantDesktopModeComponent.generated.h"
+
+class APlayerController;
+class UCameraComponent;
+class URestaurantInventoryComponent;
+class URestaurantPointerComponent;
+
+UCLASS(ClassGroup = (Restaurant), meta = (BlueprintSpawnableComponent))
+class RESTAURANTSIM01_API URestaurantDesktopModeComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	URestaurantDesktopModeComponent();
+
+	/** 沒有頭盔時，眼睛離地面的高度（公分） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
+	float EyeHeight = 165.f;
+
+	/** 走路速度（公分/秒），按住 Shift 乘以 RunMultiplier */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
+	float WalkSpeed = 250.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
+	float RunMultiplier = 2.f;
+
+	/** 滑鼠靈敏度（度/每單位滑鼠移動） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
+	float MouseSensitivity = 1.f;
+
+	/** 左鍵出拳的距離（公分） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
+	float PunchRange = 150.f;
+
+	/** 走路時身體的半徑（公分），撞到櫃台、牆會停下來 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
+	float BodyRadius = 25.f;
+
+	/** 畫面左上角顯示指著的物件和物品欄 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
+	bool bShowHelpText = true;
+
+	/** 目前是不是用 VR 頭盔在看（VR Preview、PICO 實機 = true；一般 Play = false） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Desktop")
+	static bool IsVRActive();
+
+	/** 目前是否在電腦測試模式（沒有頭盔） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Desktop")
+	bool IsDesktopModeActive() const { return bActive; }
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	bool TryActivate();
+	void UpdateLook(APlayerController* PC);
+	void UpdateMove(APlayerController* PC, float DeltaTime);
+	void UpdateKeys(APlayerController* PC);
+	void Punch();
+	void DrawHud() const;
+
+	APlayerController* GetPlayerController() const;
+	FRotator GetViewRotation() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCameraComponent> Camera;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URestaurantPointerComponent> Pointer;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URestaurantInventoryComponent> Inventory;
+
+	bool bActive = false;
+	float Yaw = 0.f;
+	float Pitch = 0.f;
+};
