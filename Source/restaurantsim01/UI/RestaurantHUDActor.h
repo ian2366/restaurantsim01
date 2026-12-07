@@ -6,6 +6,7 @@
 //     電腦測試模式 → 相機前方偏下，距離 1.5 公尺以上。
 //   只讀取 Pawn 的元件來掛上去，不修改 Pawn。Pawn 晚生成、被換掉都會自動重新掛。
 // - 所有 WidgetComponent 都是 World Space、沒有碰撞：凝視射線、右手光線、桌面準心都會直接穿過。
+// - 材質用 /Game/UI/Materials/M_HUDWidget_NoDepth（不做深度測試）：HUD 永遠畫在最上面，不會被桌子、牆擋住。
 // - 效能：WidgetComponent 都是手動重繪，只在資料變動或動畫播放中才重畫。
 // - 暫停中照常更新（Tick Even When Paused），動畫不會卡住，手腕上的物品欄也會跟著手。
 

@@ -12,6 +12,8 @@
 #include "Components/WidgetComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInterface.h"
+#include "Misc/PackageName.h"
 #include "MotionControllerComponent.h"
 
 namespace RestaurantHUD
@@ -32,6 +34,21 @@ namespace RestaurantHUD
 		Widget->SetTickWhenOffscreen(true);
 		Widget->SetManuallyRedraw(true);                         // 不要每幀重繪：由 ARestaurantHUDActor 在需要時 RequestRedraw()
 		Widget->PrimaryComponentTick.bTickEvenWhenPaused = true; // 暫停中也要能重繪（動畫播完、暫停時物品欄變動）
+		Widget->SetTranslucentSortPriority(100);                 // 跟其他半透明物件（例如客人頭上的氣泡）重疊時畫在上面
+	}
+
+	// 不做深度測試的 Widget 材質（從引擎的 Widget3DPassThrough 複製，勾了 Disable Depth Test）：
+	// HUD 永遠畫在場景最上面，不會被桌子、牆擋住。找不到就用引擎預設材質（會被擋，但不會出錯）。
+	const TCHAR* NoDepthMaterialPath = TEXT("/Game/UI/Materials/M_HUDWidget_NoDepth.M_HUDWidget_NoDepth");
+
+	UMaterialInterface* LoadNoDepthMaterial()
+	{
+		const FString PackageName = FPackageName::ObjectPathToPackageName(FString(NoDepthMaterialPath));
+		if (!FPackageName::DoesPackageExist(PackageName))
+		{
+			return nullptr;
+		}
+		return LoadObject<UMaterialInterface>(nullptr, NoDepthMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}
 }
 
@@ -63,6 +80,17 @@ ARestaurantHUDActor::ARestaurantHUDActor()
 void ARestaurantHUDActor::BeginPlay()
 {
 	Super::BeginPlay();
+
+	if (UMaterialInterface* NoDepth = RestaurantHUD::LoadNoDepthMaterial())
+	{
+		RatingPanel->SetMaterial(0, NoDepth);
+		InventoryPanel->SetMaterial(0, NoDepth);
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: using %s (always drawn on top)"), *NoDepth->GetPathName());
+	}
+	else
+	{
+		UE_LOG(LogRestaurantUI, Warning, TEXT("HUD: %s not found, HUD can be hidden behind scene objects"), RestaurantHUD::NoDepthMaterialPath);
+	}
 	ApplyPanelTransform(RatingPanel, RatingPanelOffset, RatingPanelWorldWidth);
 	ApplyPanelTransform(InventoryPanel, InventoryDesktopOffset, InventoryDesktopWorldWidth);
 	TryAttachToPlayerCamera();

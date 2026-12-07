@@ -28,6 +28,10 @@
   - 兩個 WidgetComponent 都改成手動重繪（`SetManuallyRedraw`），只在資料變動或動畫播放中才 `RequestRedraw()`
   - HUD Actor 和元件都 `Tick Even When Paused`：暫停中動畫不會卡住、手腕上的物品欄會跟著手
   - 底色加深（白牆前也看得清楚）
+- [x] HUD 不會被場景擋住（2026-12-08）
+  - 新增材質 `Content/UI/Materials/M_HUDWidget_NoDepth`：從引擎的 `Widget3DPassThrough` 複製，勾了 **Disable Depth Test**
+  - `ARestaurantHUDActor` 開始時找到這個材質就套用到評分條和物品欄（找不到就用引擎預設材質，會被擋但不會出錯）
+  - PIE 測試：站在入口牆前 1 公尺，面板在牆後面（1.5～1.6 公尺），兩個面板照樣畫在最上面
 
 ## 進行中
 - [ ] 凝視進度圈（#10）
@@ -50,7 +54,7 @@
 
 **給 Huang-Tzu-Chen（#14）：** PLAN 沒有金錢、價格系統；TEAM.md 寫的「價格 / 收入 / 升級」要不要做？結算畫面要不要顯示收入取決於這張，已請 12/10 前回覆。
 
-**已知限制：** HUD 是 3D 面板（World Space），比 1.5 公尺更近的牆或物體會擋住評分條。如果實際玩的時候常被擋，可以做一個「不做深度測試」的材質給 WidgetComponent 用。
+**打包注意：** `M_HUDWidget_NoDepth`、字型、圖示都是 C++ 用路徑讀取的，打包時要靠上面請 alex 加的 `+DirectoriesToAlwaysCook=(Path="/Game/UI")` 才會被 cook。
 
 ## 怎麼測試評分條
 1. 打開 `L_Restaurant`，按 Play（不用頭盔就是電腦測試模式）。
@@ -71,7 +75,8 @@
 3. 放進去的格子會彈一下、顯示中文名稱和顏色條；按 `1`～`5`、`Tab`、`Q` 切換格子，黃框和「手上：xxx」會跟著變。
 4. 暫停測試：按 `M` 暫停，再勾 `Debug Give Random Item`，物品欄照樣更新。
 5. VR：戴上頭盔用 VR Preview 開，抬起左手看手腕，物品欄會在手腕上方面向你。
-6. Output Log 篩選 `LogRestaurantUI`：`Inventory: bound to ...`、`slot 1 None -> Egg`、`selected slot 2`、`inventory panel on left wrist / camera`。
+6. 遮擋測試：走到桌子或牆前面（1 公尺以內），物品欄和評分條都不會被擋住。
+7. Output Log 篩選 `LogRestaurantUI`：`HUD: using /Game/UI/Materials/M_HUDWidget_NoDepth...`、`Inventory: bound to ...`、`slot 1 None -> Egg`、`selected slot 2`、`inventory panel on left wrist / camera`。
 
 ## 更新日期
 2026-12-08
