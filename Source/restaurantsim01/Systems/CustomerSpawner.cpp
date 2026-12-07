@@ -127,13 +127,8 @@ ACustomer* ACustomerSpawner::SpawnCustomer()
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
 
-	// 在門口（Spawner 的位置）生成。Spawner 放在地板上，角色的位置是膠囊中心，所以往上加半個膠囊高
-	FTransform SpawnTransform = GetActorTransform();
-	if (const ACustomer* Defaults = CustomerClass->GetDefaultObject<ACustomer>())
-	{
-		SpawnTransform.AddToTranslation(FVector(0.f, 0.f, Defaults->GetCapsuleComponent()->GetScaledCapsuleHalfHeight()));
-	}
-	ACustomer* Customer = GetWorld()->SpawnActor<ACustomer>(CustomerClass, SpawnTransform, Params);
+	// 在門口（Spawner 的位置）生成。Spawner 的位置 = 客人身體中心（離地約 90 cm），跟排隊點一樣
+	ACustomer* Customer = GetWorld()->SpawnActor<ACustomer>(CustomerClass, GetActorTransform(), Params);
 	if (!Customer)
 	{
 		return nullptr;
