@@ -29,7 +29,7 @@ namespace
 	constexpr float CrosshairDistance = 2000.f;
 
 	/** 命中的 Actor 或它的 Attach Parent 有實作互動介面就回傳那個（跟光線元件的判斷一樣） */
-	AActor* FindInteractable(AActor* Actor)
+	AActor* FindDesktopInteractable(AActor* Actor)
 	{
 		for (AActor* It = Actor; It; It = It->GetAttachParentActor())
 		{
@@ -286,7 +286,7 @@ void URestaurantDesktopModeComponent::DrawHud() const
 	AActor* TooFar = nullptr;
 	if (!Hovered && bHit && Pointer && Hit.Distance > Pointer->MaxDistance)
 	{
-		TooFar = FindInteractable(Hit.GetActor());
+		TooFar = FindDesktopInteractable(Hit.GetActor());
 	}
 
 #if ENABLE_DRAW_DEBUG
