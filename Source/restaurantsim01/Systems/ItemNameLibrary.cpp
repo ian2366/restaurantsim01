@@ -23,6 +23,7 @@ FText UItemNameLibrary::GetItemDisplayName(ERestaurantItem Item)
 	case E::Salad:            return LOCTEXT("Salad", "生菜沙拉");
 	case E::DirtyBowl:        return LOCTEXT("DirtyBowl", "髒碗");
 	case E::CleaningTool:     return LOCTEXT("CleaningTool", "打掃用具");
+	case E::CleanBowl:        return LOCTEXT("CleanBowl", "乾淨的碗");
 	default:
 		// alex 新加的物品還沒補到這裡：先顯示英文代號
 		return FText::FromString(GetItemCodeName(Item));

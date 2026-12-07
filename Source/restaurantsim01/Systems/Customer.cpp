@@ -275,10 +275,11 @@ FText ACustomer::GetInteractionText_Implementation(APawn* InteractingPawn, ERest
 
 bool ACustomer::CanInteract_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const
 {
-	// 坐下並且點好餐才收東西。髒碗、打掃用具不算「食物」，不能給客人。
+	// 坐下並且點好餐才收東西。髒碗、乾淨的碗、打掃用具不算「食物」，不能給客人。
 	return !bLeaving && bSeated && HasOrdered()
 		&& HeldItem != ERestaurantItem::None
 		&& HeldItem != ERestaurantItem::DirtyBowl
+		&& HeldItem != ERestaurantItem::CleanBowl
 		&& HeldItem != ERestaurantItem::CleaningTool;
 }
 
