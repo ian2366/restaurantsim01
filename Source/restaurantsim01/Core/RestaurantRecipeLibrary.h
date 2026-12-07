@@ -25,7 +25,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Recipe")
 	static bool CanPlaceInAssembly(ERestaurantItem Item);
 
-	/** 前處理結果：蔥 → 蔥末（砧板）、菜 → 洗過的菜（水槽）；不能處理則回傳 None */
+	/** 前處理結果：蔥 → 蔥末（砧板）；菜 → 洗過的菜、髒碗 → 乾淨的碗（水槽）；不能處理則回傳 None */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Recipe")
 	static ERestaurantItem GetChoppedResult(ERestaurantItem Item);
 
