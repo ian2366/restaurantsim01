@@ -5,7 +5,8 @@
 ## 本週完成
 - [x] 客人系統 C++ 放進 `Source/restaurantsim01/Systems/`，跟 alex 的 `Core/` 一起編譯通過（2026-12-07）
   - 客人：到店 → 排隊 → 入座 → 等 3 秒點餐 → 綠 → 黃 → 紅（紅燈離開 -25）
-  - 排隊：最多 5 人，排隊時耐心也在算；排滿了新客人不來（不扣分）
+  - 排隊：最多 12 人（PLAN 5.1，2026-12-07 從 5 改成 12），排隊時耐心也在算；排滿了新客人不來（不扣分）
+  - 入座：有好幾個空位時隨機選一個（不會永遠先坐 1 號桌）
   - 點餐：從 4 道菜隨機選一道，隨機要不要咖啡；頭上氣泡顯示「蛋炒飯 + 咖啡」
   - 收餐：對 → 收下；點咖啡的要兩樣都給才算完成（+5）；給錯 → -25、客人離開
   - 上菜點：每個座位的桌面自動有一個 `AServingSpot`，光線指桌面按扳機 = 把菜放到桌上給客人，桌上會出現那道菜（先用彩色圓柱代替）
@@ -82,6 +83,7 @@
 - 倒數計時：`URestaurantLevelSubsystem` 的 `GetRemainingTime()`（秒）。
 - 結算畫面：綁 `URestaurantLevelSubsystem` 的 `OnLevelEnded(Result)`，`Result` 是 `Cleared`（過關）或 `Failed`（失敗）。
 - 客人狀態：`IsMoving()`（走路中）、`IsSeated()`（坐著）、`IsEating()`（吃飯中）。動畫藍圖也用這些。
+- 剩下的耐心（凝視展開完整點單用，PLAN 5.4）：`GetRemainingPatience()`（再幾秒變紅燈離開）、`GetPatienceRatio()`（0～1，耐心條用）、`GetMoodTimeRemaining()`（目前燈號還剩幾秒）。都是 BlueprintPure，每幀讀就好。
 - 客人血條：綁 `ACustomer` 的 `OnHealthChanged`（第一次被打才顯示）；心情顏色綁 `OnMoodChanged`。
 - 點餐架／點餐單：`UOrderSubsystem` 的 `OnOrderAdded`、`OnOrderRemoved`，文字用 `GetOrderText(Order)`。
 

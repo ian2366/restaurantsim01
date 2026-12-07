@@ -193,7 +193,8 @@ namespace
 				const ACustomer* C = Seat.Occupant;
 				State = C->IsEating() ? TEXT("eating")
 				: C->HasOrdered()
-					? FString::Printf(TEXT("%s, wants %s%s"), *UEnum::GetDisplayValueAsText(C->GetMood()).ToString(),
+					? FString::Printf(TEXT("%s (patience %.0f s, %.0f%%), wants %s%s"), *UEnum::GetDisplayValueAsText(C->GetMood()).ToString(),
+						C->GetRemainingPatience(), C->GetPatienceRatio() * 100.f,
 						*ItemName(C->GetOrderedDish()), C->WantsCoffee() ? TEXT(" + Coffee") : TEXT(""))
 					: TEXT("seated, not ordered yet");
 			}

@@ -4,8 +4,9 @@
 // 場景裡放了 Spawner，開始遊戲時就會自動開始一關（10 分鐘，見 URestaurantLevelSubsystem）。
 //
 // 企劃規則（2026-12-06 確認）：
-//   - 排隊最多 MaxQueueLength 人；排隊時計時照跑，到紅燈就離開（扣分）
+//   - 排隊最多 MaxQueueLength 人（12）；排隊時計時照跑，到紅燈就離開（扣分）
 //   - 排隊滿了：新客人直接不來，不扣分
+//   - 有好幾個空位時隨機選一個（不會永遠先坐 1 號桌）
 //   - 吃完的客人會在桌上留髒碗；髒碗沒拿走之前，這個座位不能坐
 //   - 每個座位的桌面自動放一個上菜點（AServingSpot）：把菜放到桌上 = 給客人
 #pragma once
@@ -75,9 +76,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
 	bool bSpawnFirstImmediately = true;
 
-	// 企劃：排隊最多 5 人
+	// 企劃（PLAN 5.1）：排隊區 12 個位置（2 排 × 6）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
-	int32 MaxQueueLength = 5;
+	int32 MaxQueueLength = 12;
 
 	// 客人吃完後留在桌上的髒碗。預設是 ADirtyBowl（扁圓柱替代品，可以用光線拿起來）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
