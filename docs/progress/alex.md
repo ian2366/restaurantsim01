@@ -23,13 +23,12 @@
 
 - [x] `BP_RestaurantGameMode` 的 Default Pawn Class 改成 `BP_RestaurantPawn`（原本是引擎的 DefaultPawn）
 - [x] `L_Restaurant` 的 World Settings 拿掉 GameMode Override（原本是模板的 `BP_XRGameMode`，評分不會動）
-- [x] `L_Restaurant` 照 `docs/VR企劃.pdf` 草圖重排方塊：
-  - 入口改到上方牆（x 10.8～12.4m）；排隊區在左上角沿上方牆（7m × 2m）
-  - 3 張凳子（x 7 / 10.2 / 13.3m）面向 L 型吧檯；拿掉原本的小桌子
-  - 吧檯裡面是工作台：水槽、組裝區、砧板（玩家正前方）
-  - 下方牆邊：食材放置格 8 格、咖啡機、冰箱（玩家背後）
-  - 玩家起點在工作台和下方牆中間，面向客人
-- [x] 客人接進主地圖：`Customers` 資料夾裡有 Seat1～3、Table1～3（吧檯桌面）、Queue1～5、`CustomerSpawner`（`BP_Customer`）
+- [x] `L_Restaurant` 對齊 `docs/PLAN.md` 7.3 參考座標：
+  - 入口在上方牆（x 10.8～12.4m）；排隊區在左上角（0～6.8 × 0～2.0m），12 個排隊點（2 排 × 6）
+  - 3 張凳子（x 6.9 / 10.1 / 13.3m，y 4.0m）面向 L 形櫃台；拿掉原本的小桌子
+  - L 形櫃台：橫段 x 5.8～15 × y 5.0～6.9、直段 x 5.8～6.7 × y 5.0～8.1；櫃台上由左到右：水槽、組裝區、砧板
+  - 廚房後牆：食材放置格 8 格、咖啡機、冰箱；玩家起點 (13.7, 7.9) 面向客人
+- [x] 客人接進主地圖：`Customers` 資料夾裡有 Seat1～3、Table1～3（櫃台桌面）、Queue1～12、`CustomerSpawner`（`BP_Customer`，放在門口）
   - Play 測試：客人到店 → 入座 → 點餐 → 轉黃燈正常，評分從 100 開始
 - [x] 電腦測試模式 `Core/RestaurantDesktopModeComponent`：沒有頭盔時自動開啟（`RestaurantPlayerInputComponent` 加上去）
   - 滑鼠轉視角、WASD 走路（Shift 快跑）、準心 + E 互動、左鍵出拳、1～5 / Tab / Q 物品欄
@@ -39,13 +38,10 @@
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用打包出來的 APK）
 
-- [ ] 共用物品標籤（`URestaurantItemComponent`）：等 achen 決定做好的菜是不是實體物件
+- [ ] 共用物品標籤（`URestaurantItemComponent`）：等 achen 在 #4 確認做好的菜是不是實體物件
+- [ ] Gaze 核心元件（PLAN 第 2、6.2 節，課程必用）：凝視停留約 1 秒觸發，給冰箱、咖啡機、客人點單、選單用
 
 ## 遇到的問題 / 需要協助
-- **給 achen：** 草圖和 PLAN.md 文字不一樣的地方，地圖先照草圖做了，請確認：
-  - 水槽、組裝區、砧板在吧檯裡面（草圖），還是在最下方牆邊（PLAN.md 寫「下方工作台」）？
-  - 入口在上方牆（草圖），排隊區沒有緊鄰入口，可以嗎？
-  - 草圖排隊區畫了 12 個位置，目前程式最多排 5 人（ian 的 `MaxQueueLength`）
 - **給 neil：** 主地圖的互動物件（水槽、冰箱…）位置以新的 `L_Restaurant` 方塊為準。
 - 我沒有 VR 裝置，只能做一般 Play 測試。需要有 PICO 頭盔的組員幫忙做 VR 測試（移動、抓取、出拳）。
 
