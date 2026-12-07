@@ -33,6 +33,14 @@ void URestaurantLevelSubsystem::StartLevel()
 	}
 	LevelState = ERestaurantLevelState::Playing;
 
+	// 新的一關：統計歸零
+	ServedCount = 0;
+	RanOutCount = 0;
+	WrongItemCount = 0;
+	KilledCount = 0;
+	LevelStartTime = World->GetTimeSeconds();
+	LevelEndTime = LevelStartTime;
+
 	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
 	{
 		GameMode->OnGameOver.AddUniqueDynamic(this, &URestaurantLevelSubsystem::HandleGameOver);
@@ -67,12 +75,29 @@ void URestaurantLevelSubsystem::SetRemainingTime(float Seconds)
 	World->GetTimerManager().SetTimer(LevelTimer, this, &URestaurantLevelSubsystem::OnLevelTimerElapsed, FMath::Max(Seconds, 0.01f), false);
 }
 
+float URestaurantLevelSubsystem::GetElapsedTime() const
+{
+	switch (LevelState)
+	{
+	case ERestaurantLevelState::NotStarted:
+		return 0.f;
+	case ERestaurantLevelState::Playing:
+	{
+		const UWorld* World = GetWorld();
+		return World ? static_cast<float>(World->GetTimeSeconds() - LevelStartTime) : 0.f;
+	}
+	default:
+		return static_cast<float>(LevelEndTime - LevelStartTime); // 結束了：停在結束那一刻
+	}
+}
+
 void URestaurantLevelSubsystem::ReportCustomerServed()
 {
 	if (!IsPlaying())
 	{
-		return; // 關卡結束後場上剩下的客人不再影響分數
+		return; // 關卡結束後場上剩下的客人不再影響分數和統計
 	}
+	++ServedCount;
 	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
 	{
 		const int32 Old = GameMode->GetRating();
@@ -81,12 +106,28 @@ void URestaurantLevelSubsystem::ReportCustomerServed()
 	}
 }
 
-void URestaurantLevelSubsystem::ReportCustomerFailed()
+void URestaurantLevelSubsystem::ReportCustomerKilled()
 {
 	if (!IsPlaying())
 	{
 		return;
 	}
+	++KilledCount; // 企劃：打倒客人不扣店家分數
+}
+
+void URestaurantLevelSubsystem::ReportCustomerFailed(ECustomerLeaveReason Reason)
+{
+	if (!IsPlaying())
+	{
+		return;
+	}
+	switch (Reason)
+	{
+	case ECustomerLeaveReason::RanOutOfPatience: ++RanOutCount;    break;
+	case ECustomerLeaveReason::WrongItem:        ++WrongItemCount; break;
+	default: break;
+	}
+	// 計數要在扣分之前：扣到 0 時會馬上結束關卡，結算畫面要看到最後這一次
 	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
 	{
 		const int32 Old = GameMode->GetRating();
@@ -124,6 +165,7 @@ void URestaurantLevelSubsystem::EndLevel(ERestaurantLevelState Result)
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(LevelTimer);
+		LevelEndTime = World->GetTimeSeconds();
 	}
 
 	RestaurantDebug::Print(FString::Printf(TEXT("LEVEL %s! Rating %d"),

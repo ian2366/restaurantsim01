@@ -8,7 +8,7 @@
 //   restaurant.RemoveBowl 1     拿走 1 號桌的髒碗
 //   restaurant.LevelTime 30     這一關剩下的時間改成 30 秒
 //   restaurant.Orders           列出點餐架上所有的單
-//   restaurant.Status           顯示分數、剩下時間、排隊人數、每張桌子的狀態
+//   restaurant.Status           顯示分數、剩下時間、排隊人數、結算統計、每張桌子的狀態
 //   restaurant.GiveMe EggFriedRice  把一個物品放進玩家的物品欄（測試光線給東西）
 
 #include "CoreMinimal.h"
@@ -183,6 +183,9 @@ namespace
 			Level->GetRating(), Level->GetRemainingTime(),
 			*UEnum::GetDisplayValueAsText(Level->GetLevelState()).ToString(),
 			Spawner->GetQueueLength(), Spawner->MaxQueueLength), FColor::White);
+		RestaurantDebug::Print(FString::Printf(TEXT("Stats: served %d | ran out %d | wrong item %d | knocked out %d | %.0f s played"),
+			Level->GetServedCount(), Level->GetRanOutCount(), Level->GetWrongItemCount(), Level->GetKilledCount(),
+			Level->GetElapsedTime()), FColor::White);
 
 		for (int32 i = 0; i < Spawner->Seats.Num(); ++i)
 		{

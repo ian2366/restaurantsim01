@@ -10,6 +10,11 @@
 //   物品欄「目前選的那一格」就會交給客人：收下 → 那格變空；給錯 → 扣分、客人離開，東西留在手上。
 //   光線要指得到客人：C++ 已經把膠囊碰撞設成擋 Visibility，BP_Customer 不要把膠囊的 Collision Preset 改掉。
 //
+// 凝視展開點單（#9，PLAN 5.4、6.2）：客人實作 alex 的 IRestaurantGazeTarget。
+//   入座點好餐、還沒開始吃的客人，玩家盯著看約 1 秒 → OnOrderExpanded(true)；視線移開、開始吃、離開 → OnOrderExpanded(false)。
+//   kuoyc 的 UI 綁 OnOrderExpanded，展開時讀 GetOrderText / WantsCoffee / IsDishDelivered / IsCoffeeDelivered /
+//   GetRemainingPatience / GetPatienceRatio 顯示完整點單。
+//
 // 物品一律用 alex 的 ERestaurantItem（Core/RestaurantTypes.h），中文名稱用 UItemNameLibrary。
 #pragma once
 
@@ -17,6 +22,7 @@
 #include "GameFramework/Character.h"
 #include "Core/RestaurantTypes.h"
 #include "Core/RestaurantInteractable.h"
+#include "Core/RestaurantGazeTarget.h"
 #include "Customer.generated.h"
 
 class ACustomer;
@@ -44,9 +50,10 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerMoodChanged, ACustomer*,
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnCustomerHealthChanged, ACustomer*, Customer, float, Health, float, MaxHealth);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerItemReceived, ACustomer*, Customer, ERestaurantItem, Item);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerLeft, ACustomer*, Customer, ECustomerLeaveReason, Reason);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnCustomerOrderExpanded, ACustomer*, Customer, bool, bExpanded);
 
 UCLASS()
-class RESTAURANTSIM01_API ACustomer : public ACharacter, public IRestaurantInteractable
+class RESTAURANTSIM01_API ACustomer : public ACharacter, public IRestaurantInteractable, public IRestaurantGazeTarget
 {
 	GENERATED_BODY()
 
@@ -83,6 +90,16 @@ public:
 	virtual bool CanInteract_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const override;
 	virtual ERestaurantItem Interact_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) override;
 
+	// ---- IRestaurantGazeTarget（alex 的凝視介面）：凝視約 1 秒展開完整點單 ----
+	virtual bool CanGaze_Implementation(APawn* Viewer) const override;
+	virtual FText GetGazeText_Implementation(APawn* Viewer) const override;
+	virtual void OnGazeEnd_Implementation(APawn* Viewer) override;
+	virtual void OnGazeTriggered_Implementation(APawn* Viewer) override;
+
+	// 完整點單現在是不是展開的
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsOrderExpanded() const { return bOrderExpanded; }
+
 	// ---- 狀態查詢（UI 用）----
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	ECustomerMood GetMood() const { return Mood; }
@@ -115,6 +132,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	bool WantsCoffee() const { return bWantsCoffee; }
 
+	// 點單文字，例如「蛋炒飯 + 咖啡」（沒點咖啡就只有菜名）。還沒點餐是空的。
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	FText GetOrderText() const;
+
+	// 菜送到了沒（點咖啡的客人可能先收到一樣）
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsDishDelivered() const { return HasOrdered() && bDishDelivered; }
+
+	// 咖啡送到了沒（沒點咖啡的客人回傳 false）
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsCoffeeDelivered() const { return bWantsCoffee && bCoffeeDelivered; }
+
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	float GetHealth() const { return Health; }
 
@@ -140,6 +169,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	bool IsEating() const { return bEating; }
 
+	// 被打倒了（動畫藍圖用來播倒地）。倒下後過 DeathDelay 秒才消失。
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsDead() const { return bDead; }
+
 	// ---- 事件（UI、Spawner 綁定）----
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
 	FOnCustomerOrdered OnOrdered;
@@ -157,6 +190,10 @@ public:
 
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
 	FOnCustomerLeft OnLeft;
+
+	// 完整點單展開（true）／收起（false）。kuoyc 的點單 UI 綁這個。
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
+	FOnCustomerOrderExpanded OnOrderExpanded;
 
 	// 頭上的點餐氣泡。點餐後顯示菜名，並一直轉向玩家（VR 玩家走到哪都看得到）。
 	// 位置、大小可以在 BP_Customer 裡調整；Widget Class 選 WBP_OrderBubble。
@@ -197,12 +234,22 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	TSubclassOf<AActor> BloodStainClass;
 
+	// 被打倒後留幾秒才消失（播倒地動畫）。這段時間沒有碰撞、不會動。0 = 馬上消失。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	float DeathDelay = 1.f;
+
 protected:
 	virtual void BeginPlay() override;
 
-	// 客人離開時的表現。預設走回進門的位置（Spawner 的位置）再消失；被打死的直接消失。
+	// 客人離開時的表現。預設走回進門的位置（Spawner 的位置）再消失；被打倒的停在原地 DeathDelay 秒再消失。
 	UFUNCTION(BlueprintNativeEvent, Category = "Restaurant|Customer")
 	void PlayLeave(ECustomerLeaveReason Reason);
+
+	// 被打中時的表現（打中特效、音效）。HitLocation = 膠囊表面朝向出拳的人那一側（胸口高度）。
+	// 預設什麼都不做。rayyo：在 BP_Customer 覆寫這個事件，接「Spawn System at Location」放 NS_Hit
+	// （藍圖用 Niagara 不需要改 .Build.cs）。
+	UFUNCTION(BlueprintNativeEvent, Category = "Restaurant|Customer")
+	void PlayHit(FVector HitLocation, AActor* DamageCauser);
 
 	// 開始吃飯時的表現（播吃飯動畫、把菜放到桌上等）。預設什麼都不做；BP_Customer 可以覆寫。
 	UFUNCTION(BlueprintNativeEvent, Category = "Restaurant|Customer")
@@ -223,8 +270,11 @@ private:
 	void FaceBubbleToPlayer();
 	void Leave(ECustomerLeaveReason Reason);
 	void Die();
+	void SetOrderExpanded(bool bExpanded);
+	FVector GetHitLocation(const AActor* DamageCauser) const;
 	void ReportServed() const;
-	void ReportFailed() const;
+	void ReportFailed(ECustomerLeaveReason Reason) const;
+	void ReportKilled() const;
 
 	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Customer")
 	ECustomerMood Mood = ECustomerMood::Green;
@@ -247,6 +297,8 @@ private:
 	bool bCoffeeDelivered = false;
 	bool bLeaving = false;
 	bool bEating = false;
+	bool bDead = false;
+	bool bOrderExpanded = false;
 	bool bMoving = false;
 	bool bHasFinalRotation = false;
 	bool bOrderWhenArrived = false;   // 走到座位才開始算點餐延遲
