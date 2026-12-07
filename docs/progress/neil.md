@@ -10,16 +10,19 @@
   - 卡通風格外觀（共用材質 `/Game/Environment/Materials/M_ToonBase` + `MI_Toon_*` 色票），門上有番茄醬噴濺
   - 放在 PLAN 7.3 的位置：(1400, 955, 0)、Yaw -90（面向餐廳）
   - 測試地圖：`/Game/Developers/neil/Maps/L_Neil_Kitchen`
+- [x] #8 咖啡機 `/Game/Interaction/BP_CoffeeMachine`
+  - 紅色復古咖啡機，頂上大圓招牌（冒煙咖啡杯圖示）就是凝視按鈕，看 1 秒拿到咖啡
+  - 招牌中心高約 167 cm（站著平視）；放在咖啡櫃上：(1200, 955, 90)、Yaw -90
+- [x] 開 Issue：#15（請 alex 把冰箱、咖啡機放進主地圖）、#16（請 rayyo 挑 Fab 模型和食材圖示）
 
 ## 進行中
-- [ ] #8 咖啡機（下一個）
 - [ ] #5 水槽洗菜／洗碗、血漬 `BP_BloodStain`
 - [ ] 砧板切蔥、組裝區
 
 ## 遇到的問題 / 需要協助
 - #4 第 1 題（做好的菜拿在手上還是放物品欄）等 achen 決定，目前先照物品欄做
 - 食材放置區（8 格）負責人未定
-- 主地圖 `L_Restaurant` 是 alex 的：要把冰箱放進去，請 alex 刪掉原本的「冰箱」方塊並放 `BP_Fridge` 在上面的位置
+- 主地圖 `L_Restaurant` 是 alex 的：冰箱、咖啡機要請 alex 放進去（#15）
 
 ## 更新日期
 2026-12-07
