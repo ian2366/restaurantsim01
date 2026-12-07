@@ -1,5 +1,6 @@
 #include "Core/RestaurantPlayerInputComponent.h"
 
+#include "Core/RestaurantDesktopModeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPointerComponent.h"
 #include "EnhancedInputComponent.h"
@@ -43,6 +44,14 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	{
 		Pawn->ReceiveControllerChangedDelegate.AddDynamic(this, &URestaurantPlayerInputComponent::HandleControllerChanged);
 		Setup(Cast<APlayerController>(Pawn->GetController()));
+	}
+
+	// 沒有頭盔：自動加上電腦測試模式（有頭盔時完全不會加）
+	if (bEnableDesktopMode && !URestaurantDesktopModeComponent::IsVRActive()
+		&& GetOwner() && !GetOwner()->FindComponentByClass<URestaurantDesktopModeComponent>())
+	{
+		URestaurantDesktopModeComponent* DesktopMode = NewObject<URestaurantDesktopModeComponent>(GetOwner(), TEXT("RestaurantDesktopMode"));
+		DesktopMode->RegisterComponent();
 	}
 }
 
