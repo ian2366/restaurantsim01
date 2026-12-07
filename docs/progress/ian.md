@@ -1,13 +1,15 @@
-# ian 的進度
+﻿# ian 的進度
 
 **負責項目：** 遊戲系統：客人、排隊、點餐、點餐單、關卡計時（`Content/Systems/`、`Source/restaurantsim01/Systems/`）
 
 ## 本週完成
-- [x] 客人系統 C++（在本機練習專案寫好並測完，已改成用 alex 的 `Core/`，編譯通過）
+- [x] 客人系統 C++ 放進 `Source/restaurantsim01/Systems/`，跟 alex 的 `Core/` 一起編譯通過（2026-12-07）
   - 客人：到店 → 排隊 → 入座 → 等 3 秒點餐 → 綠 → 黃 → 紅（紅燈離開 -25）
   - 排隊：最多 5 人，排隊時耐心也在算；排滿了新客人不來（不扣分）
   - 點餐：從 4 道菜隨機選一道，隨機要不要咖啡；頭上氣泡顯示「蛋炒飯 + 咖啡」
-  - 收餐：對 → 收下；點咖啡的要兩樣都給才離開（+5）；給錯 → -25、客人離開
+  - 收餐：對 → 收下；點咖啡的要兩樣都給才算完成（+5）；給錯 → -25、客人離開
+  - 上菜點：每個座位的桌面自動有一個 `AServingSpot`，光線指桌面按扳機 = 把菜放到桌上給客人，桌上會出現那道菜（先用彩色圓柱代替）
+  - 吃飯：餐點到齊後坐著吃 5 秒（`EatDuration`）才離開，吃的時候不收東西、不會不耐煩
   - 髒碗：吃完留在桌上，拿走前那個座位不能坐
   - 被打：一拳 25，100 血，打死留血漬、不扣分
   - 點餐單：`OrderSubsystem` 記錄所有單，文字「2 號桌：蛋炒飯 + 咖啡」
@@ -15,20 +17,11 @@
   - 測試用主控台指令 `restaurant.*`（見下面）
 
 ## 進行中
-- [ ] 把 C++ 放進 `Source/restaurantsim01/Systems/`（**卡住**：見下面「需要協助」第 1 點）
-- [ ] 在正式專案建 `BP_Customer`、`WBP_OrderBubble`，在 `Content/Developers/ian/Maps/L_Ian_Test` 測試
+- [ ] 在正式專案建 `BP_Customer`、`WBP_OrderBubble`，在 `Content/Developers/ian/Maps/L_Ian_Test` 用 VR 光線實際測試
 
 ## 遇到的問題 / 需要協助
 
-**給 alex：**
-1. **hook 擋住 `Source/restaurantsim01/Systems/`**：`.claude/hooks/common.ps1` 的 `Get-PathViolation` 先檢查 `shared`，
-   `Source/` 在 shared 裡，所以組員自己的 `Source/` 資料夾也被當成共用區塊擋掉（Claude 的 Edit/Write 和 git commit 都會擋）。
-   建議在 `Get-PathViolation` 最前面加：自己 `paths` 有符合就放行。
-   ```powershell
-   foreach ($rule in $ctx.Me.paths) { if (Test-RuleMatch $rel $rule) { return $null } }
-   ```
-2. `ERestaurantItem` 加 **`CleanBowl`（乾淨的碗）**，水槽 `GetWashedResult` 加「髒碗 → 乾淨的碗」（企劃：髒碗洗了變乾淨的碗）。
-3. 企劃決定評分**上限 100**：`BP_RestaurantGameMode` 的 `MaxRating` 請設 100（現在是 0 = 沒上限）。
+**給 alex：** 之前請的 3 件事（hook、`CleanBowl`、評分上限 100）都完成了，謝謝！
 
 **還要問 achen：**
 - 組裝區做菜一定要乾淨的碗嗎？碗的數量 = 座位數 × 2
@@ -56,7 +49,7 @@
 | `Sauce` | 醬 | | `Salad` | 生菜沙拉 |
 | `Vegetable` | 菜 | | `DirtyBowl` | 髒碗 |
 | `ChoppedScallion` | 蔥末 | | `CleaningTool` | 打掃用具 |
-| `WashedVegetable` | 洗過的菜 | | | |
+| `WashedVegetable` | 洗過的菜 | | `CleanBowl` | 乾淨的碗 |
 
 ### 我的類別（都在 `Source/restaurantsim01/Systems/`）
 
@@ -64,6 +57,7 @@
 |---|---|---|
 | `ACustomer` | 客人。實作 `IRestaurantInteractable`：光線指著按扳機就把手上的東西給他 | 全部 |
 | `ACustomerSpawner` | 放在場景裡：生客人、排隊、座位、髒碗。放了它就會自動開始一關 | alex（主地圖） |
+| `AServingSpot` | 桌上的上菜點（Spawner 自動生成）。`PlaceItem(Item)` = 把東西放到桌上給客人 | neil |
 | `ADirtyBowl` | 桌上的髒碗。空手按扳機 → 物品欄拿到 `DirtyBowl`、座位空出來 | neil |
 | `URestaurantLevelSubsystem` | 一關 10 分鐘倒數、過關／失敗 | kuoyc |
 | `UOrderSubsystem` | 點餐單 | 做點餐架的人 |
@@ -73,17 +67,20 @@
 **評分**不在我這裡，在 alex 的 `ARestaurantGameMode`（+5／-25、`OnRatingChanged`、`OnGameOver`）。我的客人只是去呼叫它。
 
 ### neil（場景互動）
-- 把食物交給客人：**不用寫**。客人已經實作 `IRestaurantInteractable`，玩家光線指客人按扳機就好。
+- 把食物交給客人：**不用寫**。客人和桌上的上菜點都實作了 `IRestaurantInteractable`，玩家光線指客人或桌面按扳機就好。
+- 之後做「抓起實體食物放到桌上」：食物在桌上放開時，找到下面的 `AServingSpot`，呼叫 `PlaceItem(這個食物的 ERestaurantItem)`。
+  回傳 true → 把實體食物 Destroy（桌上會自己顯示那道菜）；false → 不要吸附。需要 alex 在 Core 加共用的物品標籤，才知道實體食物是什麼。
 - 髒碗：預設的 `ADirtyBowl` 可以直接拿。想換成你的碗：`CustomerSpawner` 的 `DirtyBowlClass` 選你的藍圖，
   拿起時 `Destroy` 它，或呼叫 `CustomerSpawner->NotifyDirtyBowlRemoved(Bowl)`。
-- 水槽洗髒碗：等 alex 加 `CleanBowl`。
+- 水槽洗髒碗：alex 的 `GetWashedResult(DirtyBowl)` 會回傳 `CleanBowl`，水槽照洗菜的方式用它就好。
 - 血漬：`BP_Customer` 的 `BloodStainClass` 選你的血漬藍圖，客人被打死就會生成。
-- 給客人的東西不能是 `None`、`DirtyBowl`、`CleaningTool`（這三個客人不收）。
+- 給客人的東西不能是 `None`、`DirtyBowl`、`CleanBowl`、`CleaningTool`（這些客人不收）。
 
 ### kuoyc（UI）
 - 評分條：綁 `ARestaurantGameMode` 的 `OnRatingChanged(NewRating, Delta)`。
 - 倒數計時：`URestaurantLevelSubsystem` 的 `GetRemainingTime()`（秒）。
 - 結算畫面：綁 `URestaurantLevelSubsystem` 的 `OnLevelEnded(Result)`，`Result` 是 `Cleared`（過關）或 `Failed`（失敗）。
+- 客人狀態：`IsEating()`（吃飯中）。
 - 客人血條：綁 `ACustomer` 的 `OnHealthChanged`（第一次被打才顯示）；心情顏色綁 `OnMoodChanged`。
 - 點餐架／點餐單：`UOrderSubsystem` 的 `OnOrderAdded`、`OnOrderRemoved`，文字用 `GetOrderText(Order)`。
 
@@ -98,6 +95,7 @@
 | `restaurant.LevelTime 30` | 這一關剩下的時間改成 30 秒 |
 | `restaurant.Orders` | 列出所有點餐單 |
 | `restaurant.Status` | 分數、時間、排隊、每桌狀態 |
+| `restaurant.GiveMe EggFriedRice` | 把一個物品放進玩家物品欄（名稱用上面表格的英文代號），用來測試光線給東西 |
 | `restaurant.Debug 0` | 關掉畫面左上角的測試訊息 |
 
 ## 更新日期

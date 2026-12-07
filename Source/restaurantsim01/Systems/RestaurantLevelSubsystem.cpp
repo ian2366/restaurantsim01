@@ -1,0 +1,132 @@
+﻿#include "Systems/RestaurantLevelSubsystem.h"
+
+#include "Engine/World.h"
+#include "TimerManager.h"
+#include "Core/RestaurantGameMode.h"
+#include "Systems/RestaurantDebug.h"
+
+void URestaurantLevelSubsystem::Deinitialize()
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(LevelTimer);
+	}
+	Super::Deinitialize();
+}
+
+bool URestaurantLevelSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+ARestaurantGameMode* URestaurantLevelSubsystem::GetRestaurantGameMode() const
+{
+	return ARestaurantGameMode::GetRestaurantGameMode(GetWorld());
+}
+
+void URestaurantLevelSubsystem::StartLevel()
+{
+	UWorld* World = GetWorld();
+	if (!World || LevelState == ERestaurantLevelState::Playing)
+	{
+		return; // 已經在進行中（例如場景裡放了兩個 Spawner）就不要重來
+	}
+	LevelState = ERestaurantLevelState::Playing;
+
+	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
+	{
+		GameMode->OnGameOver.AddUniqueDynamic(this, &URestaurantLevelSubsystem::HandleGameOver);
+	}
+	else
+	{
+		// 地圖的 World Settings → GameMode Override 設成了別的 GameMode，就不會有評分
+		RestaurantDebug::Print(TEXT("WARNING: GameMode is not BP_RestaurantGameMode, rating will not work"), FColor::Red);
+	}
+
+	World->GetTimerManager().SetTimer(LevelTimer, this, &URestaurantLevelSubsystem::OnLevelTimerElapsed, LevelDuration, false);
+	RestaurantDebug::Print(FString::Printf(TEXT("Level started: %.0f seconds, rating %d"), LevelDuration, GetRating()), FColor::White);
+}
+
+float URestaurantLevelSubsystem::GetRemainingTime() const
+{
+	const UWorld* World = GetWorld();
+	if (!World || !IsPlaying())
+	{
+		return 0.f;
+	}
+	return FMath::Max(World->GetTimerManager().GetTimerRemaining(LevelTimer), 0.f);
+}
+
+void URestaurantLevelSubsystem::SetRemainingTime(float Seconds)
+{
+	UWorld* World = GetWorld();
+	if (!World || !IsPlaying())
+	{
+		return;
+	}
+	World->GetTimerManager().SetTimer(LevelTimer, this, &URestaurantLevelSubsystem::OnLevelTimerElapsed, FMath::Max(Seconds, 0.01f), false);
+}
+
+void URestaurantLevelSubsystem::ReportCustomerServed()
+{
+	if (!IsPlaying())
+	{
+		return; // 關卡結束後場上剩下的客人不再影響分數
+	}
+	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
+	{
+		const int32 Old = GameMode->GetRating();
+		GameMode->ReportCustomerServed();
+		RestaurantDebug::Print(FString::Printf(TEXT("Rating %d -> %d"), Old, GameMode->GetRating()), FColor::White);
+	}
+}
+
+void URestaurantLevelSubsystem::ReportCustomerFailed()
+{
+	if (!IsPlaying())
+	{
+		return;
+	}
+	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
+	{
+		const int32 Old = GameMode->GetRating();
+		GameMode->ReportCustomerFailed(); // 扣到 0 時 GameMode 會發 OnGameOver → HandleGameOver
+		RestaurantDebug::Print(FString::Printf(TEXT("Rating %d -> %d"), Old, GameMode->GetRating()), FColor::White);
+	}
+}
+
+int32 URestaurantLevelSubsystem::GetRating() const
+{
+	const ARestaurantGameMode* GameMode = GetRestaurantGameMode();
+	return GameMode ? GameMode->GetRating() : -1;
+}
+
+void URestaurantLevelSubsystem::OnLevelTimerElapsed()
+{
+	// 企劃：撐到時間到就過關（扣到 0 的話早就失敗了）
+	EndLevel(ERestaurantLevelState::Cleared);
+}
+
+void URestaurantLevelSubsystem::HandleGameOver()
+{
+	// 企劃：評分扣到 0 就失敗
+	EndLevel(ERestaurantLevelState::Failed);
+}
+
+void URestaurantLevelSubsystem::EndLevel(ERestaurantLevelState Result)
+{
+	if (!IsPlaying())
+	{
+		return;
+	}
+	LevelState = Result;
+
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(LevelTimer);
+	}
+
+	RestaurantDebug::Print(FString::Printf(TEXT("LEVEL %s! Rating %d"),
+		Result == ERestaurantLevelState::Cleared ? TEXT("CLEARED") : TEXT("FAILED"), GetRating()), FColor::Magenta);
+	OnLevelEnded.Broadcast(Result);
+}
