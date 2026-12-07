@@ -44,6 +44,10 @@
   - 原本高度到 2m，櫃台、後牆櫃、凳子、冰箱頂面都會長出 NavMesh，可以瞬移上去；現在只有地板有
   - 不含門外；廚房走道、排隊區都可以瞬移
   - 客人移動不用 NavMesh，不受影響
+- [x] 暫停（PLAN 6.1 選單鍵）：`ARestaurantGameMode` 加 `TogglePause` / `SetRestaurantPaused` / `OnPauseChanged`
+  - 選單鍵：PICO 左手 Menu、鍵盤 M；暫停中也能按
+  - 暫停中凝視只對勾了 Tick Even When Paused 的 Actor（暫停選單）有效；電腦測試模式只能轉視角
+  - 暫停選單畫面由 kuoyc 做（綁 `OnPauseChanged`）
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用打包出來的 APK）

@@ -52,6 +52,35 @@ void ARestaurantGameMode::HandleGameOver_Implementation()
 {
 }
 
+bool ARestaurantGameMode::SetRestaurantPaused(bool bPaused)
+{
+	if (bPaused && bGameOver)
+	{
+		return false;
+	}
+	if (bPaused == IsRestaurantPaused())
+	{
+		return true;
+	}
+	if (!UGameplayStatics::SetGamePaused(this, bPaused))
+	{
+		return false;
+	}
+	UE_LOG(LogTemp, Log, TEXT("Restaurant: %s"), bPaused ? TEXT("paused") : TEXT("resumed"));
+	OnPauseChanged.Broadcast(bPaused);
+	return true;
+}
+
+void ARestaurantGameMode::TogglePause()
+{
+	SetRestaurantPaused(!IsRestaurantPaused());
+}
+
+bool ARestaurantGameMode::IsRestaurantPaused() const
+{
+	return UGameplayStatics::IsGamePaused(this);
+}
+
 ARestaurantGameMode* ARestaurantGameMode::GetRestaurantGameMode(const UObject* WorldContextObject)
 {
 	return Cast<ARestaurantGameMode>(UGameplayStatics::GetGameMode(WorldContextObject));
