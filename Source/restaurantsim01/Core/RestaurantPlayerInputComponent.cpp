@@ -1,6 +1,7 @@
 #include "Core/RestaurantPlayerInputComponent.h"
 
 #include "Core/RestaurantDesktopModeComponent.h"
+#include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPointerComponent.h"
 #include "EnhancedInputComponent.h"
@@ -52,6 +53,13 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	{
 		URestaurantDesktopModeComponent* DesktopMode = NewObject<URestaurantDesktopModeComponent>(GetOwner(), TEXT("RestaurantDesktopMode"));
 		DesktopMode->RegisterComponent();
+	}
+
+	// 凝視（PLAN 6.2）：藍圖沒有掛的話自動加一個，用預設值（停留 1 秒）
+	if (GetOwner() && !GetOwner()->FindComponentByClass<URestaurantGazeComponent>())
+	{
+		URestaurantGazeComponent* Gaze = NewObject<URestaurantGazeComponent>(GetOwner(), TEXT("RestaurantGaze"));
+		Gaze->RegisterComponent();
 	}
 }
 

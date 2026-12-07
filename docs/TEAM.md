@@ -35,8 +35,16 @@
   | `Core/RestaurantPointerComponent.h` | 右手光線：指到實作 `IRestaurantInteractable` 的東西就記為目前目標，`OnHoverChanged` 事件 | kuoyc（互動提示 UI） |
   | `Core/RestaurantPunchComponent.h` | 揮拳判定：手速 ≥ 200 cm/s 碰到 Pawn 就 `ApplyDamage` 25 | ian（客人受傷） |
   | `Core/RestaurantPlayerInputComponent.h` | 按鍵：右扳機/E 互動、右 A/Tab 下一格、左 X/Q 上一格 | — |
+  | `Core/RestaurantGazeTarget.h` | 凝視目標介面 `IRestaurantGazeTarget`：`CanGaze`、`GetGazeText`、`OnGazeBegin`／`OnGazeEnd`／`OnGazeTriggered`（看滿約 1 秒） | ian（客人展開點單）、kuoyc（選單按鈕） |
+  | `Core/RestaurantGazeButtonComponent.h` | 現成的凝視按鈕（方塊範圍）：設 `Give Item` 看 1 秒就放進物品欄，或綁 `On Gaze Triggered` | neil（冰箱 6 個拿取鍵、咖啡機） |
+  | `Core/RestaurantGazeComponent.h` | 玩家的凝視（PLAN 6.2）：從頭部打射線、計時、畫面中央準心。`GetGazeProgress()`（0～1）、`GetGazeText()`、`OnGazeTargetChanged` | kuoyc（凝視進度圈） |
+  | `Core/RestaurantDesktopModeComponent.h` | 電腦測試模式：沒有頭盔時自動開啟，滑鼠轉視角、WASD 走路、準心 + E 互動、左鍵出拳、1～5 物品欄 | 全部（沒有頭盔時測試） |
 
 - 玩家（`Content/Core/BP_RestaurantPawn`）已經掛好以上元件，大家要接的方式：
   - **可互動的東西**（冰箱、水槽、砧板、食材格、客人…）：實作 `IRestaurantInteractable`。玩家「手上拿的東西」就是物品欄目前選的那格，`Interact` 回傳值會放回那一格。物件要有碰撞（Visibility 通道要擋住），光線才指得到。
   - **客人受傷**：覆寫 `TakeDamage` 或綁 `OnTakeAnyDamage`，每拳 25。
   - **物品欄 UI**：綁 `URestaurantInventoryComponent` 的 `OnInventoryChanged`、`OnSelectedSlotChanged`。
+  - **凝視**（冰箱拿取鍵、咖啡機、客人點單、選單）：最簡單是加一個 `Restaurant Gaze Button` 元件，擺到按鈕位置、調大小。
+    要自己處理的（例如客人）就實作 `IRestaurantGazeTarget`。玩家身上的 `URestaurantGazeComponent` 會自動加上，不用另外掛。
+    目標要擋 Visibility 通道，視線才打得到。
+  - **沒有頭盔時測試**：直接按 Play 就是電腦測試模式；看著凝視目標不動約 1 秒就會觸發，左上角會顯示凝視進度。
