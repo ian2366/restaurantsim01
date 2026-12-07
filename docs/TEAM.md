@@ -31,6 +31,7 @@
   | `Core/RestaurantRecipeLibrary.h` | 配方查詢：`FindDish`、`CanPlaceInAssembly`、`GetChoppedResult`、`GetWashedResult`、`IsDish` | neil（組裝區、砧板、水槽）、ian（點餐） |
   | `Core/RestaurantInteractable.h` | 可互動介面 `IRestaurantInteractable`：`GetInteractionText`、`CanInteract`、`Interact` | neil（冰箱、水槽…）、ian（客人） |
   | `Core/RestaurantInventoryComponent.h` | 玩家物品欄（5 格、不可疊加、`OnInventoryChanged` 事件） | kuoyc（物品欄 UI） |
+  | `Core/RestaurantItemComponent.h` | 實體物品標籤：掛在可以拿在手上的東西上，Details 設 `Item`。`GetItemOfActor(Actor)` 讀出是哪種物品（沒有元件就是 None），`SetItem` 改種類（切蔥、洗碗）並觸發 `OnItemChanged` | neil（可抓取的食材、料理、碗…）、ian（上菜點判斷放上來的是哪道菜） |
   | `Core/RestaurantGameMode.h` | 餐廳評分：`ReportCustomerServed`（+5）、`ReportCustomerFailed`（-25）、`OnRatingChanged`、`OnGameOver`。暫停：`TogglePause`、`SetRestaurantPaused`、`IsRestaurantPaused`、`OnPauseChanged(bool)` | ian（客人）、kuoyc（評分條、暫停選單） |
   | `Core/RestaurantPointerComponent.h` | 右手光線：指到實作 `IRestaurantInteractable` 的東西就記為目前目標，`OnHoverChanged` 事件 | kuoyc（互動提示 UI） |
   | `Core/RestaurantPunchComponent.h` | 揮拳判定：手速 ≥ 200 cm/s 碰到 Pawn 就 `ApplyDamage` 25 | ian（客人受傷） |
