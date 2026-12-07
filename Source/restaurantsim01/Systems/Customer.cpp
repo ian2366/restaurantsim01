@@ -193,10 +193,9 @@ void ACustomer::MoveToSpot_Implementation(AActor* Spot)
 	{
 		return;
 	}
-	// Target Point 放在地板上；角色的位置是膠囊中心，所以往上加半個膠囊高
-	FVector Target = Spot->GetActorLocation();
-	Target.Z += GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-	MoveToLocation(Target, Spot->GetActorRotation(), /*bUseFinalRotation=*/true);
+	// Target Point 的位置 = 客人身體（膠囊）中心，跟 UE 的 PlayerStart 一樣。
+	// 站著的點放在離地約 90 cm，座位點放在坐下時的身體中心高度（主地圖是 160）。
+	MoveToLocation(Spot->GetActorLocation(), Spot->GetActorRotation(), /*bUseFinalRotation=*/true);
 }
 
 void ACustomer::MoveToLocation(const FVector& Location, const FRotator& FinalRotation, bool bUseFinalRotation)
