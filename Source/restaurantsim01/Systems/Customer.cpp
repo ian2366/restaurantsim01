@@ -305,6 +305,37 @@ void ACustomer::SetMood(ECustomerMood NewMood, bool bStartTimer)
 	}
 }
 
+float ACustomer::GetMoodTimeRemaining() const
+{
+	if (bLeaving)
+	{
+		return 0.f;
+	}
+	const float Remaining = GetWorldTimerManager().GetTimerRemaining(MoodTimer);
+	if (Remaining >= 0.f)
+	{
+		return Remaining; // 正在計時
+	}
+	// 計時暫停中（剛入座還沒點餐、正在吃）：目前燈號是滿的
+	return Mood == ECustomerMood::Green ? GreenDuration : (Mood == ECustomerMood::Yellow ? YellowDuration : 0.f);
+}
+
+float ACustomer::GetRemainingPatience() const
+{
+	switch (Mood)
+	{
+	case ECustomerMood::Green:  return GetMoodTimeRemaining() + YellowDuration;
+	case ECustomerMood::Yellow: return GetMoodTimeRemaining();
+	default:                    return 0.f;
+	}
+}
+
+float ACustomer::GetPatienceRatio() const
+{
+	const float Total = GreenDuration + YellowDuration;
+	return Total > 0.f ? FMath::Clamp(GetRemainingPatience() / Total, 0.f, 1.f) : 0.f;
+}
+
 void ACustomer::OnMoodTimerElapsed()
 {
 	if (Mood == ECustomerMood::Green)
