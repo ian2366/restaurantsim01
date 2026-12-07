@@ -1,0 +1,35 @@
+﻿#include "UI/RestaurantHUDSubsystem.h"
+
+#include "UI/RestaurantHUDActor.h"
+#include "UI/RestaurantUIStyle.h"
+#include "Core/RestaurantGameMode.h"
+
+#include "Engine/World.h"
+
+bool URestaurantHUDSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
+{
+	return WorldType == EWorldType::Game || WorldType == EWorldType::PIE;
+}
+
+void URestaurantHUDSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+
+	if (!InWorld.GetAuthGameMode<ARestaurantGameMode>())
+	{
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: %s is not using ARestaurantGameMode, HUD not spawned"), *InWorld.GetMapName());
+		return;
+	}
+
+	if (InWorld.GetNetMode() == NM_DedicatedServer)
+	{
+		return;
+	}
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Params.ObjectFlags |= RF_Transient; // 不會被存進地圖
+
+	HUDActor = InWorld.SpawnActor<ARestaurantHUDActor>(ARestaurantHUDActor::StaticClass(), FTransform::Identity, Params);
+	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s in %s"), HUDActor ? *HUDActor->GetName() : TEXT("(failed)"), *InWorld.GetMapName());
+}
