@@ -48,11 +48,13 @@
   - 選單鍵：PICO 左手 Menu、鍵盤 M；暫停中也能按
   - 暫停中凝視只對勾了 Tick Even When Paused 的 Actor（暫停選單）有效；電腦測試模式只能轉視角
   - 暫停選單畫面由 kuoyc 做（綁 `OnPauseChanged`）
+- [x] 共用物品標籤 `Core/RestaurantItemComponent`（#3 第 3 點、#4）：實體物件標記是哪種 `ERestaurantItem`
+  - `GetItemOfActor`、`FindItemComponent`、`SetItem` + `OnItemChanged`
+  - 先做好備用：achen 在 #4 選 A/C（實體料理）時 neil、ian 直接用；選 B 也不影響任何東西
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用打包出來的 APK）
 
-- [ ] 共用物品標籤（`URestaurantItemComponent`）：等 achen 在 #4 確認做好的菜是不是實體物件
 
 ## 遇到的問題 / 需要協助
 - **給 neil：** 主地圖的互動物件（水槽、冰箱…）位置以新的 `L_Restaurant` 方塊為準。
