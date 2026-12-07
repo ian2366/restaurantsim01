@@ -1,10 +1,12 @@
 ﻿#include "UI/RestaurantHUDActor.h"
 
+#include "UI/GazeRingWidget.h"
 #include "UI/InventoryBarWidget.h"
 #include "UI/RatingBarWidget.h"
 #include "UI/RestaurantUIStyle.h"
 #include "Core/RestaurantDesktopModeComponent.h"
 #include "Core/RestaurantGameMode.h"
+#include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Systems/ItemNameLibrary.h"
 
@@ -75,6 +77,13 @@ ARestaurantHUDActor::ARestaurantHUDActor()
 	RestaurantHUD::SetupWorldWidget(InventoryPanel);
 	InventoryPanel->SetWidgetClass(UInventoryBarWidget::StaticClass());
 	InventoryPanel->SetDrawSize(UInventoryBarWidget::ComputeDesignSize(UInventoryBarWidget::DefaultSlotCount));
+
+	GazePanel = CreateDefaultSubobject<UWidgetComponent>(TEXT("GazePanel"));
+	GazePanel->SetupAttachment(Root);
+	RestaurantHUD::SetupWorldWidget(GazePanel);
+	GazePanel->SetWidgetClass(UGazeRingWidget::StaticClass());
+	GazePanel->SetDrawSize(UGazeRingWidget::DesignSize);
+	GazePanel->SetTranslucentSortPriority(101); // 跟評分條、物品欄重疊時畫在最上面
 }
 
 void ARestaurantHUDActor::BeginPlay()
@@ -85,6 +94,7 @@ void ARestaurantHUDActor::BeginPlay()
 	{
 		RatingPanel->SetMaterial(0, NoDepth);
 		InventoryPanel->SetMaterial(0, NoDepth);
+		GazePanel->SetMaterial(0, NoDepth);
 		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: using %s (always drawn on top)"), *NoDepth->GetPathName());
 	}
 	else
@@ -110,6 +120,67 @@ void ARestaurantHUDActor::Tick(float DeltaSeconds)
 	ApplyDebugActions();
 	UpdateWidgets(DeltaSeconds);
 	UpdateInventoryPlacement();
+	UpdateGazePanel(DeltaSeconds);
+}
+
+URestaurantGazeComponent* ARestaurantHUDActor::GetPlayerGaze() const
+{
+	APawn* Pawn = AttachedPawn.Get();
+	return Pawn ? Pawn->FindComponentByClass<URestaurantGazeComponent>() : nullptr;
+}
+
+UGazeRingWidget* ARestaurantHUDActor::GetGazeWidget() const
+{
+	return GazePanel ? Cast<UGazeRingWidget>(GazePanel->GetUserWidgetObject()) : nullptr;
+}
+
+void ARestaurantHUDActor::UpdateGazePanel(float DeltaSeconds)
+{
+	UGazeRingWidget* Widget = GetGazeWidget();
+	UCameraComponent* Camera = AttachedCamera.Get();
+	URestaurantGazeComponent* Gaze = GetPlayerGaze();
+	if (!Widget || !Camera)
+	{
+		return;
+	}
+
+	// 進度圈正常了才關掉 alex 的暫用準心（每個凝視元件只關一次；換 Pawn 會再關一次）
+	if (Gaze && bHideCoreReticle && ReticleHiddenOn.Get() != Gaze)
+	{
+		Gaze->bShowReticle = false;
+		ReticleHiddenOn = Gaze;
+		UE_LOG(LogRestaurantUI, Log, TEXT("GazeRing: using HUD gaze ring, hid core reticle on %s"), *Gaze->GetPathName());
+	}
+
+	// 中央小圓點：VR 才顯示（電腦測試模式 alex 已經畫了準心）
+	APawn* Pawn = AttachedPawn.Get();
+	const bool bVR = URestaurantDesktopModeComponent::IsVRActive()
+		&& Pawn && !Pawn->FindComponentByClass<URestaurantDesktopModeComponent>();
+	Widget->SetShowCenterDot(bVR);
+
+	// 資料
+	const bool bHasTarget = Gaze && Gaze->GetGazeTarget() != nullptr;
+	const float Progress = bHasTarget ? Gaze->GetGazeProgress() : 0.f;
+	const FText Text = bHasTarget ? Gaze->GetGazeText() : FText::GetEmpty();
+	if (Widget->TickHUD(DeltaSeconds, bHasTarget, Progress, Text))
+	{
+		GazePanel->RequestRedraw();
+	}
+
+	// 距離：放在正在看的東西上（VR 裡眼睛不用在物體和圈之間來回對焦），畫面上的大小固定
+	const FVector Start = Camera->GetComponentLocation();
+	const FVector End = Start + Camera->GetForwardVector() * GazeRingMaxDistance;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RestaurantHUDGazeRing), false, Pawn);
+	Params.AddIgnoredActor(this);
+	FHitResult Hit;
+	const ECollisionChannel Channel = Gaze ? Gaze->TraceChannel.GetValue() : ECC_Visibility;
+	const float Wanted = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, Channel, Params)
+		? Hit.Distance : GazeRingDefaultDistance;
+	GazeRingDistance = FMath::Clamp(Wanted, GazeRingMinDistance, GazeRingMaxDistance);
+
+	const float PixelsToCm = GazeRingDiameter / FMath::Max(UGazeRingWidget::RingDiameter, 1.f); // 1.5 公尺時
+	const float Scale = PixelsToCm * GazeRingDistance / 150.f;
+	GazePanel->SetRelativeTransform(FTransform(FRotator(0.f, 180.f, 0.f), FVector(GazeRingDistance, 0.f, 0.f), FVector(Scale)));
 }
 
 void ARestaurantHUDActor::TryAttachToPlayerCamera()
@@ -319,12 +390,14 @@ void ARestaurantHUDActor::ApplyDebugActions()
 		GiveItem = static_cast<ERestaurantItem>(FMath::RandRange(1, static_cast<int32>(ERestaurantItem::CleanBowl)));
 	}
 	const bool bLogSlots = bDebugLogSlotLocations;
+	const bool bLogGaze = bDebugLogGaze;
 	const bool bClearSelected = bDebugClearSelectedSlot;
 	const bool bSelectNext = bDebugSelectNextSlot;
 
 	DebugRatingDelta = 0;
 	DebugGiveItem = ERestaurantItem::None;
 	bDebugLogSlotLocations = false;
+	bDebugLogGaze = false;
 	bDebugAddFive = false;
 	bDebugSubtractTwentyFive = false;
 	bDebugGiveRandomItem = false;
@@ -332,6 +405,17 @@ void ARestaurantHUDActor::ApplyDebugActions()
 	bDebugSelectNextSlot = false;
 
 #if !UE_BUILD_SHIPPING
+	if (bLogGaze)
+	{
+		URestaurantGazeComponent* Gaze = GetPlayerGaze();
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: gaze target %s, progress %.2f, text \"%s\", ring %.0f cm away, core reticle %s"),
+			Gaze ? *GetNameSafe(Gaze->GetGazeTarget()) : TEXT("(no gaze component)"),
+			Gaze ? Gaze->GetGazeProgress() : 0.f,
+			Gaze ? *Gaze->GetGazeText().ToString() : TEXT(""),
+			GazeRingDistance,
+			Gaze ? (Gaze->bShowReticle ? TEXT("visible") : TEXT("hidden")) : TEXT("-"));
+	}
+
 	if (bClearSelected || bSelectNext)
 	{
 		if (URestaurantInventoryComponent* Inventory = GetPlayerInventory())

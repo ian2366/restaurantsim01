@@ -32,13 +32,19 @@
   - 新增材質 `Content/UI/Materials/M_HUDWidget_NoDepth`：從引擎的 `Widget3DPassThrough` 複製，勾了 **Disable Depth Test**
   - `ARestaurantHUDActor` 開始時找到這個材質就套用到評分條和物品欄（找不到就用引擎預設材質，會被擋但不會出錯）
   - PIE 測試：站在入口牆前 1 公尺，面板在牆後面（1.5～1.6 公尺），兩個面板照樣畫在最上面
+- [x] 凝視進度圈（#10，2026-12-08）
+  - 新增 `UI/GazeRingWidget.h/.cpp`：36 小段排成一圈，從正上方順時針亮起，最後一段漸亮；後面有半透明深色底圈；下方深色圓角底顯示提示文字（例如「查看點單」）
+  - 看滿（觸發）時整圈變綠並閃一下；視線移開就消失
+  - 資料只讀 alex 的 `URestaurantGazeComponent`（`GetGazeTarget`、`GetGazeProgress`、`GetGazeText`），開始後在執行時把 `bShowReticle` 設成 false（關掉 alex 的暫用準心）
+  - `ARestaurantHUDActor` 新增 `GazePanel`：放在正在看的東西的距離（0.5～5 公尺，VR 裡不用來回對焦），畫面上的大小固定（`GazeRingDiameter` = 1.5 公尺外 12 cm）；一樣不做深度測試、暫停中照常更新、只在凝視中重繪
+  - 中央小圓點只在 VR 顯示（電腦測試模式已經有 alex 畫的準心）
+  - PIE 測試：看著 1 號桌的客人，log 出現 `RestaurantGaze: triggered BP_Customer_C_2`、`GazeRing: completed "查看點單"`，截圖確認綠色整圈和文字
+- [x] 物品欄長名稱：4 個字以上（例如「洗過的菜」「生菜沙拉」）改用小一號的字，一行放得下，不會碰到編號
 
 ## 進行中
-- [ ] 凝視進度圈（#10）
 - [ ] 客人展開的完整點單、客人血條（ian 的 API 已經在 main，#9）
 - [ ] 暫停選單（alex 的 `OnPauseChanged` 已經在 main，#10）
 - [ ] 開始選單、結算畫面（統計 API 已經在 main，#13；收入等 #14 回覆）
-- [ ] 小問題：「洗過的菜」這種 4 個字的名稱會換行，稍微碰到左上角的編號，下一輪改小字
 
 ## 遇到的問題 / 需要協助
 
@@ -77,6 +83,15 @@
 5. VR：戴上頭盔用 VR Preview 開，抬起左手看手腕，物品欄會在手腕上方面向你。
 6. 遮擋測試：走到桌子或牆前面（1 公尺以內），物品欄和評分條都不會被擋住。
 7. Output Log 篩選 `LogRestaurantUI`：`HUD: using /Game/UI/Materials/M_HUDWidget_NoDepth...`、`Inventory: bound to ...`、`slot 1 None -> Egg`、`selected slot 2`、`inventory panel on left wrist / camera`。
+
+## 怎麼測試凝視進度圈
+1. 打開 `L_Restaurant`，按 Play（電腦測試模式），等客人坐下。
+2. 準心對著坐著的客人：準心外圍出現一圈，大約 1 秒從正上方順時針填滿，下方顯示「查看點單」。
+3. 填滿時整圈變綠、閃一下，客人的點單會展開。視線移開，圈和文字就消失。
+4. 遠近測試：從不同距離看客人，圈在畫面上的大小都一樣。
+5. VR：戴上頭盔用 VR Preview 開，畫面正中央會有一個小白點（取代 alex 的暫用準心）；看著客人時一樣會出現進度圈。
+6. 想看數值：`Shift+F1` → Outliner 選 `RestaurantHUDActor_0` → Details 的 **Restaurant → Debug** → 勾 `Debug Log Gaze`，Output Log 會印出目前目標、進度、圈的距離。
+7. 圈太大或太小：同一個 Details 的 **Restaurant → HUD** 改 `Gaze Ring Diameter`（1.5 公尺外的直徑，cm）。
 
 ## 更新日期
 2026-12-08

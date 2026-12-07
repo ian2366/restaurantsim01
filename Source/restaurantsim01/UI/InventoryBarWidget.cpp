@@ -38,6 +38,7 @@ namespace InventoryBar
 	constexpr int32 HeldFontSize = 26;
 	constexpr int32 NumberFontSize = 16;
 	constexpr int32 NameFontSize = 22;
+	constexpr int32 LongNameFontSize = 15;  // 4 個字以上（例如「洗過的菜」）：一行放得下（格子內寬約 98 px）
 	constexpr int32 NameWithIconFontSize = 15;
 
 	constexpr float EmptyOpacity = 0.45f;
@@ -171,7 +172,7 @@ void UInventoryBarWidget::RebuildSlots(int32 Count)
 		{
 			NameSlot->SetHorizontalAlignment(HAlign_Fill);
 			NameSlot->SetVerticalAlignment(VAlign_Center);
-			NameSlot->SetPadding(FMargin(6.f, 14.f, 6.f, StripHeight + 4.f));
+			NameSlot->SetPadding(FMargin(3.f, 22.f, 3.f, StripHeight + 4.f)); // 上面留給編號，不會重疊
 		}
 
 		// 編號（左上角）
@@ -328,7 +329,9 @@ void UInventoryBarWidget::RefreshSlot(int32 SlotIndex, bool bPopIfChanged)
 	Widgets.Item = Item;
 
 	const bool bEmpty = Item == ERestaurantItem::None;
-	Widgets.Name->SetText(bEmpty ? FText::GetEmpty() : UItemNameLibrary::GetItemDisplayName(Item));
+	const FText DisplayName = bEmpty ? FText::GetEmpty() : UItemNameLibrary::GetItemDisplayName(Item);
+	const bool bLongName = DisplayName.ToString().Len() >= 4;
+	Widgets.Name->SetText(DisplayName);
 	Widgets.Strip->SetBrush(FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::GetItemCategoryColor(Item), 3.f));
 	Widgets.Strip->SetVisibility(bEmpty ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
 
@@ -346,7 +349,7 @@ void UInventoryBarWidget::RefreshSlot(int32 SlotIndex, bool bPopIfChanged)
 	else
 	{
 		Widgets.Icon->SetVisibility(ESlateVisibility::Collapsed);
-		Widgets.Name->SetFont(FRestaurantUIStyle::GetFont(NameFontSize, true));
+		Widgets.Name->SetFont(FRestaurantUIStyle::GetFont(bLongName ? LongNameFontSize : NameFontSize, true));
 		if (UOverlaySlot* NameSlot = Cast<UOverlaySlot>(Widgets.Name->Slot))
 		{
 			NameSlot->SetVerticalAlignment(VAlign_Center);
