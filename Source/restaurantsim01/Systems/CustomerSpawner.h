@@ -1,5 +1,5 @@
 ﻿// 客人生成器（ian）：每 SpawnInterval 秒來一位客人，有空位就入座，沒空位就排隊。
-// 使用方式：拖一個到場景，在 Details 設定 CustomerClass（BP_Customer），
+// 使用方式：拖一個到場景「門口」的位置（客人從這裡走進來、吃完走回這裡離開），在 Details 設定 CustomerClass（BP_Customer），
 // 並用 Target Point 標出 Seats（座位＋桌面）和 QueuePoints（排隊位置）。
 // 場景裡放了 Spawner，開始遊戲時就會自動開始一關（10 分鐘，見 URestaurantLevelSubsystem）。
 //
@@ -102,7 +102,7 @@ protected:
 private:
 	void OnSpawnTimer();
 	int32 FindFreeSeat() const;
-	ACustomer* SpawnCustomer(AActor* Spot);
+	ACustomer* SpawnCustomer();
 	void SeatCustomer(ACustomer* Customer, int32 SeatIndex);
 	void TrySeatFromQueue();
 	void UpdateQueuePositions();

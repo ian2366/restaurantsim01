@@ -9,6 +9,7 @@
   - 點餐：從 4 道菜隨機選一道，隨機要不要咖啡；頭上氣泡顯示「蛋炒飯 + 咖啡」
   - 收餐：對 → 收下；點咖啡的要兩樣都給才算完成（+5）；給錯 → -25、客人離開
   - 上菜點：每個座位的桌面自動有一個 `AServingSpot`，光線指桌面按扳機 = 把菜放到桌上給客人，桌上會出現那道菜（先用彩色圓柱代替）
+  - 移動：客人從門口（`CustomerSpawner` 的位置）滑到排隊點／座位，吃完滑回門口才消失（`WalkSpeed` 150 cm/s）。之後的走路動畫用 `IsMoving()` 判斷
   - 吃飯：餐點到齊後坐著吃 5 秒（`EatDuration`）才離開，吃的時候不收東西、不會不耐煩
   - 髒碗：吃完留在桌上，拿走前那個座位不能坐
   - 被打：一拳 25，100 血，打死留血漬、不扣分
@@ -80,7 +81,7 @@
 - 評分條：綁 `ARestaurantGameMode` 的 `OnRatingChanged(NewRating, Delta)`。
 - 倒數計時：`URestaurantLevelSubsystem` 的 `GetRemainingTime()`（秒）。
 - 結算畫面：綁 `URestaurantLevelSubsystem` 的 `OnLevelEnded(Result)`，`Result` 是 `Cleared`（過關）或 `Failed`（失敗）。
-- 客人狀態：`IsEating()`（吃飯中）。
+- 客人狀態：`IsMoving()`（走路中）、`IsSeated()`（坐著）、`IsEating()`（吃飯中）。動畫藍圖也用這些。
 - 客人血條：綁 `ACustomer` 的 `OnHealthChanged`（第一次被打才顯示）；心情顏色綁 `OnMoodChanged`。
 - 點餐架／點餐單：`UOrderSubsystem` 的 `OnOrderAdded`、`OnOrderRemoved`，文字用 `GetOrderText(Order)`。
 
