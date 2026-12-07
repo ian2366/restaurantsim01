@@ -46,6 +46,7 @@ void ACustomerSpawner::BeginPlay()
 
 	if (URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>())
 	{
+		Level->OnClosingStarted.AddDynamic(this, &ACustomerSpawner::HandleClosingStarted);
 		Level->OnLevelEnded.AddDynamic(this, &ACustomerSpawner::HandleLevelEnded);
 		Level->StartLevel(); // 場景裡有 Spawner 就開始一關
 	}
@@ -229,6 +230,7 @@ void ACustomerSpawner::HandleCustomerLeft(ACustomer* Customer, ECustomerLeaveRea
 		}
 
 		TrySeatFromQueue(); // 沒有髒碗的話，排隊的人可以馬上入座
+		CheckClosingFinished(); // 打烊中：最後一位客人走了就過關
 		return;
 	}
 }
@@ -258,7 +260,69 @@ void ACustomerSpawner::HandleBowlDestroyed(AActor* DestroyedActor)
 	NotifyDirtyBowlRemoved(DestroyedActor);
 }
 
+void ACustomerSpawner::HandleClosingStarted()
+{
+	// 時間到，打烊：不再來客人，排隊的客人離開（不扣分）。座位上的客人照常服務。
+	StopSpawning();
+
+	const TArray<TObjectPtr<ACustomer>> Leaving = Queue;
+	Queue.Empty(); // 先清空：客人離開時 HandleCustomerLeft 不用再處理隊伍
+	for (ACustomer* Customer : Leaving)
+	{
+		if (IsValid(Customer))
+		{
+			Customer->SendAway(/*bAngry=*/false);
+		}
+	}
+
+	CheckClosingFinished(); // 座位本來就沒人：馬上過關
+}
+
 void ACustomerSpawner::HandleLevelEnded(ERestaurantLevelState Result)
 {
 	StopSpawning();
+
+	if (Result != ERestaurantLevelState::Failed)
+	{
+		return;
+	}
+
+	// 評分扣到 0：所有客人（排隊和座位上）生氣離開
+	TArray<ACustomer*> Everyone;
+	for (ACustomer* Customer : Queue)
+	{
+		Everyone.Add(Customer);
+	}
+	for (const FCustomerSeat& Seat : Seats)
+	{
+		Everyone.Add(Seat.Occupant);
+	}
+	for (ACustomer* Customer : Everyone)
+	{
+		if (IsValid(Customer))
+		{
+			Customer->SendAway(/*bAngry=*/true);
+		}
+	}
+}
+
+bool ACustomerSpawner::HasSeatedCustomer() const
+{
+	for (const FCustomerSeat& Seat : Seats)
+	{
+		if (IsValid(Seat.Occupant) && !Seat.Occupant->IsLeaving())
+		{
+			return true;
+		}
+	}
+	return false;
+}
+
+void ACustomerSpawner::CheckClosingFinished()
+{
+	URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>();
+	if (Level && Level->IsClosing() && !HasSeatedCustomer())
+	{
+		Level->FinishClosing(); // 打烊後座位上的客人都走了 → 過關
+	}
 }

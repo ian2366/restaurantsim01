@@ -43,6 +43,7 @@ enum class ECustomerLeaveReason : uint8
 	RanOutOfPatience UMETA(DisplayName = "RanOutOfPatience"), // 紅燈離開（排隊中或坐著都有可能）
 	WrongItem        UMETA(DisplayName = "WrongItem"),        // 給錯食物後離開
 	Killed           UMETA(DisplayName = "Killed"),           // 被打死
+	Closed           UMETA(DisplayName = "Closed"),           // 打烊（排隊的）或失敗（所有人生氣）被請走：不扣分、不算統計
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnCustomerOrdered, ACustomer*, Customer, ERestaurantItem, Dish, bool, bWantsCoffee);
@@ -76,6 +77,16 @@ public:
 	// 給了不要的東西 → 扣分，客人離開（bLeaveOnWrongItem）。還在排隊／還沒點餐的客人不收東西。
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Customer")
 	bool ReceiveItem(ERestaurantItem Item);
+
+	// 由 Spawner 呼叫：請客人離開（走回門口），離開原因是 Closed，不扣分、不算統計。
+	//   時間到打烊：排隊的客人 SendAway(false)
+	//   評分扣到 0 失敗：所有客人 SendAway(true)，先變紅燈（生氣）再離開
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Customer")
+	void SendAway(bool bAngry);
+
+	// 入座、點好餐、還在等餐（可以收東西、可以凝視點單）
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	bool IsWaitingForFood() const;
 
 	// 被攻擊：alex 的揮拳元件會 ApplyDamage（一拳 25），這裡扣血，扣到 0 就死。
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
