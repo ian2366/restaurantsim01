@@ -195,6 +195,45 @@ def fbx_options():
     return ui
 
 
+COLLISION_KINDS = (("box_elems", "Box"), ("convex_elems", "Convex"),
+                   ("sphyl_elems", "Capsule"), ("sphere_elems", "Sphere"))
+
+
+def collision_counts(mesh):
+    """直接讀 BodySetup 的簡單碰撞，回傳 {"Box": n, "Convex": n, ...}。"""
+    counts = {}
+    try:
+        agg = mesh.get_editor_property("body_setup").get_editor_property("agg_geom")
+        for key, label in COLLISION_KINDS:
+            counts[label] = len(agg.get_editor_property(key) or [])
+    except Exception:
+        pass
+    return counts
+
+
+def collision_count(mesh, sms):
+    return max(sms.get_simple_collision_count(mesh), sum(collision_counts(mesh).values()))
+
+
+def collision_summary(mesh):
+    parts = ["%s×%d" % (k, n) for k, n in collision_counts(mesh).items() if n]
+    return ", ".join(parts) or "沒有碰撞"
+
+
+def verify_collisions(meshes):
+    """存檔前再看一次：ucx 的模型同時有補上的 Box 和 UCX 的 Convex → 警告（碰撞重複）。"""
+    for spec in meshes:
+        if spec.get("collision", "ucx") != "ucx":
+            continue
+        name = os.path.splitext(os.path.basename(spec["file"]))[0]
+        mesh = load(spec["dst"] + "/" + name)
+        if mesh is None:
+            continue
+        c = collision_counts(mesh)
+        if c.get("Box") and c.get("Convex"):
+            warn("%s 碰撞重複（%s）：刪掉這個 .uasset 後重新匯入" % (name, collision_summary(mesh)))
+
+
 def finish_mesh(spec, palette_mat):
     name = os.path.splitext(os.path.basename(spec["file"]))[0]
     path = spec["dst"] + "/" + name
@@ -202,6 +241,19 @@ def finish_mesh(spec, palette_mat):
     if mesh is None:
         return
     sms = unreal.get_editor_subsystem(unreal.StaticMeshEditorSubsystem)
+
+    # 碰撞要在改 Nanite／Lightmap 之前處理：那兩個設定會讓 UE 在背景重建模型，
+    # 重建中途讀碰撞會讀到 0 個，誤以為沒有 UCX 又補一個 Box（12/9 appliances-v1 的 Box＋Convex 重複）。
+    mode = spec.get("collision", "ucx")
+    if mode == "none":
+        sms.remove_collisions(mesh)
+    elif mode == "box":
+        sms.remove_collisions(mesh)
+        sms.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
+    elif collision_count(mesh, sms) == 0:
+        sms.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
+        warn("%s 沒有讀到 UCX 碰撞，已補一個 Box" % name)
+    log("%s 碰撞：%s（%s）" % (name, mode, collision_summary(mesh)))
 
     try:
         ns = mesh.get_editor_property("nanite_settings")
@@ -216,17 +268,6 @@ def finish_mesh(spec, palette_mat):
         mesh.set_editor_property("light_map_resolution", int(spec.get("lightmap_res", 64)))
     except Exception as e:
         warn("%s 無法設定 Lightmap：%s" % (name, e))
-
-    mode = spec.get("collision", "ucx")
-    if mode == "none":
-        sms.remove_collisions(mesh)
-    elif mode == "box":
-        sms.remove_collisions(mesh)
-        sms.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
-    elif sms.get_simple_collision_count(mesh) == 0:
-        sms.add_simple_collisions(mesh, unreal.ScriptCollisionShapeType.BOX)
-        warn("%s 沒有讀到 UCX 碰撞，已補一個 Box" % name)
-    log("%s 碰撞：%s（%d 個）" % (name, mode, sms.get_simple_collision_count(mesh)))
 
     # 材質：依 FBX 的材質槽名稱套用；沒指定的槽一律用 M_Art_Palette
     slots = spec.get("slots", {})
@@ -294,6 +335,7 @@ def run_batch(src_root, batch):
             import_file(os.path.join(base, spec["file"]), spec["dst"], name, fbx_options())
     for spec in meshes:
         finish_mesh(spec, palette_mat)
+    verify_collisions(meshes)
 
 
 def main():
