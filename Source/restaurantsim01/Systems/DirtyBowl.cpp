@@ -14,13 +14,22 @@ ADirtyBowl::ADirtyBowl()
 	Mesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("Mesh"));
 	SetRootComponent(Mesh);
 
-	// 替代外觀：引擎內建圓柱壓扁（直徑 20 cm、高 5 cm）
-	static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
-	if (Cylinder.Succeeded())
+	// 預設用 rayyo 的髒碗模型（軸心在碗底、真實公分大小、自己的碰撞）
+	static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> BowlModel(TEXT("/Game/Art/Props/SM_DirtyBowl.SM_DirtyBowl"));
+	if (BowlModel.Succeeded())
 	{
-		Mesh->SetStaticMesh(Cylinder.Object);
+		Mesh->SetStaticMesh(BowlModel.Get());
 	}
-	Mesh->SetRelativeScale3D(FVector(0.2f, 0.2f, 0.05f));
+	else
+	{
+		// 找不到模型：引擎內建圓柱壓扁當替代品（直徑 20 cm、高 5 cm）
+		static ConstructorHelpers::FObjectFinderOptional<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+		if (Cylinder.Succeeded())
+		{
+			Mesh->SetStaticMesh(Cylinder.Get());
+		}
+		Mesh->SetRelativeScale3D(FVector(0.2f, 0.2f, 0.05f));
+	}
 
 	// 光線要指得到：BlockAllDynamic 會擋 Visibility
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));

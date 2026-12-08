@@ -26,6 +26,7 @@
 #include "Customer.generated.h"
 
 class ACustomer;
+class UMaterialInterface;
 class UWidgetComponent;
 
 UENUM(BlueprintType)
@@ -92,7 +93,7 @@ public:
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	// 移動到某個位置（排隊往前、入座）。預設用 WalkSpeed 滑過去（不會被東西擋住），到了再轉向 Spot 的方向。
-	// 之後有走路動畫時，動畫藍圖讀 IsMoving() 決定要不要播走路。
+	// 動畫藍圖（ABP_Customer）讀 IsMoving() 決定要不要播走路。
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Restaurant|Customer")
 	void MoveToSpot(AActor* Spot);
 
@@ -246,8 +247,19 @@ public:
 	TSubclassOf<AActor> BloodStainClass;
 
 	// 被打倒後留幾秒才消失（播倒地動畫）。這段時間沒有碰撞、不會動。0 = 馬上消失。
+	// rayyo 的 A_KnockedOut 是 0.93 秒，2 秒 = 倒下後在地上躺一下。
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
-	float DeathDelay = 1.f;
+	float DeathDelay = 2.f;
+
+	// 坐著的客人離開時，先在原地站起來幾秒再開始走（rayyo 的 A_StandUp 是 0.67 秒）。0 = 馬上走。
+	// 這段時間 IsMoving() 已經是 true（動畫藍圖會播站起來），只是位置不動。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	float StandUpDelay = 0.67f;
+
+	// 身體顏色：生成時從這裡隨機挑一個，套在 Mesh 的第 0 個材質槽（rayyo 的 MI_Customer_A～D）。
+	// 空的就用模型預設的材質。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	TArray<TObjectPtr<UMaterialInterface>> BodyMaterials;
 
 protected:
 	virtual void BeginPlay() override;
@@ -314,6 +326,7 @@ private:
 	bool bHasFinalRotation = false;
 	bool bOrderWhenArrived = false;   // 走到座位才開始算點餐延遲
 	bool bDestroyWhenArrived = false; // 離開：走到門口才消失
+	float MoveHoldTime = 0.f;         // 開始走之前先停在原地幾秒（從座位站起來）
 	FVector MoveTarget = FVector::ZeroVector;
 	FRotator MoveFinalRotation = FRotator::ZeroRotator;
 	FVector ExitLocation = FVector::ZeroVector; // 進門的位置，離開時走回去
