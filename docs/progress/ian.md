@@ -12,16 +12,19 @@
   - 上菜點：每個座位的桌面自動有一個 `AServingSpot`，光線指桌面按扳機 = 把菜放到桌上給客人，桌上會出現那道菜（先用彩色圓柱代替）
   - 移動：客人從門口（`CustomerSpawner` 的位置）滑到排隊點／座位，吃完滑回門口才消失（`WalkSpeed` 150 cm/s）。之後的走路動畫用 `IsMoving()` 判斷
   - 吃飯：餐點到齊後坐著吃 5 秒（`EatDuration`）才離開，吃的時候不收東西、不會不耐煩
-  - 髒碗：吃完留在桌上，拿走前那個座位不能坐
-  - 被打：一拳 25，100 血，打死留血漬、不扣分；倒在原地 1 秒（`DeathDelay`）才消失，動畫藍圖用 `IsDead()`
+  - 髒碗：吃完留在桌上，拿走前那個座位不能坐。外觀預設用 rayyo 的 `SM_DirtyBowl`
+  - 被打：一拳 25，100 血，打死留血漬、不扣分；倒在原地 2 秒（`DeathDelay`）才消失，動畫藍圖用 `IsDead()`
+  - 客人離開座位時先在原地站起來 0.67 秒（`StandUpDelay`，配合 rayyo 的 `A_StandUp`）再走
+  - 客人身體顏色：`BodyMaterials` 隨機挑一個（rayyo 的 `MI_Customer_A～D`）
   - 點餐單：`OrderSubsystem` 記錄所有單，文字「2 號桌：蛋炒飯 + 咖啡」
   - 凝視客人約 1 秒展開完整點單（#9）：`OnOrderExpanded(Customer, bExpanded)`，UI 由 kuoyc 做
   - 關卡：一關 10 分鐘（ian 2026-12-07 決定的結束規則）
     - 時間到 → **打烊**：不再來客人，排隊的客人離開（不扣分），座位上的客人照常服務完（評分照算）→ 座位都空了才過關
     - 評分扣到 0 → **失敗**：所有客人變紅燈、生氣離開（不再扣分），馬上結束
   - 結算統計（#13）：服務完成、紅燈離開、給錯、打倒的次數，存活時間
-  - 桌上的菜可以換成 rayyo 的模型（#6）：`AServingSpot` 的 `ItemMeshes`、`BowlMesh`
+  - 桌上的菜用 rayyo 的模型（#6）：4 道菜 + `SM_CleanBowl`、`SM_CoffeeCup`，C++ 預設就填好（`AServingSpot` 的 `ItemMeshes`、`BowlMesh`），主地圖不用另外設定
   - 測試用主控台指令 `restaurant.*`（見下面）
+  - 自動測試 12 項（`Restaurant.Ian`，見下面），全部通過
 
 ## 進行中
 - [ ] 在正式專案建 `BP_Customer`、`WBP_OrderBubble`，在 `Content/Developers/ian/Maps/L_Ian_Test` 用 VR 光線實際測試
@@ -116,5 +119,10 @@
 | `restaurant.GiveMe EggFriedRice` | 把一個物品放進玩家物品欄（名稱用上面表格的英文代號），用來測試光線給東西 |
 | `restaurant.Debug 0` | 關掉畫面左上角的測試訊息 |
 
+### 自動測試（`Systems/CustomerSystemTests.cpp`）
+UE 裡 **Tools → Session Frontend → Automation**，搜尋 `Restaurant.Ian`，勾起來按 **Start Tests**，幾秒跑完。
+12 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、排隊上限、髒碗佔座位、打烊過關、扣到 0 失敗。
+改了客人、Spawner、關卡的程式之後跑一次，確認規則沒壞。
+
 ## 更新日期
-2026-12-07
+2026-12-08
