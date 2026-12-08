@@ -60,8 +60,17 @@
   - 還沒有在真的 Vive 上看過；有頭盔時請用 VR Preview 確認字的大小、手腕物品欄的位置
 - [x] 共用：`FRestaurantUIStyle::SetupWorldWidget`、`GetNoDepthWidgetMaterial`（HUD 和客人 UI 共用同一套 3D Widget 設定）
 
+- [x] 暫停選單（PLAN 6.1、#10，2026-12-08）
+  - `UI/PauseMenuActor`（`ARestaurantPauseMenuActor`）由 `URestaurantHUDSubsystem` 自動生成，綁 alex 的 `OnPauseChanged`；選單鍵（Vive 左手 Menu、鍵盤 M）還是由 alex 的輸入元件處理
+  - 內容：「暫停中」、評分／剩餘時間／已服務人數、提示「看著按鈕選擇，或再按一次選單鍵繼續」、三個按鈕
+  - 按鈕用 alex 的 `URestaurantGazeButtonComponent`：**繼續**看 1 秒；**重新開始**（重新載入地圖）、**離開遊戲**看 2 秒，避免誤選。看著時按鈕變亮、底部進度條填滿，凝視圈下方也會顯示按鈕名稱
+  - 位置：打開的那一刻放在眼睛高度、正前方 1.6 公尺，之後固定在世界中，不跟著頭動（VR 比較不暈）；打開時視線落在資訊列上，不會一打開就誤選；前方有牆就放近（最近 60 cm）並等比例縮小
+  - Actor 勾了 Tick Even When Paused（alex 的凝視元件暫停中只認這種 Actor）；收起時按鈕的碰撞全關，不會擋到遊戲中的凝視、右手光線
+  - 字的大小以 HTC Vive 為準：1.6 公尺外按鈕文字約 1.7°、資訊約 1.3°
+  - 測試工具：`RestaurantPauseMenuActor_0` 的 `Debug Pause`、`Debug Press Resume`
+  - PIE 測試：暫停 → 選單出現（評分 100、剩餘 09:57）；凝視「繼續」1 秒 → `resumed`、選單收起；凝視「重新開始」2 秒 → 重新載入 `L_Restaurant`，新的一關正常開始、沒有停在暫停；靠牆暫停 → 放在 60 cm、大小不變；凝視「離開遊戲」2 秒 → PIE 停止；整段 log 沒有錯誤
+
 ## 進行中
-- [ ] 暫停選單（alex 的 `OnPauseChanged` 已經在 main，#10）
 - [ ] 開始選單、結算畫面（統計 API 已經在 main，#13；收入等 #14 回覆）
 
 ## 遇到的問題 / 需要協助
@@ -124,6 +133,15 @@
 8. 位置、大小可以在 PIE 中選客人身上的 `KuoycCustomerUI` 元件調 `Order Card Offset`、`Health Bar Offset`（X 朝玩家、Y 玩家的右邊、Z 上方）。
 9. VR：用 VR Preview 開，確認點單站著看得清楚、不用抬頭（我只在電腦測試模式驗證過）。
 10. Output Log 篩選 `LogRestaurantUI`：`CustomerUI: attached to ...`、`OrderCard: ... expanded/collapsed`、`HealthBar: ... 75 / 100`、`Icons: ... -> /Game/Art/Textures/Icons/...`。
+
+## 怎麼測試暫停選單
+1. 打開 `L_Restaurant`，按 Play，按 `M`（VR：左手 Menu 鍵）暫停。正前方出現「暫停中」選單，客人和倒數都停住。
+2. 用滑鼠（VR：轉頭）把準心移到「繼續」上：按鈕變亮、底部進度條 1 秒填滿 → 遊戲繼續、選單收起。再按一次 `M` 也可以繼續。
+3. 「重新開始」「離開遊戲」要看 2 秒。重新開始會重新載入這張地圖；離開遊戲在 PIE 中是停止 Play。
+4. 打開後轉頭：選單固定在原地，不會跟著頭動。
+5. 站在牆前面暫停：選單會放近，但看起來一樣大，按鈕選得到。
+6. 不用按鍵：`Shift+F1` → Outliner 選 `RestaurantPauseMenuActor_0` → **Restaurant → Debug** → `Debug Pause`、`Debug Press Resume`。
+7. Output Log 篩選 `LogRestaurantUI`：`PauseMenu: opened 160 cm in front of the player`、`PauseMenu: Resume`、`closed`。
 
 ## 更新日期
 2026-12-08
