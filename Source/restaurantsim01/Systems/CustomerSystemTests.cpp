@@ -129,9 +129,9 @@ namespace IanTests
 			UGameplayStatics::ApplyDamage(Customer, 25.f, nullptr, nullptr, UDamageType::StaticClass());
 		}
 	}
-}
 
-using namespace IanTests;
+// 下面的測試也放在 IanTests 裡，不要在檔案層級寫 using namespace（#21）：
+// UE 的 unity build 會把好幾個 .cpp 併成一個檔案編譯，neil 的測試也有 FTestWorld，會撞名。
 
 // ---------------------------------------------------------------- 客人
 
@@ -475,5 +475,7 @@ bool FIanTestFail::RunTest(const FString& Parameters)
 	TestEqual(TEXT("失敗後不再來客人"), Spawner->GetQueueLength(), 0);
 	return true;
 }
+
+} // namespace IanTests
 
 #endif // WITH_DEV_AUTOMATION_TESTS
