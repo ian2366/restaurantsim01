@@ -19,16 +19,31 @@
   - `Scripts/create_customer_test_bp.py` → `Test/BP_Customer_rayyoTest`：繼承 `BP_Customer`，裝上 `SK_Customer`（Z -88、Yaw -90）、`ABP_Customer`、`MI_Customer_A~D`，隱藏暫用圓柱
   - `Scripts/customer_debug_log.py`：Play 時把每位客人的 `State`、Mood、HP、高度寫進 Output Log（`[CustDbg]`），並暫時把編輯器裡的 Spawner 換成測試客人、每 3 秒一位，再執行一次就還原；每次 Play 自動打倒一位排隊客人測倒地。地圖不要存檔
 
+- [x] 12/8 雲端做的 6 批素材（2026-12-09 匯入，都已合進 main），用通用匯入腳本 `Content/Developers/rayyo/Scripts/import_art_batch.py <批次>`，各批的規格和接法在 `Content/Developers/rayyo/ArtNotes/<批次>.md`
+  - `cups-v1`（#23，#6）：`SM_DirtyCoffeeCup`（ian 要的髒杯）、`SM_CoffeeCup_Empty`、`SM_CoffeeFill`；色票 v2（v1 的顏色位置不變）
+  - `appliances-v1`（#24，#16）：`SM_Fridge`（190 cm、9 個 Socket）＋`SM_Fridge_Door`、`SM_CoffeeMachine`、`SM_CoffeeStream`、`SM_GazeButton`、7 張按鈕圖 `T_Button_*`＋`MI_Button_*`
+  - `kit-v1`（#25）：`Art/Environment/` 地板、牆（窗、門洞可通行）、天花板、吧台、廚房櫃、層架、吧台凳（座高 66）、吊燈、菜單板、排隊欄杆、盆栽，共 18 件；示範地圖 `Content/Developers/rayyo/Maps/L_Rayyo_KitDemo`
+  - `kitchen-tools-v1`（#26）：`Art/Kitchen/` 水槽（3 個 Socket、水槽中空）、水龍頭把手、砧板（`Socket_Chop`）、菜刀（`Socket_Grip`）；`Art/Props/` 拖把桶、小心地滑立牌
+  - `decor-v1`（#27）：`Art/Environment/Decor/` 鍋、平底鍋、掛鍋架、時鐘、海報、相框
+  - `mood-icons-v1`（#28）：`Art/Textures/Moods/` 客人情緒圖示 6 張（UserInterface2D）
+  - 匯入腳本修正：UCX 碰撞的模型不再多加一個 Box；共用的臉部材質 `Art/Materials/M_Art_Face` 只有一份
+- [x] 匯入檢查工具（`Content/Developers/rayyo/Scripts/`）
+  - `check_art_batch.py <批次…>`：唯讀，照 manifest 把貼圖、材質、模型尺寸、碰撞、Socket、材質槽寫進 Output Log（`[ArtCheck]`）
+  - `build_kit_demo.py`：重建示範地圖 `L_Rayyo_KitDemo`（地圖已存在就停止）
+
 ## 進行中
-- [ ] 髒咖啡杯 `SM_DirtyCoffeeCup`（ian 在 #6 的新請求）：規格同 `SM_CoffeeCup`，軸心在杯底中心、真實大小、Box 碰撞
-- [ ] #16（neil）：冰箱（約 120×80×190 cm，正面上半部留 110×70 cm 按鈕面）、咖啡機（正面 1 顆按鈕）的 Fab 模型；6 個食材圖示（蛋、蔥、飯、肉、醬料、蔬菜，按鈕面約 28×20 cm）
 - [ ] 特效材質與 Niagara：`M_FX_Flipbook`、`NS_HitComic`、`M_BloodStain`、`NS_BloodSplat`、`NS_Poof`、`NS_CleanSparkle`
 - [ ] `A_Angry` 實機看起來不明顯，考慮加大動作
 
 ## 遇到的問題 / 需要協助
-- ian：`ABP_Customer` 已完成，請設定 `BP_Customer`（Mesh `SK_Customer`、Location Z -88、Yaw -90、Anim Class `ABP_Customer`、`BodyMaterials` = `MI_Customer_A~D`），並**刪掉或隱藏暫用圓柱 `Cylinder`**，不然會把模型整個包住（可參考 `Content/Developers/rayyo/Test/BP_Customer_rayyoTest` 的設定）
-- ian：`NS_HitComic` 做好後通知你，在 `BP_Customer` 覆寫 `PlayHit` 接上（不用 `HitEffect` 欄位）
-- alex：主地圖 `L_Restaurant` 的 3 個座位點是 Z 160，排隊點是 Z 90。客人走到座位會被抬高 70 cm，坐著時腳離地 70 cm（實測最低骨頭 Z 72）。座位點請改成 Z 90（站著的身體中心），凳子座面 66 cm
+- ian：`ABP_Customer` 已完成，請設定 `BP_Customer`（Mesh `SK_Customer`、Location Z -88、Yaw -90、Anim Class `ABP_Customer`、`BodyMaterials` = `MI_Customer_A~D`），並**刪掉或隱藏暫用圓柱 `Cylinder`**，不然會把模型整個包住（可參考 `Content/Developers/rayyo/Test/BP_Customer_rayyoTest` 的設定）；`DeathDelay` 建議改成 2 秒（倒地動畫 0.93 秒）；客人起身時會一邊滑動一邊站起來，太明顯的話麻煩延遲 0.67 秒再開始走
+- ian：髒咖啡杯 `SM_DirtyCoffeeCup` 在 `/Game/Art/Props/`，規格跟 `SM_CoffeeCup` 一樣（軸心杯底中心、Box 碰撞），可以照髒碗的方式換上
+- ian：`NS_HitComic` 做好後我會通知，在 `BP_Customer` 覆寫 `PlayHit` 接上（不用 `HitEffect` 欄位）
+- neil：冰箱、咖啡機的模型、Socket 和接法寫在 `Content/Developers/rayyo/ArtNotes/appliances-v1.md`
+- alex：場景套件的擺法寫在 `Content/Developers/rayyo/ArtNotes/kit-v1.md`，主地圖是共用區塊，請 alex 擺
+- alex／achen：座位點（#25 留言）
+  - 高度：主地圖 `L_Restaurant` 的座位點是 Z 160，排隊點是 Z 90，客人坐著時腳離地 70 cm（實測最低骨頭 Z 72），請改成 Z 90，凳子座面 66 cm
+  - 距離：PLAN 7.3 的座位中心離櫃台邊緣 1 m，客人和菜隔 1.3 m，建議改到 y ≈ 4.6（凳子中心離櫃台 40 cm）
 - `A_Angry` 是站姿，所以只在排隊時播；坐著的客人變黃燈仍然播 `A_SitIdle`
 
 ## 更新日期
