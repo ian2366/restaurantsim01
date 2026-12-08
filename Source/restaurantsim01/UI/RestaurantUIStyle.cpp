@@ -3,7 +3,12 @@
 #include "Systems/ItemNameLibrary.h"
 
 #include "Components/TextBlock.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Components/WidgetComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "Kismet/GameplayStatics.h"
 #include "Engine/Texture2D.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/Font.h"
@@ -210,4 +215,62 @@ UMaterialInterface* FRestaurantUIStyle::GetNoDepthWidgetMaterial()
 		}
 	}
 	return Cached.Get();
+}
+
+bool FRestaurantUIStyle::ComputeFloatingMenuPlacement(const UObject* WorldContext, const AActor* IgnoreActor, const FVector2D& DesignSize,
+	float WorldWidth, float Distance, float MinDistance, float GazePixelY, FFloatingMenuPlacement& Out)
+{
+	UWorld* World = WorldContext ? WorldContext->GetWorld() : nullptr;
+	if (!World)
+	{
+		return false;
+	}
+
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(WorldContext, 0);
+	const UCameraComponent* Camera = Pawn ? Pawn->FindComponentByClass<UCameraComponent>() : nullptr;
+	FVector Eye;
+	FRotator View;
+	if (Camera)
+	{
+		Eye = Camera->GetComponentLocation();
+		View = Camera->GetComponentRotation();
+	}
+	else if (const APlayerCameraManager* Manager = UGameplayStatics::GetPlayerCameraManager(WorldContext, 0))
+	{
+		Eye = Manager->GetCameraLocation();
+		View = Manager->GetCameraRotation();
+	}
+	else
+	{
+		return false;
+	}
+
+	FVector Forward = View.Vector();
+	Forward.Z = 0.f;
+	if (!Forward.Normalize())
+	{
+		Forward = FVector::ForwardVector;
+	}
+
+	Out.Distance = Distance;
+	Out.bMovedCloser = false;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RestaurantFloatingMenu), false, Pawn);
+	if (IgnoreActor)
+	{
+		Params.AddIgnoredActor(IgnoreActor);
+	}
+	FHitResult Hit;
+	if (World->LineTraceSingleByChannel(Hit, Eye, Eye + Forward * Distance, ECC_Visibility, Params))
+	{
+		Out.Distance = FMath::Max(Hit.Distance - 15.f, MinDistance);
+		Out.bMovedCloser = true;
+	}
+
+	const float DistanceRatio = Out.Distance / FMath::Max(Distance, 1.f);
+	Out.Scale = WorldWidth / FMath::Max(DesignSize.X, 1.f) * DistanceRatio;
+
+	// 選單中心比眼睛低一點，讓視線落在 GazePixelY 那一列
+	const float DropCm = (DesignSize.Y * 0.5f - GazePixelY) * Out.Scale;
+	Out.ActorTransform = FTransform((-Forward).Rotation(), Eye + Forward * Out.Distance - FVector::UpVector * DropCm);
+	return true;
 }

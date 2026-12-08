@@ -113,5 +113,6 @@ private:
 	TWeakObjectPtr<ARestaurantGameMode> BoundGameMode;
 	bool bOpen = false;
 	bool bLeaving = false; // 已經按了重新開始／離開，不要再觸發
+	bool bUnpauseNextTick = false; // 關卡結束後按了選單鍵：下一個 Tick 取消暫停
 	float InfoTimer = 0.f;
 };

@@ -18,6 +18,8 @@ class UTextBlock;
 class UTexture2D;
 class UMaterialInterface;
 class UWidgetComponent;
+class AActor;
+class UObject;
 
 /** kuoyc 的 UI 共用 Log 分類。Output Log 篩選「LogRestaurantUI」 */
 RESTAURANTSIM01_API DECLARE_LOG_CATEGORY_EXTERN(LogRestaurantUI, Log, All);
@@ -83,4 +85,23 @@ struct RESTAURANTSIM01_API FRestaurantUIStyle
 
 	/** 不做深度測試的 Widget 材質：永遠畫在場景最上面，不會被桌子、牆擋住。找不到回傳 nullptr（用引擎預設材質） */
 	static UMaterialInterface* GetNoDepthWidgetMaterial();
+
+	// ---- 浮在玩家面前的選單（暫停選單、結算畫面）共用的擺放方式 ----
+
+	struct FFloatingMenuPlacement
+	{
+		FTransform ActorTransform; // 選單 Actor 的位置和旋轉（+X 朝向玩家）
+		float Scale = 0.1f;        // Widget 的縮放（cm / 像素）
+		float Distance = 0.f;      // 離眼睛幾 cm
+		bool bMovedCloser = false; // 前方有牆，放近了
+	};
+
+	/**
+	 * 選單擺在玩家眼睛高度的正前方（只看水平方向，低頭打開也不會跑到地上），之後固定在世界中（VR 比較不暈）。
+	 * 前方有牆時放近（最近 MinDistance）並等比例縮小，看起來一樣大，按鈕才不會被牆擋住。
+	 * GazePixelY：打開時視線要落在 Widget 的哪一列（像素），通常是標題、資訊列，不要是按鈕，避免一打開就誤選。
+	 * 找不到玩家相機時回傳 false。
+	 */
+	static bool ComputeFloatingMenuPlacement(const UObject* WorldContext, const AActor* IgnoreActor, const FVector2D& DesignSize,
+		float WorldWidth, float Distance, float MinDistance, float GazePixelY, FFloatingMenuPlacement& Out);
 };

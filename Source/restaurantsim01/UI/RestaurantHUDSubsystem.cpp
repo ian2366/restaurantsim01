@@ -1,6 +1,7 @@
 ﻿#include "UI/RestaurantHUDSubsystem.h"
 
 #include "UI/PauseMenuActor.h"
+#include "UI/ResultsActor.h"
 #include "UI/RestaurantHUDActor.h"
 #include "UI/RestaurantUIStyle.h"
 #include "Core/RestaurantGameMode.h"
@@ -36,4 +37,7 @@ void URestaurantHUDSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	PauseMenu = InWorld.SpawnActor<ARestaurantPauseMenuActor>(ARestaurantPauseMenuActor::StaticClass(), FTransform::Identity, Params);
 	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), PauseMenu ? *PauseMenu->GetName() : TEXT("pause menu (failed)"));
+
+	Results = InWorld.SpawnActor<ARestaurantResultsActor>(ARestaurantResultsActor::StaticClass(), FTransform::Identity, Params);
+	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), Results ? *Results->GetName() : TEXT("results screen (failed)"));
 }

@@ -131,6 +131,17 @@ void ARestaurantPauseMenuActor::HandlePauseChanged(bool bPaused)
 {
 	if (bPaused)
 	{
+		// 關卡已經結束（結算畫面在顯示）：不用暫停，結算畫面上就有「再玩一次」「離開遊戲」
+		const URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>();
+		const ERestaurantLevelState State = Level ? Level->GetLevelState() : ERestaurantLevelState::NotStarted;
+		if (State == ERestaurantLevelState::Cleared || State == ERestaurantLevelState::Failed)
+		{
+			// 下一個 Tick 才取消暫停：現在還在 OnPauseChanged(true) 廣播中，馬上取消的話，
+			// 其他綁定的人會先收到 false 再收到 true，順序會錯
+			UE_LOG(LogRestaurantUI, Log, TEXT("PauseMenu: level already ended, pause ignored"));
+			bUnpauseNextTick = true;
+			return;
+		}
 		OpenMenu();
 	}
 	else
@@ -141,49 +152,16 @@ void ARestaurantPauseMenuActor::HandlePauseChanged(bool bPaused)
 
 void ARestaurantPauseMenuActor::OpenMenu()
 {
-	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
-	UCameraComponent* Camera = Pawn ? Pawn->FindComponentByClass<UCameraComponent>() : nullptr;
-	FVector Eye;
-	FRotator View;
-	if (Camera)
-	{
-		Eye = Camera->GetComponentLocation();
-		View = Camera->GetComponentRotation();
-	}
-	else if (APlayerCameraManager* Manager = UGameplayStatics::GetPlayerCameraManager(this, 0))
-	{
-		Eye = Manager->GetCameraLocation();
-		View = Manager->GetCameraRotation();
-	}
-	else
+	FRestaurantUIStyle::FFloatingMenuPlacement Placement;
+	if (!FRestaurantUIStyle::ComputeFloatingMenuPlacement(this, this, UPauseMenuWidget::DesignSize, MenuWorldWidth,
+		MenuDistance, MinMenuDistance, PauseMenuActor::GazePixelY, Placement))
 	{
 		UE_LOG(LogRestaurantUI, Warning, TEXT("PauseMenu: no player camera, menu not shown"));
 		return;
 	}
-
-	// 只看水平方向：選單在眼睛高度的正前方，不會因為低頭按選單鍵就跑到地上
-	FVector Forward = View.Vector();
-	Forward.Z = 0.f;
-	if (!Forward.Normalize())
-	{
-		Forward = FVector::ForwardVector;
-	}
-
-	// 前方有牆：放近一點（並等比例縮小，看起來一樣大），按鈕才不會被牆擋住而選不到
-	float Distance = MenuDistance;
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(RestaurantPauseMenu), false, Pawn);
-	Params.AddIgnoredActor(this);
-	FHitResult Hit;
-	if (GetWorld()->LineTraceSingleByChannel(Hit, Eye, Eye + Forward * MenuDistance, ECC_Visibility, Params))
-	{
-		Distance = FMath::Max(Hit.Distance - 15.f, MinMenuDistance);
-	}
-	const float DistanceRatio = Distance / FMath::Max(MenuDistance, 1.f);
-	const float Scale = MenuWorldWidth / UPauseMenuWidget::DesignSize.X * DistanceRatio; // cm / 像素
-
-	// 選單中心比眼睛低一點，讓視線落在資訊列上
-	const float DropCm = (UPauseMenuWidget::DesignSize.Y * 0.5f - PauseMenuActor::GazePixelY) * Scale;
-	SetActorLocationAndRotation(Eye + Forward * Distance - FVector::UpVector * DropCm, (-Forward).Rotation());
+	SetActorTransform(Placement.ActorTransform);
+	const float Scale = Placement.Scale;
+	const float Distance = Placement.Distance;
 
 	Panel->SetRelativeTransform(FTransform(FRotator::ZeroRotator, FVector::ZeroVector, FVector(Scale)));
 	LayoutButtons(Scale);
@@ -202,7 +180,7 @@ void ARestaurantPauseMenuActor::OpenMenu()
 	Panel->RequestRedraw();
 
 	UE_LOG(LogRestaurantUI, Log, TEXT("PauseMenu: opened %.0f cm in front of the player%s"),
-		Distance, Distance < MenuDistance ? TEXT(" (moved closer: wall ahead)") : TEXT(""));
+		Distance, Placement.bMovedCloser ? TEXT(" (moved closer: wall ahead)") : TEXT(""));
 }
 
 void ARestaurantPauseMenuActor::CloseMenu()
@@ -302,6 +280,15 @@ void ARestaurantPauseMenuActor::Tick(float DeltaSeconds)
 	}
 
 	ApplyDebugActions();
+
+	if (bUnpauseNextTick)
+	{
+		bUnpauseNextTick = false;
+		if (ARestaurantGameMode* GameMode = BoundGameMode.Get())
+		{
+			GameMode->SetRestaurantPaused(false);
+		}
+	}
 
 	if (!bOpen)
 	{

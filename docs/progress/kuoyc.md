@@ -70,6 +70,19 @@
   - 測試工具：`RestaurantPauseMenuActor_0` 的 `Debug Pause`、`Debug Press Resume`
   - PIE 測試：暫停 → 選單出現（評分 100、剩餘 09:57）；凝視「繼續」1 秒 → `resumed`、選單收起；凝視「重新開始」2 秒 → 重新載入 `L_Restaurant`，新的一關正常開始、沒有停在暫停；靠牆暫停 → 放在 60 cm、大小不變；凝視「離開遊戲」2 秒 → PIE 停止；整段 log 沒有錯誤
 
+- [x] 結算畫面（PLAN 第 8 節、#13，2026-12-08）
+  - `UI/ResultsActor`（`ARestaurantResultsActor`）由 `URestaurantHUDSubsystem` 自動生成，綁 ian 的 `URestaurantLevelSubsystem::OnLevelEnded`
+  - 過關：「打烊囉！今天辛苦了」（綠）；失敗：「餐廳倒閉了……」（紅）；最終評分（顏色跟評分條一樣）
+  - 統計（#13）：服務完成、等太久離開、給錯餐點、打倒客人、營業時間；數字打開時一行一行從 0 跳到最終值
+  - 按鈕（凝視）：**再玩一次**看 1.5 秒（重新載入地圖）、**離開遊戲**看 2 秒
+  - 擺放方式跟暫停選單共用（`FRestaurantUIStyle::ComputeFloatingMenuPlacement`）；轉頭或走開超過 1.5 秒看不到，會自動重新擺到面前
+  - 下緣不會蓋到手上的物品欄；打開時視線落在統計上，不會一打開就誤選
+  - 關卡結束後按選單鍵不會再打開暫停選單（結算畫面上已經有再玩一次、離開遊戲）
+  - 收入（#14）還沒加，等企劃回覆；要加的話在 `UResultsWidget` 多一行
+  - 測試工具：`RestaurantResultsActor_0` 的 `Debug Preview Cleared`、`Debug Preview Failed`、`Debug Hide`（用目前的統計預覽，關卡不會真的結束）
+  - PIE 測試：真的失敗（4 位客人等太久，評分 0）→ 結算畫面出現（等太久離開 4 位、營業時間 02:02）；凝視「再玩一次」→ 重新載入、新的一關正常開始；走到結算畫面後面 → 1.5 秒後回到面前；凝視「離開遊戲」→ PIE 停止；整段 log 沒有錯誤
+  - 還沒實測：真的過關（打烊後客人都走完）——走的是同一個 `OnLevelEnded`，預覽畫面已確認
+
 ## 進行中
 - [ ] 開始選單、結算畫面（統計 API 已經在 main，#13；收入等 #14 回覆）
 
@@ -142,6 +155,14 @@
 5. 站在牆前面暫停：選單會放近，但看起來一樣大，按鈕選得到。
 6. 不用按鍵：`Shift+F1` → Outliner 選 `RestaurantPauseMenuActor_0` → **Restaurant → Debug** → `Debug Pause`、`Debug Press Resume`。
 7. Output Log 篩選 `LogRestaurantUI`：`PauseMenu: opened 160 cm in front of the player`、`PauseMenu: Resume`、`closed`。
+
+## 怎麼測試結算畫面
+1. 打開 `L_Restaurant`，按 Play，什麼都不做：大約 2 分鐘後 4 位客人等太久離開、評分歸 0 → 結算畫面「餐廳倒閉了……」。
+2. 不想等：`Shift+F1` → Outliner 選 `RestaurantResultsActor_0` → **Restaurant → Debug** → `Debug Preview Cleared` / `Debug Preview Failed`，`Debug Hide` 收起。
+3. 看「再玩一次」1.5 秒 → 重新開始；看「離開遊戲」2 秒 → 停止 Play。
+4. 轉身背對結算畫面，1.5 秒後它會回到面前。
+5. 過關測試：主控台 `restaurant.LevelTime 5` → 打烊 → 座位上的客人服務完或離開 → 結算畫面「打烊囉！今天辛苦了」。
+6. Output Log 篩選 `LogRestaurantUI`：`Results: FAILED, rating 0, served ...`。
 
 ## 更新日期
 2026-12-08

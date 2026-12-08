@@ -12,6 +12,7 @@
 
 class ARestaurantHUDActor;
 class ARestaurantPauseMenuActor;
+class ARestaurantResultsActor;
 
 UCLASS()
 class RESTAURANTSIM01_API URestaurantHUDSubsystem : public UWorldSubsystem
@@ -26,6 +27,7 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
 	ARestaurantPauseMenuActor* GetPauseMenu() const { return PauseMenu; }
+	ARestaurantResultsActor* GetResults() const { return Results; }
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -36,4 +38,7 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ARestaurantPauseMenuActor> PauseMenu;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ARestaurantResultsActor> Results;
 };
