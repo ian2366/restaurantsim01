@@ -79,9 +79,9 @@
   - 下緣不會蓋到手上的物品欄；打開時視線落在統計上，不會一打開就誤選
   - 關卡結束後按選單鍵不會再打開暫停選單（結算畫面上已經有再玩一次、離開遊戲）
   - 收入（#14）還沒加，等企劃回覆；要加的話在 `UResultsWidget` 多一行
-  - 測試工具：`RestaurantResultsActor_0` 的 `Debug Preview Cleared`、`Debug Preview Failed`、`Debug Hide`（用目前的統計預覽，關卡不會真的結束）
+  - 測試工具：`RestaurantResultsActor_0` 的 `Debug Preview Cleared`、`Debug Preview Failed`、`Debug Hide`（用目前的統計預覽，關卡不會真的結束）；`Debug End Level Soon`（營業時間剩 3 秒，真的打烊、過關）
   - PIE 測試：真的失敗（4 位客人等太久，評分 0）→ 結算畫面出現（等太久離開 4 位、營業時間 02:02）；凝視「再玩一次」→ 重新載入、新的一關正常開始；走到結算畫面後面 → 1.5 秒後回到面前；凝視「離開遊戲」→ PIE 停止；整段 log 沒有錯誤
-  - 還沒實測：真的過關（打烊後客人都走完）——走的是同一個 `OnLevelEnded`，預覽畫面已確認
+  - 真的過關（2026-12-08 合併 main 後）：`Debug End Level Soon` → 打烊 → 最後一位客人離開 →「CLEARED, rating 75」，營業時間 00:31 跟實際一致；之後按暫停 →「level already ended, pause ignored」，暫停選單沒有打開
 
 - [x] 開始選單（PLAN 第 8 節、6.2，2026-12-08）
   - `UI/StartMenuActor`（`ARestaurantStartMenuActor`）由 `URestaurantHUDSubsystem` 自動生成
@@ -126,7 +126,7 @@
 
 **打包注意：** `M_HUDWidget_NoDepth`、字型、圖示都是 C++ 用路徑讀取的，打包時要靠 alex 在 `DefaultGame.ini` 加 `+DirectoriesToAlwaysCook=(Path="/Game/UI")` 才會被 cook。圖示現在用 rayyo 的 `/Game/Art/Textures/Icons`，也要一起加：`+DirectoriesToAlwaysCook=(Path="/Game/Art/Textures/Icons")`。
 
-**main 從乾淨狀態編譯會失敗（給 ian、neil）：** `Systems/CustomerSystemTests.cpp` 和 `Interaction/InteractionStationTests.cpp` 都有 `struct FTestWorld`，又都在檔案層級寫了 `using namespace IanTests;`／`using namespace NeilTests;`。UE 的 unity build 把兩個檔案併在一起編譯時，`FTestWorld` 會變成不明確的符號（error C2872）。建議把 `using namespace` 拿掉，或把其中一個改名（例如 `FCustomerTestWorld`）。我本機先用 `-BytesPerUnityCPP=1` 編譯繞過，沒有改他們的檔案。
+**~~main 從乾淨狀態編譯會失敗~~（#21）：** ian 已修好並合進 main（`87933c2`），合併後不加 `-BytesPerUnityCPP=1` 也能正常編譯（2026-12-08 確認）。
 
 ## 怎麼測試評分條
 1. 打開 `L_Restaurant`，按 Play（不用頭盔就是電腦測試模式）。
@@ -185,7 +185,7 @@
 2. 不想等：`Shift+F1` → Outliner 選 `RestaurantResultsActor_0` → **Restaurant → Debug** → `Debug Preview Cleared` / `Debug Preview Failed`，`Debug Hide` 收起。
 3. 看「再玩一次」1.5 秒 → 重新開始；看「離開遊戲」2 秒 → 停止 Play。
 4. 轉身背對結算畫面，1.5 秒後它會回到面前。
-5. 過關測試：主控台 `restaurant.LevelTime 5` → 打烊 → 座位上的客人服務完或離開 → 結算畫面「打烊囉！今天辛苦了」。
+5. 過關測試：主控台 `restaurant.LevelTime 5`（或 `RestaurantResultsActor_0` 的 `Debug End Level Soon`）→ 打烊 → 座位上的客人服務完或離開 → 結算畫面「打烊囉！今天辛苦了」。
 6. Output Log 篩選 `LogRestaurantUI`：`Results: FAILED, rating 0, served ...`。
 
 ## 怎麼測試開始選單

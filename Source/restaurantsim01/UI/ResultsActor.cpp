@@ -325,9 +325,11 @@ void ARestaurantResultsActor::ApplyDebugActions()
 	const bool bCleared = bDebugPreviewCleared;
 	const bool bFailed = bDebugPreviewFailed;
 	const bool bHide = bDebugHide;
+	const bool bEndSoon = bDebugEndLevelSoon;
 	bDebugPreviewCleared = false;
 	bDebugPreviewFailed = false;
 	bDebugHide = false;
+	bDebugEndLevelSoon = false;
 
 #if !UE_BUILD_SHIPPING
 	if (bCleared || bFailed)
@@ -338,6 +340,18 @@ void ARestaurantResultsActor::ApplyDebugActions()
 	{
 		HideResults();
 		UE_LOG(LogRestaurantUI, Log, TEXT("Results: hidden (debug)"));
+	}
+	if (bEndSoon)
+	{
+		if (URestaurantLevelSubsystem* Level = BoundLevel.Get(); Level && Level->IsPlaying())
+		{
+			Level->SetRemainingTime(3.f);
+			UE_LOG(LogRestaurantUI, Log, TEXT("Results debug: level time set to 3 s"));
+		}
+		else
+		{
+			UE_LOG(LogRestaurantUI, Warning, TEXT("Results debug: level is not playing"));
+		}
 	}
 #endif
 }

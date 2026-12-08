@@ -81,6 +81,10 @@ public:
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Hide"))
 	bool bDebugHide = false;
 
+	/** 勾一下：營業時間剩 3 秒（呼叫 ian 的 SetRemainingTime，等於 restaurant.LevelTime 3）→ 打烊，座位上的客人走完就真的過關 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug End Level Soon"))
+	bool bDebugEndLevelSoon = false;
+
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
