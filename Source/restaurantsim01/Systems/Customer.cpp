@@ -2,7 +2,9 @@
 
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Components/WidgetComponent.h"
+#include "Materials/MaterialInterface.h"
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/DamageEvents.h"
@@ -47,6 +49,15 @@ void ACustomer::BeginPlay()
 	Super::BeginPlay();
 	Health = MaxHealth;
 	ExitLocation = GetActorLocation(); // 生成的位置 = 門口
+
+	// 隨機身體顏色（rayyo：MI_Customer_A～D）
+	if (BodyMaterials.Num() > 0)
+	{
+		if (UMaterialInterface* Body = BodyMaterials[FMath::RandRange(0, BodyMaterials.Num() - 1)])
+		{
+			GetMesh()->SetMaterial(0, Body);
+		}
+	}
 
 	// 移動由我們自己滑過去，不用角色移動元件的重力和碰撞（不然會被別的客人、桌子卡住）
 	GetCharacterMovement()->DisableMovement();
@@ -202,13 +213,15 @@ void ACustomer::MoveToSpot_Implementation(AActor* Spot)
 		return;
 	}
 	// Target Point 的位置 = 客人身體（膠囊）中心，跟 UE 的 PlayerStart 一樣。
-	// 站著的點放在離地約 90 cm，座位點放在坐下時的身體中心高度（主地圖是 160）。
+	// 排隊點和座位點都放在「站著」的身體中心高度（離地約 90 cm）：
+	// rayyo 的坐下動畫會自己把身體降到凳子高度（66 cm），膠囊不用跟著降。
 	MoveToLocation(Spot->GetActorLocation(), Spot->GetActorRotation(), /*bUseFinalRotation=*/true);
 }
 
 void ACustomer::MoveToLocation(const FVector& Location, const FRotator& FinalRotation, bool bUseFinalRotation)
 {
 	MoveTarget = Location;
+	MoveHoldTime = 0.f;
 	MoveFinalRotation = FRotator(0.f, FinalRotation.Yaw, 0.f);
 	bHasFinalRotation = bUseFinalRotation;
 	bMoving = true;
@@ -230,6 +243,13 @@ void ACustomer::UpdateMovement(float DeltaSeconds)
 {
 	if (!bMoving)
 	{
+		return;
+	}
+
+	// 0. 先在原地站起來（IsMoving 已經是 true，動畫藍圖播 A_StandUp），站好才開始走
+	if (MoveHoldTime > 0.f)
+	{
+		MoveHoldTime -= DeltaSeconds;
 		return;
 	}
 
@@ -660,10 +680,15 @@ void ACustomer::PlayLeave_Implementation(ECustomerLeaveReason Reason)
 		}
 		return;
 	}
-	// 其他：走回門口再消失
+	// 其他：走回門口再消失。坐著的客人先在原地站起來 StandUpDelay 秒（不會邊滑邊站）。
+	const bool bWasSitting = bSeated && !bMoving;
 	bOrderWhenArrived = false;
 	bDestroyWhenArrived = true;
 	MoveToLocation(ExitLocation, FRotator::ZeroRotator, /*bUseFinalRotation=*/false);
+	if (bWasSitting && bMoving)
+	{
+		MoveHoldTime = StandUpDelay;
+	}
 }
 
 #undef LOCTEXT_NAMESPACE
