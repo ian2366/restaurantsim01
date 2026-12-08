@@ -41,11 +41,11 @@ public:
 
 	/** 評分條相對於相機的位置（cm）：X 前方、Y 右方、Z 上方。距離至少 1.5 公尺 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
-	FVector RatingPanelOffset = FVector(150.f, -60.f, 38.f);
+	FVector RatingPanelOffset = FVector(150.f, -56.f, 38.f);
 
-	/** 評分條在世界中的寬度（cm） */
+	/** 評分條在世界中的寬度（cm）。48 cm：HTC Vive 上標題約 1.1°、分數約 1.6°，看得清楚 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "1"))
-	float RatingPanelWorldWidth = 41.f;
+	float RatingPanelWorldWidth = 48.f;
 
 	// ---- 物品欄 ----
 
@@ -53,9 +53,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
 	FVector InventoryWristOffset = FVector(-10.f, 0.f, 9.f);
 
-	/** VR：物品欄在世界中的寬度（cm） */
+	/** VR：物品欄在世界中的寬度（cm）。26 cm：抬起手腕（約 50 cm 外）時物品名稱約 1.1°，HTC Vive 看得清楚 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "1"))
-	float InventoryWristWorldWidth = 20.f;
+	float InventoryWristWorldWidth = 26.f;
 
 	/** 電腦測試模式：物品欄相對於相機的位置（cm）。距離至少 1.5 公尺 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
@@ -151,6 +151,14 @@ public:
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Select Next Slot"))
 	bool bDebugSelectNextSlot = false;
 
+	/** 勾一下：離相機最近、可以凝視的客人展開／收起完整點單（走 ian 的凝視介面 OnGazeTriggered／OnGazeEnd） */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Toggle Nearest Order"))
+	bool bDebugToggleNearestOrder = false;
+
+	/** 勾一下：離相機最近的客人受到 25 點傷害（UGameplayStatics::ApplyDamage，跟出拳一樣），血條會出現 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Damage Nearest Customer"))
+	bool bDebugDamageNearestCustomer = false;
+
 protected:
 	virtual void BeginPlay() override;
 
@@ -167,6 +175,7 @@ private:
 	URatingBarWidget* GetRatingWidget() const;
 	UInventoryBarWidget* GetInventoryWidget() const;
 	class URestaurantInventoryComponent* GetPlayerInventory() const;
+	class ACustomer* FindNearestCustomer(bool bMustBeGazeable) const;
 
 	UPROPERTY(VisibleAnywhere, Category = "Restaurant|HUD")
 	TObjectPtr<USceneComponent> Root;

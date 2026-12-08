@@ -8,51 +8,17 @@
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
+#include "Systems/Customer.h"
 #include "Systems/ItemNameLibrary.h"
 
 #include "Camera/CameraComponent.h"
+#include "EngineUtils.h"
 #include "Components/WidgetComponent.h"
 #include "GameFramework/Pawn.h"
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/PackageName.h"
 #include "MotionControllerComponent.h"
-
-namespace RestaurantHUD
-{
-	void SetupWorldWidget(UWidgetComponent* Widget)
-	{
-		Widget->SetWidgetSpace(EWidgetSpace::World); // VR 一定要 World，Screen 在頭盔裡看不到
-		Widget->SetBlendMode(EWidgetBlendMode::Transparent);
-		Widget->SetTwoSided(false);
-		Widget->SetDrawAtDesiredSize(false);
-		Widget->SetPivot(FVector2D(0.5f, 0.5f));
-		Widget->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Widget->SetCollisionResponseToAllChannels(ECR_Ignore);
-		Widget->SetGenerateOverlapEvents(false);
-		Widget->SetCastShadow(false);
-		Widget->SetReceivesDecals(false);
-		Widget->CanCharacterStepUpOn = ECB_No;
-		Widget->SetTickWhenOffscreen(true);
-		Widget->SetManuallyRedraw(true);                         // 不要每幀重繪：由 ARestaurantHUDActor 在需要時 RequestRedraw()
-		Widget->PrimaryComponentTick.bTickEvenWhenPaused = true; // 暫停中也要能重繪（動畫播完、暫停時物品欄變動）
-		Widget->SetTranslucentSortPriority(100);                 // 跟其他半透明物件（例如客人頭上的氣泡）重疊時畫在上面
-	}
-
-	// 不做深度測試的 Widget 材質（從引擎的 Widget3DPassThrough 複製，勾了 Disable Depth Test）：
-	// HUD 永遠畫在場景最上面，不會被桌子、牆擋住。找不到就用引擎預設材質（會被擋，但不會出錯）。
-	const TCHAR* NoDepthMaterialPath = TEXT("/Game/UI/Materials/M_HUDWidget_NoDepth.M_HUDWidget_NoDepth");
-
-	UMaterialInterface* LoadNoDepthMaterial()
-	{
-		const FString PackageName = FPackageName::ObjectPathToPackageName(FString(NoDepthMaterialPath));
-		if (!FPackageName::DoesPackageExist(PackageName))
-		{
-			return nullptr;
-		}
-		return LoadObject<UMaterialInterface>(nullptr, NoDepthMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
-	}
-}
 
 ARestaurantHUDActor::ARestaurantHUDActor()
 {
@@ -68,19 +34,19 @@ ARestaurantHUDActor::ARestaurantHUDActor()
 
 	RatingPanel = CreateDefaultSubobject<UWidgetComponent>(TEXT("RatingPanel"));
 	RatingPanel->SetupAttachment(Root);
-	RestaurantHUD::SetupWorldWidget(RatingPanel);
+	FRestaurantUIStyle::SetupWorldWidget(RatingPanel);
 	RatingPanel->SetWidgetClass(URatingBarWidget::StaticClass());
 	RatingPanel->SetDrawSize(URatingBarWidget::DesignSize);
 
 	InventoryPanel = CreateDefaultSubobject<UWidgetComponent>(TEXT("InventoryPanel"));
 	InventoryPanel->SetupAttachment(Root);
-	RestaurantHUD::SetupWorldWidget(InventoryPanel);
+	FRestaurantUIStyle::SetupWorldWidget(InventoryPanel);
 	InventoryPanel->SetWidgetClass(UInventoryBarWidget::StaticClass());
 	InventoryPanel->SetDrawSize(UInventoryBarWidget::ComputeDesignSize(UInventoryBarWidget::DefaultSlotCount));
 
 	GazePanel = CreateDefaultSubobject<UWidgetComponent>(TEXT("GazePanel"));
 	GazePanel->SetupAttachment(Root);
-	RestaurantHUD::SetupWorldWidget(GazePanel);
+	FRestaurantUIStyle::SetupWorldWidget(GazePanel);
 	GazePanel->SetWidgetClass(UGazeRingWidget::StaticClass());
 	GazePanel->SetDrawSize(UGazeRingWidget::DesignSize);
 	GazePanel->SetTranslucentSortPriority(101); // 跟評分條、物品欄重疊時畫在最上面
@@ -90,7 +56,7 @@ void ARestaurantHUDActor::BeginPlay()
 {
 	Super::BeginPlay();
 
-	if (UMaterialInterface* NoDepth = RestaurantHUD::LoadNoDepthMaterial())
+	if (UMaterialInterface* NoDepth = FRestaurantUIStyle::GetNoDepthWidgetMaterial())
 	{
 		RatingPanel->SetMaterial(0, NoDepth);
 		InventoryPanel->SetMaterial(0, NoDepth);
@@ -99,7 +65,7 @@ void ARestaurantHUDActor::BeginPlay()
 	}
 	else
 	{
-		UE_LOG(LogRestaurantUI, Warning, TEXT("HUD: %s not found, HUD can be hidden behind scene objects"), RestaurantHUD::NoDepthMaterialPath);
+		UE_LOG(LogRestaurantUI, Warning, TEXT("HUD: %s not found, HUD can be hidden behind scene objects"), FRestaurantUIStyle::NoDepthWidgetMaterialPath);
 	}
 	ApplyPanelTransform(RatingPanel, RatingPanelOffset, RatingPanelWorldWidth);
 	ApplyPanelTransform(InventoryPanel, InventoryDesktopOffset, InventoryDesktopWorldWidth);
@@ -393,6 +359,8 @@ void ARestaurantHUDActor::ApplyDebugActions()
 	const bool bLogGaze = bDebugLogGaze;
 	const bool bClearSelected = bDebugClearSelectedSlot;
 	const bool bSelectNext = bDebugSelectNextSlot;
+	const bool bToggleOrder = bDebugToggleNearestOrder;
+	const bool bDamageCustomer = bDebugDamageNearestCustomer;
 
 	DebugRatingDelta = 0;
 	DebugGiveItem = ERestaurantItem::None;
@@ -403,8 +371,46 @@ void ARestaurantHUDActor::ApplyDebugActions()
 	bDebugGiveRandomItem = false;
 	bDebugClearSelectedSlot = false;
 	bDebugSelectNextSlot = false;
+	bDebugToggleNearestOrder = false;
+	bDebugDamageNearestCustomer = false;
 
 #if !UE_BUILD_SHIPPING
+	if (bToggleOrder)
+	{
+		APawn* Pawn = AttachedPawn.Get();
+		if (ACustomer* Customer = FindNearestCustomer(/*bMustBeGazeable*/ true))
+		{
+			// 走正式的凝視介面：ian 的 ACustomer 會廣播 OnOrderExpanded → UCustomerUIComponent 顯示點單
+			if (Customer->IsOrderExpanded())
+			{
+				IRestaurantGazeTarget::Execute_OnGazeEnd(Customer, Pawn);
+			}
+			else
+			{
+				IRestaurantGazeTarget::Execute_OnGazeTriggered(Customer, Pawn);
+			}
+			UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: %s table %d order %s"), *Customer->GetName(), Customer->GetTableNumber(),
+				Customer->IsOrderExpanded() ? TEXT("expanded") : TEXT("collapsed"));
+		}
+		else
+		{
+			UE_LOG(LogRestaurantUI, Warning, TEXT("HUD debug: no seated customer waiting for food"));
+		}
+	}
+
+	if (bDamageCustomer)
+	{
+		if (ACustomer* Customer = FindNearestCustomer(/*bMustBeGazeable*/ false))
+		{
+			UGameplayStatics::ApplyDamage(Customer, 25.f, nullptr, this, nullptr);
+			UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: ApplyDamage(25) to %s, health now %.0f"), *Customer->GetName(), Customer->GetHealth());
+		}
+		else
+		{
+			UE_LOG(LogRestaurantUI, Warning, TEXT("HUD debug: no customer to damage"));
+		}
+	}
+
 	if (bLogGaze)
 	{
 		URestaurantGazeComponent* Gaze = GetPlayerGaze();
@@ -475,4 +481,31 @@ void ARestaurantHUDActor::ApplyDebugActions()
 		}
 	}
 #endif
+}
+
+ACustomer* ARestaurantHUDActor::FindNearestCustomer(bool bMustBeGazeable) const
+{
+	UCameraComponent* Camera = AttachedCamera.Get();
+	const FVector From = Camera ? Camera->GetComponentLocation() : GetActorLocation();
+	ACustomer* Best = nullptr;
+	float BestDistSq = TNumericLimits<float>::Max();
+	for (TActorIterator<ACustomer> It(GetWorld()); It; ++It)
+	{
+		ACustomer* Customer = *It;
+		if (!IsValid(Customer) || Customer->IsDead() || Customer->IsLeaving())
+		{
+			continue;
+		}
+		if (bMustBeGazeable && !Customer->IsWaitingForFood())
+		{
+			continue;
+		}
+		const float DistSq = FVector::DistSquared(From, Customer->GetActorLocation());
+		if (DistSq < BestDistSq)
+		{
+			BestDistSq = DistSq;
+			Best = Customer;
+		}
+	}
+	return Best;
 }

@@ -15,6 +15,9 @@
 #include "Core/RestaurantTypes.h"
 
 class UTextBlock;
+class UTexture2D;
+class UMaterialInterface;
+class UWidgetComponent;
 
 /** kuoyc 的 UI 共用 Log 分類。Output Log 篩選「LogRestaurantUI」 */
 RESTAURANTSIM01_API DECLARE_LOG_CATEGORY_EXTERN(LogRestaurantUI, Log, All);
@@ -57,4 +60,27 @@ struct RESTAURANTSIM01_API FRestaurantUIStyle
 
 	/** 物品所屬類別的顏色。None 回傳透明 */
 	static FLinearColor GetItemCategoryColor(ERestaurantItem Item);
+
+	/**
+	 * 物品圖示。依序找：
+	 *   1. /Game/UI/Icons/T_Item_<英文代號>：UI 專用的覆蓋圖（想換某一張圖示時放這裡）
+	 *   2. /Game/Art/Textures/Icons/T_Icon_<英文代號>：rayyo 的物品圖示（只讀取，不修改）
+	 * 英文代號用 ian 的 UItemNameLibrary::GetItemCodeName（例如 EggFriedRice）。
+	 * 找不到回傳 nullptr（只顯示文字）。每個物品只找一次，結果會快取。
+	 */
+	static UTexture2D* FindItemIcon(ERestaurantItem Item);
+
+	// ---- 3D Widget（WidgetComponent）共用設定 ----
+
+	/**
+	 * VR 用的 World Space WidgetComponent 設定：透明、單面、Pivot 置中、沒有碰撞（凝視射線、右手光線、桌面準心都會穿過去）、
+	 * 不投影、手動重繪（要畫時呼叫 RequestRedraw()）、暫停中也能重繪。
+	 */
+	static void SetupWorldWidget(UWidgetComponent* Widget);
+
+	/** 不做深度測試的 Widget 材質路徑（從引擎的 Widget3DPassThrough 複製，勾了 Disable Depth Test） */
+	static const TCHAR* NoDepthWidgetMaterialPath;
+
+	/** 不做深度測試的 Widget 材質：永遠畫在場景最上面，不會被桌子、牆擋住。找不到回傳 nullptr（用引擎預設材質） */
+	static UMaterialInterface* GetNoDepthWidgetMaterial();
 };

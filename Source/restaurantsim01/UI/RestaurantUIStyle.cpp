@@ -1,6 +1,11 @@
 ﻿#include "UI/RestaurantUIStyle.h"
 
+#include "Systems/ItemNameLibrary.h"
+
 #include "Components/TextBlock.h"
+#include "Components/WidgetComponent.h"
+#include "Engine/Texture2D.h"
+#include "Materials/MaterialInterface.h"
 #include "Engine/Font.h"
 #include "Misc/PackageName.h"
 #include "Styling/CoreStyle.h"
@@ -9,6 +14,8 @@
 DEFINE_LOG_CATEGORY(LogRestaurantUI);
 
 const TCHAR* FRestaurantUIStyle::ProjectFontPath = TEXT("/Game/UI/Fonts/F_RestaurantUI.F_RestaurantUI");
+
+const TCHAR* FRestaurantUIStyle::NoDepthWidgetMaterialPath = TEXT("/Game/UI/Materials/M_HUDWidget_NoDepth.M_HUDWidget_NoDepth");
 
 const FLinearColor FRestaurantUIStyle::PanelBackground(0.02f, 0.02f, 0.03f, 0.82f);
 const FLinearColor FRestaurantUIStyle::TextPrimary(1.f, 1.f, 1.f, 1.f);
@@ -119,4 +126,88 @@ FLinearColor FRestaurantUIStyle::GetItemCategoryColor(ERestaurantItem Item)
 	default:
 		return ItemOther; // 髒碗、打掃用具、乾淨的碗，以及之後新增的物品
 	}
+}
+
+UTexture2D* FRestaurantUIStyle::FindItemIcon(ERestaurantItem Item)
+{
+	if (Item == ERestaurantItem::None)
+	{
+		return nullptr;
+	}
+
+	// 只找一次；不存在時不要每次都讀檔、也不要在 Log 刷警告
+	static TMap<ERestaurantItem, TStrongObjectPtr<UTexture2D>> Found;
+	static TSet<ERestaurantItem> Missing;
+	if (const TStrongObjectPtr<UTexture2D>* Cached = Found.Find(Item))
+	{
+		return Cached->Get();
+	}
+	if (Missing.Contains(Item))
+	{
+		return nullptr;
+	}
+
+	const FString Code = UItemNameLibrary::GetItemCodeName(Item);
+	const FString Candidates[] = {
+		FString::Printf(TEXT("/Game/UI/Icons/T_Item_%s"), *Code),
+		FString::Printf(TEXT("/Game/Art/Textures/Icons/T_Icon_%s"), *Code),
+	};
+	for (const FString& PackageName : Candidates)
+	{
+		if (!FPackageName::DoesPackageExist(PackageName))
+		{
+			continue;
+		}
+		const FString ObjectPath = PackageName + TEXT(".") + FPackageName::GetShortName(PackageName);
+		if (UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, *ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
+		{
+			Found.Add(Item, TStrongObjectPtr<UTexture2D>(Texture));
+			UE_LOG(LogRestaurantUI, Log, TEXT("Icons: %s -> %s"), *Code, *PackageName);
+			return Texture;
+		}
+	}
+
+	Missing.Add(Item);
+	UE_LOG(LogRestaurantUI, Log, TEXT("Icons: no icon for %s (text only)"), *Code);
+	return nullptr;
+}
+
+void FRestaurantUIStyle::SetupWorldWidget(UWidgetComponent* Widget)
+{
+	if (!Widget)
+	{
+		return;
+	}
+	Widget->SetWidgetSpace(EWidgetSpace::World); // VR 一定要 World，Screen 在頭盔裡看不到
+	Widget->SetBlendMode(EWidgetBlendMode::Transparent);
+	Widget->SetTwoSided(false);
+	Widget->SetDrawAtDesiredSize(false);
+	Widget->SetPivot(FVector2D(0.5f, 0.5f));
+	Widget->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	Widget->SetCollisionResponseToAllChannels(ECR_Ignore);
+	Widget->SetGenerateOverlapEvents(false);
+	Widget->SetCastShadow(false);
+	Widget->SetReceivesDecals(false);
+	Widget->CanCharacterStepUpOn = ECB_No;
+	Widget->SetTickWhenOffscreen(true);
+	Widget->SetManuallyRedraw(true);                         // 不要每幀重繪：資料變動或動畫中才 RequestRedraw()
+	Widget->PrimaryComponentTick.bTickEvenWhenPaused = true; // 暫停中也要能重繪
+	Widget->SetTranslucentSortPriority(100);                 // 跟其他半透明物件（例如客人頭上的氣泡）重疊時畫在上面
+}
+
+UMaterialInterface* FRestaurantUIStyle::GetNoDepthWidgetMaterial()
+{
+	// 只找一次（找不到也記住，不要每次都讀檔）
+	static bool bSearched = false;
+	static TStrongObjectPtr<UMaterialInterface> Cached;
+	if (!bSearched)
+	{
+		bSearched = true;
+		const FString PackageName = FPackageName::ObjectPathToPackageName(FString(NoDepthWidgetMaterialPath));
+		if (FPackageName::DoesPackageExist(PackageName))
+		{
+			Cached.Reset(LoadObject<UMaterialInterface>(nullptr, NoDepthWidgetMaterialPath, nullptr, LOAD_NoWarn | LOAD_Quiet));
+		}
+	}
+	return Cached.Get();
 }

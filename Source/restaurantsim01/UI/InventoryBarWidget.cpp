@@ -20,8 +20,6 @@
 
 #define LOCTEXT_NAMESPACE "RestaurantInventoryBar"
 
-const TCHAR* UInventoryBarWidget::IconFolder = TEXT("/Game/UI/Icons");
-
 namespace InventoryBar
 {
 	// 版面（像素）：上方「手上：xxx」，下方一排格子。格子位置用固定數字算，
@@ -38,8 +36,8 @@ namespace InventoryBar
 	constexpr int32 HeldFontSize = 26;
 	constexpr int32 NumberFontSize = 16;
 	constexpr int32 NameFontSize = 22;
-	constexpr int32 LongNameFontSize = 15;  // 4 個字以上（例如「洗過的菜」）：一行放得下（格子內寬約 98 px）
-	constexpr int32 NameWithIconFontSize = 15;
+	constexpr int32 LongNameFontSize = 17;  // 4 個字以上（例如「洗過的菜」）：一行放得下（格子內寬約 98 px）
+	constexpr int32 NameWithIconFontSize = 17;
 
 	constexpr float EmptyOpacity = 0.45f;
 	constexpr float EmptySelectedOpacity = 0.75f;
@@ -152,15 +150,15 @@ void UInventoryBarWidget::RebuildSlots(int32 Count)
 		UOverlay* Content = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass());
 		Widgets.Frame->SetContent(Content);
 
-		// 圖示（有 T_Item_xxx 才顯示）
+		// 圖示（FRestaurantUIStyle::FindItemIcon 找得到才顯示）
 		Widgets.Icon = WidgetTree->ConstructWidget<UImage>(UImage::StaticClass());
-		Widgets.Icon->SetDesiredSizeOverride(FVector2D(60.f, 60.f));
+		Widgets.Icon->SetDesiredSizeOverride(FVector2D(52.f, 52.f)); // 下面要留位置給名稱（17 號字）
 		Widgets.Icon->SetVisibility(ESlateVisibility::Collapsed);
 		if (UOverlaySlot* IconSlot = Content->AddChildToOverlay(Widgets.Icon))
 		{
 			IconSlot->SetHorizontalAlignment(HAlign_Center);
 			IconSlot->SetVerticalAlignment(VAlign_Top);
-			IconSlot->SetPadding(FMargin(0.f, 10.f, 0.f, 0.f));
+			IconSlot->SetPadding(FMargin(0.f, 8.f, 0.f, 0.f));
 		}
 
 		// 名稱
@@ -335,7 +333,7 @@ void UInventoryBarWidget::RefreshSlot(int32 SlotIndex, bool bPopIfChanged)
 	Widgets.Strip->SetBrush(FRestaurantUIStyle::MakeRoundedBrush(FRestaurantUIStyle::GetItemCategoryColor(Item), 3.f));
 	Widgets.Strip->SetVisibility(bEmpty ? ESlateVisibility::Hidden : ESlateVisibility::HitTestInvisible);
 
-	UTexture2D* Icon = bEmpty ? nullptr : FindIcon(Item);
+	UTexture2D* Icon = bEmpty ? nullptr : FRestaurantUIStyle::FindItemIcon(Item);
 	if (Icon)
 	{
 		Widgets.Icon->SetBrushFromTexture(Icon);
@@ -411,38 +409,6 @@ void UInventoryBarWidget::ApplySlotTransform(int32 SlotIndex)
 	const float Pop = Widgets.PopRemaining > 0.f ? PopScale * FMath::Sin(PI * T) : 0.f;
 	const float Scale = Base * (1.f + Pop);
 	Widgets.Frame->SetRenderScale(FVector2D(Scale, Scale));
-}
-
-UTexture2D* UInventoryBarWidget::FindIcon(ERestaurantItem Item)
-{
-	if (TObjectPtr<UTexture2D>* Cached = IconCache.Find(Item))
-	{
-		return *Cached;
-	}
-	if (MissingIcons.Contains(Item))
-	{
-		return nullptr;
-	}
-
-	// 只找一次；不存在時不要每次都讀檔、也不要在 Log 刷警告
-	const FString AssetName = FString::Printf(TEXT("T_Item_%s"), *UItemNameLibrary::GetItemCodeName(Item));
-	const FString PackageName = FString::Printf(TEXT("%s/%s"), IconFolder, *AssetName);
-	UTexture2D* Texture = nullptr;
-	if (FPackageName::DoesPackageExist(PackageName))
-	{
-		Texture = LoadObject<UTexture2D>(nullptr, *FString::Printf(TEXT("%s.%s"), *PackageName, *AssetName), nullptr, LOAD_NoWarn | LOAD_Quiet);
-	}
-
-	if (Texture)
-	{
-		IconCache.Add(Item, Texture);
-		UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: using icon %s"), *PackageName);
-	}
-	else
-	{
-		MissingIcons.Add(Item);
-	}
-	return Texture;
 }
 
 #undef LOCTEXT_NAMESPACE

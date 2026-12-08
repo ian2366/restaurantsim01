@@ -41,8 +41,26 @@
   - PIE 測試：看著 1 號桌的客人，log 出現 `RestaurantGaze: triggered BP_Customer_C_2`、`GazeRing: completed "查看點單"`，截圖確認綠色整圈和文字
 - [x] 物品欄長名稱：4 個字以上（例如「洗過的菜」「生菜沙拉」）改用小一號的字，一行放得下，不會碰到編號
 
+- [x] 客人展開的完整點單、客人血條（#9、#12，2026-12-08）
+  - 不改 ian 的 `ACustomer`／`BP_Customer`：新增 `UI/CustomerUISubsystem`，客人生成時在執行時加上 `UCustomerUIComponent`，元件再自己建立兩個 `UWidgetComponent`
+  - 完整點單 `UOrderCardWidget`：綁 `OnOrderExpanded`。內容是「N 號桌」、菜色和咖啡（圖示 + 中文名 + 「等待中」黃字／「已送達」綠字）、耐心條（顏色跟客人燈號一樣）＋「耐心 剩 N 秒」；展開時彈出，視線移開、開始吃、離開、被打倒時收起
+  - 血條 `UCustomerHealthBarWidget`：綁 `OnHealthChanged`，第一次被打才出現；扣血時白色殘影慢慢縮、整條彈一下，顏色綠 → 黃 → 紅；被打倒後停在 0，跟著客人一起消失
+  - 位置：從玩家看過去放在客人的**右側**、差不多眼睛的高度（點單在上、血條在下），每幀依玩家位置重新算。不放頭上，因為 ian 的點餐氣泡在頭上 Z 140、寬 100 cm，再往上放，站著的玩家要抬頭才看得到；也不放正中間，因為凝視進度圈在客人身上
+  - 點單不做深度測試（不會被桌子擋住）；血條有深度測試（不會穿牆）；兩個都沒有碰撞，不會擋住凝視射線
+  - 測試工具：`RestaurantHUDActor_0` 的 `Debug Toggle Nearest Order`（走 ian 的凝視介面）、`Debug Damage Nearest Customer`（`ApplyDamage` 25，跟出拳一樣）
+  - PIE 測試：準心對著 1 號桌客人 1 秒 → log `RestaurantGaze: triggered`、`OrderCard: ... expanded (醬炒肉 + 咖啡)`，截圖確認點單在客人右側、圖示和文字都正確；展開時剩 12 秒，客人變紅燈離開時自動收起；打 4 拳 100 → 75 → 50 → 25 → 0，`left: Killed`，沒有錯誤
+- [x] 物品圖示改用 rayyo 的 `/Game/Art/Textures/Icons/T_Icon_*`（共用 `FRestaurantUIStyle::FindItemIcon`，物品欄和點單都用它）；`/Game/UI/Icons/T_Item_*` 存在時優先，可以拿來覆蓋單一張圖示
+- [x] HTC Vive 適配（#19，2026-12-08）
+  - Vive 解析度比 PICO 4 低（初代 Vive 每度約 10 像素，PICO 4 約 20），同樣大小的中文字只有一半清楚。以初代 Vive 為最差情況，讓最小的字在眼睛裡至少約 1.1°～1.2°
+  - 客人點單和血條**隨距離放大**：1.2 公尺以內原本大小，更遠就等比例放大（最多 2.5 倍），字在眼睛裡一樣大（`ReadableDistance`、`MaxDistanceScale`）。PIE 3 公尺外截圖確認看得清楚
+  - 手腕物品欄 20 → 26 cm；物品名稱 15 → 17 號字、圖示 60 → 52 px（4 個字的名稱一行放得下，不會跟圖示重疊）
+  - 評分條 41 → 48 cm；凝視圈提示字 22 → 28 號
+  - 手腕物品欄掛在 `MotionControllerLeftGrip`：alex 的 Vive 草稿（`alex/vive-headset`）沒有改 Pawn 的元件名稱，OpenXR 對各家手把的 Grip 姿勢定義一致，Vive 手把也適用
+  - UI 都是手動重繪、沒有每幀重畫，Vive 90 Hz 不會有額外負擔
+  - 還沒有在真的 Vive 上看過；有頭盔時請用 VR Preview 確認字的大小、手腕物品欄的位置
+- [x] 共用：`FRestaurantUIStyle::SetupWorldWidget`、`GetNoDepthWidgetMaterial`（HUD 和客人 UI 共用同一套 3D Widget 設定）
+
 ## 進行中
-- [ ] 客人展開的完整點單、客人血條（ian 的 API 已經在 main，#9）
 - [ ] 暫停選單（alex 的 `OnPauseChanged` 已經在 main，#10）
 - [ ] 開始選單、結算畫面（統計 API 已經在 main，#13；收入等 #14 回覆）
 
@@ -60,7 +78,9 @@
 
 **給 Huang-Tzu-Chen（#14）：** PLAN 沒有金錢、價格系統；TEAM.md 寫的「價格 / 收入 / 升級」要不要做？結算畫面要不要顯示收入取決於這張，已請 12/10 前回覆。
 
-**打包注意：** `M_HUDWidget_NoDepth`、字型、圖示都是 C++ 用路徑讀取的，打包時要靠上面請 alex 加的 `+DirectoriesToAlwaysCook=(Path="/Game/UI")` 才會被 cook。
+**打包注意：** `M_HUDWidget_NoDepth`、字型、圖示都是 C++ 用路徑讀取的，打包時要靠 alex 在 `DefaultGame.ini` 加 `+DirectoriesToAlwaysCook=(Path="/Game/UI")` 才會被 cook。圖示現在用 rayyo 的 `/Game/Art/Textures/Icons`，也要一起加：`+DirectoriesToAlwaysCook=(Path="/Game/Art/Textures/Icons")`。
+
+**main 從乾淨狀態編譯會失敗（給 ian、neil）：** `Systems/CustomerSystemTests.cpp` 和 `Interaction/InteractionStationTests.cpp` 都有 `struct FTestWorld`，又都在檔案層級寫了 `using namespace IanTests;`／`using namespace NeilTests;`。UE 的 unity build 把兩個檔案併在一起編譯時，`FTestWorld` 會變成不明確的符號（error C2872）。建議把 `using namespace` 拿掉，或把其中一個改名（例如 `FCustomerTestWorld`）。我本機先用 `-BytesPerUnityCPP=1` 編譯繞過，沒有改他們的檔案。
 
 ## 怎麼測試評分條
 1. 打開 `L_Restaurant`，按 Play（不用頭盔就是電腦測試模式）。
@@ -92,6 +112,18 @@
 5. VR：戴上頭盔用 VR Preview 開，畫面正中央會有一個小白點（取代 alex 的暫用準心）；看著客人時一樣會出現進度圈。
 6. 想看數值：`Shift+F1` → Outliner 選 `RestaurantHUDActor_0` → Details 的 **Restaurant → Debug** → 勾 `Debug Log Gaze`，Output Log 會印出目前目標、進度、圈的距離。
 7. 圈太大或太小：同一個 Details 的 **Restaurant → HUD** 改 `Gaze Ring Diameter`（1.5 公尺外的直徑，cm）。
+
+## 怎麼測試客人點單和血條
+1. 打開 `L_Restaurant`，按 Play（電腦測試模式），等客人坐下、頭上出現點餐氣泡。
+2. 準心對著客人約 1 秒：進度圈填滿，客人**右側**出現點單卡：「N 號桌」、菜色和咖啡的圖示與名稱、黃色「等待中」、耐心條和「耐心 剩 N 秒」。
+3. 視線移開 → 點單收起。客人變紅燈離開時也會自動收起。
+4. 走到客人的另一邊再看：點單還是在你看過去的右側、面向你。
+5. 已送達：按 `~` 輸入 `restaurant.Serve <桌號> dish`（只送菜），再凝視客人 → 菜那一行變灰、顯示綠色「已送達」，咖啡還是「等待中」。
+6. 血條：對客人出拳（或 `Shift+F1` → Outliner 選 `RestaurantHUDActor_0` → Details 的 **Restaurant → Debug** → 勾 `Debug Damage Nearest Customer`）。第一次被打才出現在點單下方，白色殘影慢慢縮；打 4 次客人倒下，血條跟著客人消失。
+7. 不用凝視也能打開點單：同一個 Debug 區勾 `Debug Toggle Nearest Order`。
+8. 位置、大小可以在 PIE 中選客人身上的 `KuoycCustomerUI` 元件調 `Order Card Offset`、`Health Bar Offset`（X 朝玩家、Y 玩家的右邊、Z 上方）。
+9. VR：用 VR Preview 開，確認點單站著看得清楚、不用抬頭（我只在電腦測試模式驗證過）。
+10. Output Log 篩選 `LogRestaurantUI`：`CustomerUI: attached to ...`、`OrderCard: ... expanded/collapsed`、`HealthBar: ... 75 / 100`、`Icons: ... -> /Game/Art/Textures/Icons/...`。
 
 ## 更新日期
 2026-12-08

@@ -15,8 +15,8 @@ namespace GazeRing
 	constexpr float SegmentWidth = 9.f;
 	constexpr float SegmentLength = 14.f;
 	constexpr float CenterDotSize = 10.f;
-	constexpr float TextCenterY = 82.f;     // 提示文字中心在圓心下方幾像素
-	constexpr int32 TextFontSize = 22;
+	constexpr float TextCenterY = 86.f;     // 提示文字中心在圓心下方幾像素
+	constexpr int32 TextFontSize = 28;    // HTC Vive（每度約 10 像素）看得清楚：1.5 公尺外約 1.35°
 	constexpr float PulseScale = 0.18f;
 
 	const FLinearColor DimColor(1.f, 1.f, 1.f, 0.25f);

@@ -6,7 +6,7 @@
 // - 每格：左上角編號 1～N（對應電腦測試模式的數字鍵）、中間物品名稱、底下類別顏色條。
 //   選取的格子黃框 + 放大；空格變淡。上方顯示「手上：xxx」（= 目前選的格子）。
 // - 物品名稱用 ian 的 UItemNameLibrary::GetItemDisplayName（打包後也是中文）。
-// - 圖示：/Game/UI/Icons/T_Item_<英文代號>（例如 T_Item_EggFriedRice）存在時自動顯示，沒有就只顯示文字。
+// - 圖示：FRestaurantUIStyle::FindItemIcon（rayyo 的 /Game/Art/Textures/Icons/T_Icon_<英文代號>），沒有就只顯示文字。
 // - 版面全部用 C++ 在 WidgetTree 裡產生。由 ARestaurantHUDActor 的 WidgetComponent 顯示，
 //   VR 掛在左手腕上方、電腦測試模式在相機前方偏下。
 // - 效能：手動重繪。ARestaurantHUDActor 每幀呼叫 TickHUD()，只有資料變動或動畫播放中才回傳 true。
@@ -87,9 +87,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|UI", meta = (ClampMin = "1"))
 	float SelectedScale = 1.12f;
 
-	/** 物品圖示的資料夾。檔名是 T_Item_<英文代號> */
-	static const TCHAR* IconFolder;
-
 	/** 還沒綁到物品欄前先畫幾格 */
 	static constexpr int32 DefaultSlotCount = 5;
 
@@ -107,7 +104,6 @@ private:
 	void RefreshSelection();
 	void RefreshHeldText();
 	void ApplySlotTransform(int32 SlotIndex);
-	UTexture2D* FindIcon(ERestaurantItem Item);
 
 	UFUNCTION()
 	void HandleInventoryChanged();
@@ -129,11 +125,6 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<FInventorySlotWidgets> SlotWidgets;
-
-	/** 找過的圖示（找不到的不會放進來，記在 MissingIcons） */
-	UPROPERTY(Transient)
-	TMap<ERestaurantItem, TObjectPtr<UTexture2D>> IconCache;
-	TSet<ERestaurantItem> MissingIcons;
 
 	TWeakObjectPtr<URestaurantInventoryComponent> BoundInventory;
 	int32 SelectedSlot = 0;
