@@ -24,6 +24,7 @@
   - 結算統計（#13）：服務完成、紅燈離開、給錯、打倒的次數，存活時間
   - 桌上的菜用 rayyo 的模型（#6）：4 道菜 + `SM_CleanBowl`、`SM_CoffeeCup`，C++ 預設就填好（`AServingSpot` 的 `ItemMeshes`、`BowlMesh`），主地圖不用另外設定
   - 測試用主控台指令 `restaurant.*`（見下面）
+  - 自動測試 12 項（`Restaurant.Ian`，見下面），全部通過
 
 ## 進行中
 - [ ] 在正式專案建 `BP_Customer`、`WBP_OrderBubble`，在 `Content/Developers/ian/Maps/L_Ian_Test` 用 VR 光線實際測試
@@ -117,6 +118,11 @@
 | `restaurant.Status` | 分數、時間、排隊、結算統計、每桌狀態 |
 | `restaurant.GiveMe EggFriedRice` | 把一個物品放進玩家物品欄（名稱用上面表格的英文代號），用來測試光線給東西 |
 | `restaurant.Debug 0` | 關掉畫面左上角的測試訊息 |
+
+### 自動測試（`Systems/CustomerSystemTests.cpp`）
+UE 裡 **Tools → Session Frontend → Automation**，搜尋 `Restaurant.Ian`，勾起來按 **Start Tests**，幾秒跑完。
+12 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、排隊上限、髒碗佔座位、打烊過關、扣到 0 失敗。
+改了客人、Spawner、關卡的程式之後跑一次，確認規則沒壞。
 
 ## 更新日期
 2026-12-08
