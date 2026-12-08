@@ -1,7 +1,14 @@
 #include "Interaction/FoodProcessorStation.h"
 
 #include "Components/SceneComponent.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/RestaurantRecipeLibrary.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Pawn.h"
+#include "Interaction/ItemFlyout.h"
+#include "Interaction/NeilItemVisuals.h"
+#include "Kismet/GameplayStatics.h"
+#include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "FoodProcessorStation"
 
@@ -9,11 +16,25 @@ namespace
 {
 	const FName TagActionAnim(TEXT("ActionAnim"));
 	const FName TagDuringAction(TEXT("DuringAction"));
+	const FName TagSquash(TEXT("Squash"));
 	const FString WhilePrefix(TEXT("While_"));
+
+	constexpr int32 MaxDebris = 24;
+	/** 水滴落地壓扁多久 */
+	constexpr float SplatTime = 0.1f;
+	constexpr float SquashDuration = 0.22f;
+	constexpr float Gravity = 980.f;
 
 	FString ItemKey(ERestaurantItem Item)
 	{
 		return StaticEnum<ERestaurantItem>()->GetNameStringByValue(static_cast<int64>(Item));
+	}
+
+	void SetupDisplayComponent(UStaticMeshComponent* Comp)
+	{
+		Comp->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Comp->SetCanEverAffectNavigation(false);
+		Comp->SetGenerateOverlapEvents(false);
 	}
 }
 
@@ -24,6 +45,16 @@ AFoodProcessorStation::AFoodProcessorStation()
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
+
+	ItemDisplay = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ItemDisplay"));
+	ItemDisplay->SetupAttachment(Root);
+	SetupDisplayComponent(ItemDisplay);
+	ItemDisplay->SetVisibility(false);
+
+	ResultPile = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("ResultPile"));
+	ResultPile->SetupAttachment(Root);
+	SetupDisplayComponent(ResultPile);
+	ResultPile->SetVisibility(false);
 }
 
 void AFoodProcessorStation::BeginPlay()
@@ -44,8 +75,43 @@ void AFoodProcessorStation::BeginPlay()
 			DuringActionComponents.Add(Comp);
 			Comp->SetVisibility(false, /*bPropagateToChildren*/ true);
 		}
+		if (Comp->ComponentHasTag(TagSquash))
+		{
+			SquashComponents.Add(Comp);
+			SquashBaseScales.Add(Comp->GetRelativeScale3D());
+		}
 	}
+
+	ItemDisplayBase = ItemDisplay->GetRelativeTransform();
+	ResultPileBase = ResultPile->GetRelativeTransform();
+
+	// 碎屑元件先建好重複用（世界座標，不跟著站移動）
+	for (int32 i = 0; i < MaxDebris; ++i)
+	{
+		UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(this, NAME_None, RF_Transient);
+		SetupDisplayComponent(Comp);
+		Comp->SetCastShadow(false);
+		Comp->SetupAttachment(Root);
+		Comp->SetUsingAbsoluteLocation(true);
+		Comp->SetUsingAbsoluteRotation(true);
+		Comp->SetUsingAbsoluteScale(true);
+		Comp->SetVisibility(false);
+		Comp->RegisterComponent();
+		DebrisComponents.Add(Comp);
+	}
+	Debris.SetNum(MaxDebris);
+
 	RefreshWhileVisibility();
+	RefreshItemDisplay();
+
+	if (DemoItem != ERestaurantItem::None)
+	{
+		CustomTimeDilation = DemoTimeDilation;
+		GetWorldTimerManager().SetTimer(DemoTimer, [this]()
+		{
+			IRestaurantInteractable::Execute_Interact(this, UGameplayStatics::GetPlayerPawn(this, 0), DemoItem);
+		}, DemoInterval, true, DemoInterval);
+	}
 }
 
 ERestaurantItem AFoodProcessorStation::GetResultFor(ERestaurantItem Item) const
@@ -83,35 +149,46 @@ ERestaurantItem AFoodProcessorStation::Interact_Implementation(APawn* Interactin
 	{
 		return HeldItem;
 	}
+	LastPawn = InteractingPawn;
 
 	// 換了別的東西：進度從頭算
 	if (HeldItem != InProgressItem)
 	{
 		InProgressItem = HeldItem;
 		Progress = 0;
+		ShownCuts = 0;
+		FinishingItem = ERestaurantItem::None;
 	}
 
 	++Progress;
-	PlayActionAnim();
 
 	if (Progress < ActionsRequired)
 	{
 		RefreshWhileVisibility();
+		RefreshItemDisplay();
+		StartAction(false);
 		OnActionPerformed(HeldItem, Progress, ActionsRequired);
 		return HeldItem; // 還沒好，手上的東西不變
 	}
 
+	// 處理好了：最後一刀的動畫播到 Impact 才把食材換成成品飛走
+	FinishingItem = HeldItem;
+	FinishingResult = Result;
 	InProgressItem = ERestaurantItem::None;
 	Progress = 0;
-	RefreshWhileVisibility();
+	RefreshItemDisplay();
+	StartAction(true);
 	UE_LOG(LogTemp, Log, TEXT("[Neil] %s: %s -> %s"), *GetActorNameOrLabel(), *ItemKey(HeldItem), *ItemKey(Result));
 	OnProcessed(HeldItem, Result);
 	return Result;
 }
 
-void AFoodProcessorStation::PlayActionAnim()
+void AFoodProcessorStation::StartAction(bool bFinal)
 {
-	AnimTimeLeft = ActionAnimDuration;
+	AnimTime = 0.f;
+	bImpactDone = false;
+	bContactDone = false;
+	bFinalAction = bFinal;
 	for (USceneComponent* Comp : DuringActionComponents)
 	{
 		if (Comp)
@@ -122,24 +199,172 @@ void AFoodProcessorStation::PlayActionAnim()
 	SetActorTickEnabled(true);
 }
 
+float AFoodProcessorStation::GetAnimAlpha(float T) const
+{
+	if (!bSnappyAnim)
+	{
+		return FMath::Sin(T * PI); // 0 → 1 → 0
+	}
+	if (T >= ImpactTime)
+	{
+		// 切斷後慢慢抬起
+		const float U = (T - ImpactTime) / FMath::Max(1.f - ImpactTime, KINDA_SMALL_NUMBER);
+		return 1.f - U * U * (3.f - 2.f * U);
+	}
+	const bool bHasContact = ContactAlpha > 0.f && ContactTime < ImpactTime;
+	if (!bHasContact)
+	{
+		const float U = T / FMath::Max(ImpactTime, KINDA_SMALL_NUMBER);
+		return U * U; // 越來越快剁下去
+	}
+	// 1) 快速落到食材上 2) 卡住慢慢壓（阻力）3) 最後一下切斷
+	const float SnapStart = FMath::Max(ContactTime, ImpactTime - 0.04f);
+	const float Pressed = ContactAlpha + 0.12f * (1.f - ContactAlpha);
+	if (T < ContactTime)
+	{
+		const float U = T / FMath::Max(ContactTime, KINDA_SMALL_NUMBER);
+		return ContactAlpha * U * U;
+	}
+	if (T < SnapStart)
+	{
+		const float U = (T - ContactTime) / FMath::Max(SnapStart - ContactTime, KINDA_SMALL_NUMBER);
+		return FMath::Lerp(ContactAlpha, Pressed, U);
+	}
+	const float U = (T - SnapStart) / FMath::Max(ImpactTime - SnapStart, KINDA_SMALL_NUMBER);
+	return FMath::Lerp(Pressed, 1.f, U);
+}
+
+void AFoodProcessorStation::OnImpact()
+{
+	bImpactDone = true;
+	SquashTime = 0.f;
+
+	if (bFinalAction)
+	{
+		ShownCuts = ActionsRequired;
+	}
+	else
+	{
+		ShownCuts = Progress;
+	}
+
+	SpawnDebris(bFinalAction ? DebrisPerAction * 2 : DebrisPerAction);
+
+	if (bFinalAction)
+	{
+		// 成品從站上彈出來飛向玩家；食材和成品堆收起來
+		const FVector From = (bShowResultPile && ResultPile->IsVisible())
+			? ResultPile->Bounds.Origin
+			: ItemDisplay->Bounds.Origin;
+		if (AItemFlyout* Flyout = AItemFlyout::Spawn(this, FinishingResult, From, LastPawn.Get()))
+		{
+			Flyout->CustomTimeDilation = CustomTimeDilation; // 慢動作檢查時一起變慢
+		}
+		FinishingItem = ERestaurantItem::None;
+		ShownCuts = 0;
+		RefreshWhileVisibility();
+		RefreshItemDisplay();
+		UNeilItemVisuals::PlaySound(this, CompleteSound, From, 0.04f);
+	}
+	else
+	{
+		RefreshItemDisplay();
+	}
+
+	UNeilItemVisuals::PlaySound(this, ActionSound, ItemDisplay->GetComponentLocation());
+	UNeilItemVisuals::Rumble(LastPawn.Get(), bFinalAction ? FMath::Min(ImpactRumble * 1.6f, 1.f) : ImpactRumble, bFinalAction ? 0.15f : 0.08f);
+}
+
 void AFoodProcessorStation::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
-	AnimTimeLeft = FMath::Max(AnimTimeLeft - DeltaSeconds, 0.f);
-	const float T = 1.f - AnimTimeLeft / ActionAnimDuration;   // 0 → 1
-	ApplyAnim(FMath::Sin(T * PI));                                // 0 → 1 → 0
+	bool bBusy = false;
 
-	if (AnimTimeLeft <= 0.f)
+	if (AnimTime >= 0.f)
 	{
-		ApplyAnim(0.f);
-		for (USceneComponent* Comp : DuringActionComponents)
+		AnimTime += DeltaSeconds;
+		const float T = FMath::Clamp(AnimTime / ActionAnimDuration, 0.f, 1.f);
+		const bool bHasContact = bSnappyAnim && ContactAlpha > 0.f && ContactTime < ImpactTime;
+		if (bHasContact && !bContactDone && T >= ContactTime)
 		{
-			if (Comp)
+			// 刀碰到食材：輕震一下
+			bContactDone = true;
+			UNeilItemVisuals::Rumble(LastPawn.Get(), ImpactRumble * 0.3f, 0.05f);
+		}
+		if (bHasContact && bContactDone && !bImpactDone)
+		{
+			// 壓著的時候食材慢慢被壓扁
+			const float U = FMath::Clamp((T - ContactTime) / FMath::Max(ImpactTime - ContactTime, KINDA_SMALL_NUMBER), 0.f, 1.f);
+			CurrentSquash = 0.6f * U;
+		}
+		if (!bImpactDone && T >= ImpactTime)
+		{
+			OnImpact();
+		}
+		ApplyAnim(GetAnimAlpha(T));
+		UpdateItemTransforms(T);
+
+		if (T >= 1.f)
+		{
+			AnimTime = -1.f;
+			ApplyAnim(0.f);
+			UpdateItemTransforms(1.f);
+			for (USceneComponent* Comp : DuringActionComponents)
 			{
-				Comp->SetVisibility(false, true);
+				if (Comp)
+				{
+					Comp->SetVisibility(false, true);
+				}
 			}
 		}
+		else
+		{
+			bBusy = true;
+		}
+	}
+
+	if (SquashTime >= 0.f)
+	{
+		SquashTime += DeltaSeconds;
+		const float U = FMath::Clamp(SquashTime / SquashDuration, 0.f, 1.f);
+		// 壓扁後彈回、略為回彈一下
+		const float K = (1.f - U) * (1.f - U) * FMath::Cos(U * 2.5f * PI);
+		CurrentSquash = U >= 1.f ? 0.f : K;
+		for (int32 i = 0; i < SquashComponents.Num(); ++i)
+		{
+			if (USceneComponent* Comp = SquashComponents[i])
+			{
+				const FVector& Base = SquashBaseScales[i];
+				Comp->SetRelativeScale3D(FVector(
+					Base.X * (1.f + 0.5f * SquashAmount * K),
+					Base.Y * (1.f + 0.5f * SquashAmount * K),
+					Base.Z * (1.f - SquashAmount * K)));
+			}
+		}
+		UpdateItemTransforms(AnimTime >= 0.f ? FMath::Clamp(AnimTime / ActionAnimDuration, 0.f, 1.f) : 1.f);
+		if (U >= 1.f)
+		{
+			SquashTime = -1.f;
+		}
+		else
+		{
+			bBusy = true;
+		}
+	}
+
+	TickDebris(DeltaSeconds);
+	for (const FDebris& D : Debris)
+	{
+		if (D.Life > 0.f)
+		{
+			bBusy = true;
+			break;
+		}
+	}
+
+	if (!bBusy)
+	{
 		SetActorTickEnabled(false);
 	}
 }
@@ -158,9 +383,174 @@ void AFoodProcessorStation::ApplyAnim(float Alpha)
 	}
 }
 
+void AFoodProcessorStation::UpdateItemTransforms(float T)
+{
+	if (!ItemDisplay->IsVisible())
+	{
+		return;
+	}
+	// Impact 後跳一下；整個動作期間照 ItemWobble 翻動
+	const float AfterImpact = bImpactDone && ImpactTime < 1.f ? (T - ImpactTime) / (1.f - ImpactTime) : 0.f;
+	const float Hop = bImpactDone ? ItemHop * FMath::Sin(FMath::Clamp(AfterImpact, 0.f, 1.f) * PI) : 0.f;
+	const float Wobble = FMath::Sin(T * 2.f * PI);
+
+	FVector Loc = ItemDisplayBase.GetLocation();
+	FRotator Rot = ItemDisplayBase.Rotator() + ItemWobble * Wobble;
+
+	// 切短：沿模型最長的軸縮短，並往另一端移，看起來像從刀那邊被切掉
+	FVector Scale = ItemDisplay->GetRelativeScale3D();
+	if (const UStaticMesh* Mesh = ItemDisplay->GetStaticMesh())
+	{
+		const float Fit = UNeilItemVisuals::GetFitScale(Mesh, ItemDisplaySize);
+		Scale = FVector(Fit);
+		if (bShrinkItemWithProgress && ActionsRequired > 0)
+		{
+			const FVector Size = Mesh->GetBoundingBox().GetSize();
+			const int32 Axis = Size.X >= Size.Y ? (Size.X >= Size.Z ? 0 : 2) : (Size.Y >= Size.Z ? 1 : 2);
+			const float Remain = 1.f - ShrinkAmount * static_cast<float>(ShownCuts) / ActionsRequired;
+			Scale[Axis] = Fit * Remain;
+			FVector Shift = FVector::ZeroVector;
+			Shift[Axis] = Size[Axis] * Fit * (1.f - Remain) * 0.5f;
+			Loc += ItemDisplayBase.GetRotation().RotateVector(Shift);
+		}
+	}
+	Loc.Z += Hop;
+	// 被剁到時食材也扁一下（比砧板明顯）
+	Scale.Z *= 1.f - SquashAmount * CurrentSquash;
+	Scale.X *= 1.f + 0.5f * SquashAmount * CurrentSquash;
+	ItemDisplay->SetRelativeLocationAndRotation(Loc, Rot);
+	ItemDisplay->SetRelativeScale3D(Scale);
+}
+
+void AFoodProcessorStation::RefreshItemDisplay()
+{
+	const ERestaurantItem Shown = FinishingItem != ERestaurantItem::None ? FinishingItem : InProgressItem;
+	if (Shown == ERestaurantItem::None)
+	{
+		ItemDisplay->SetVisibility(false);
+		ResultPile->SetVisibility(false);
+		return;
+	}
+
+	ItemDisplay->SetRelativeTransform(ItemDisplayBase);
+	UNeilItemVisuals::ApplyItemMesh(ItemDisplay, Shown, ItemDisplaySize);
+	UpdateItemTransforms(AnimTime >= 0.f ? FMath::Clamp(AnimTime / ActionAnimDuration, 0.f, 1.f) : 1.f);
+
+	// 成品堆：切越多刀越大，第一刀之前不出現
+	if (bShowResultPile && ShownCuts > 0 && ActionsRequired > 0)
+	{
+		const ERestaurantItem Result = GetResultFor(Shown);
+		ResultPile->SetRelativeTransform(ResultPileBase);
+		const float Fraction = FMath::Lerp(0.45f, 1.f, static_cast<float>(ShownCuts - 1) / FMath::Max(ActionsRequired - 1, 1));
+		UNeilItemVisuals::ApplyItemMesh(ResultPile, Result, ResultPileSize * Fraction);
+	}
+	else
+	{
+		ResultPile->SetVisibility(false);
+	}
+}
+
+void AFoodProcessorStation::SpawnDebris(int32 Count)
+{
+	const ERestaurantItem Source = bFinalAction ? FinishingResult : GetResultFor(InProgressItem);
+	UStaticMesh* Mesh = DebrisMesh ? DebrisMesh.Get() : UNeilItemVisuals::GetItemMesh(Source);
+	if (!Mesh || Count <= 0)
+	{
+		return;
+	}
+	const FVector Scale = UNeilItemVisuals::GetFitScale(Mesh, DebrisSize) * DebrisShape;
+	const FVector Origin = ItemDisplay->IsVisible() ? ItemDisplay->Bounds.Origin : ItemDisplay->GetComponentLocation();
+	const float FloorZ = ItemDisplay->IsVisible() ? ItemDisplay->Bounds.Origin.Z - ItemDisplay->Bounds.BoxExtent.Z : Origin.Z;
+
+	int32 Spawned = 0;
+	for (int32 i = 0; i < DebrisComponents.Num() && Spawned < Count; ++i)
+	{
+		FDebris& D = Debris[i];
+		if (D.Life > 0.f)
+		{
+			continue;
+		}
+		UStaticMeshComponent* Comp = DebrisComponents[i];
+		Comp->SetStaticMesh(Mesh);
+		Comp->EmptyOverrideMaterials();
+		if (DebrisMaterial)
+		{
+			for (int32 m = 0; m < Comp->GetNumMaterials(); ++m)
+			{
+				Comp->SetMaterial(m, DebrisMaterial);
+			}
+		}
+		const FVector Dir = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal();
+		D.Velocity = Dir * DebrisSpeed * FMath::FRandRange(0.3f, 0.7f) + FVector(0, 0, DebrisSpeed * FMath::FRandRange(0.7f, 1.1f));
+		D.Spin = FRotator(FMath::FRandRange(-720.f, 720.f), FMath::FRandRange(-720.f, 720.f), FMath::FRandRange(-720.f, 720.f));
+		D.MaxLife = FMath::FRandRange(0.45f, 0.75f);
+		D.Life = D.MaxLife;
+		D.Scale = Scale * FMath::FRandRange(0.7f, 1.2f);
+		D.FloorZ = FloorZ;
+		D.Splat = 0.f;
+		Comp->SetWorldLocationAndRotation(Origin + Dir * 2.f, FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), 0.f));
+		Comp->SetWorldScale3D(D.Scale);
+		Comp->SetVisibility(true);
+		++Spawned;
+	}
+}
+
+void AFoodProcessorStation::TickDebris(float DeltaSeconds)
+{
+	for (int32 i = 0; i < Debris.Num(); ++i)
+	{
+		FDebris& D = Debris[i];
+		if (D.Life <= 0.f)
+		{
+			continue;
+		}
+		UStaticMeshComponent* Comp = DebrisComponents[i];
+		D.Life -= DeltaSeconds;
+		if (D.Life <= 0.f)
+		{
+			Comp->SetVisibility(false);
+			continue;
+		}
+		D.Velocity.Z -= Gravity * DeltaSeconds;
+		FVector Loc = Comp->GetComponentLocation() + D.Velocity * DeltaSeconds;
+		if (Loc.Z < D.FloorZ && D.Velocity.Z < 0.f)
+		{
+			// 落到檯面彈一下
+			Loc.Z = D.FloorZ;
+			D.Velocity.Z *= -0.35f;
+			D.Velocity.X *= 0.5f;
+			D.Velocity.Y *= 0.5f;
+			D.Spin *= 0.5f;
+			D.Splat = SplatTime;
+		}
+		const float Fade = FMath::Clamp(D.Life / (D.MaxLife * 0.3f), 0.f, 1.f); // 最後 30% 縮小消失
+		if (DebrisStretch > 0.f)
+		{
+			// 水滴：沿速度方向拉長（體積不變），落地那一下壓扁
+			float Stretch = 1.f + DebrisStretch * FMath::Min(D.Velocity.Size() / FMath::Max(DebrisSpeed, 1.f), 1.5f);
+			FVector Axis = D.Velocity.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
+			if (D.Splat > 0.f)
+			{
+				Stretch = 1.f - 0.55f * (D.Splat / SplatTime);
+				Axis = FVector::UpVector;
+				D.Splat -= DeltaSeconds;
+			}
+			const float Side = 1.f / FMath::Sqrt(Stretch);
+			Comp->SetWorldLocationAndRotation(Loc, FRotationMatrix::MakeFromZ(Axis).Rotator());
+			Comp->SetWorldScale3D(D.Scale * FVector(Side, Side, Stretch) * Fade);
+		}
+		else
+		{
+			Comp->SetWorldLocationAndRotation(Loc, Comp->GetComponentRotation() + D.Spin * DeltaSeconds);
+			Comp->SetWorldScale3D(D.Scale * Fade);
+		}
+	}
+}
+
 void AFoodProcessorStation::RefreshWhileVisibility()
 {
-	const FString Wanted = InProgressItem == ERestaurantItem::None ? FString() : WhilePrefix + ItemKey(InProgressItem);
+	const ERestaurantItem Shown = FinishingItem != ERestaurantItem::None ? FinishingItem : InProgressItem;
+	const FString Wanted = Shown == ERestaurantItem::None ? FString() : WhilePrefix + ItemKey(Shown);
 
 	TArray<USceneComponent*> Components;
 	GetComponents<USceneComponent>(Components);

@@ -2,6 +2,9 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Core/RestaurantGazeComponent.h"
+#include "Interaction/DispenseFeedbackComponent.h"
+#include "Interaction/ItemFlyout.h"
+#include "Interaction/NeilItemVisuals.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInstanceDynamic.h"
 
@@ -58,6 +61,20 @@ void UGlowGazeButtonComponent::OnGazeEnd_Implementation(APawn* Viewer)
 void UGlowGazeButtonComponent::OnGazeTriggered_Implementation(APawn* Viewer)
 {
 	Super::OnGazeTriggered_Implementation(Viewer);
+
+	// 拿到東西的動畫：Actor 上有 Dispense Feedback 就交給它演（咖啡要先倒），沒有就直接從按鈕飛出去
+	if (GiveItem != ERestaurantItem::None)
+	{
+		if (UDispenseFeedbackComponent* Dispenser = GetOwner() ? GetOwner()->FindComponentByClass<UDispenseFeedbackComponent>() : nullptr)
+		{
+			Dispenser->Dispense(GiveItem, Viewer, this);
+		}
+		else
+		{
+			AItemFlyout::Spawn(this, GiveItem, GetComponentLocation() + GetOwner()->GetActorForwardVector() * 8.f, Viewer);
+			UNeilItemVisuals::Rumble(Viewer, 0.4f, 0.1f);
+		}
+	}
 
 	PulseTimeLeft = PulseDuration;
 	SetComponentTickEnabled(true);
