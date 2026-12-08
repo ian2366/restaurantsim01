@@ -1,6 +1,8 @@
 ﻿#include "UI/RestaurantHUDSubsystem.h"
 
 #include "UI/PauseMenuActor.h"
+#include "UI/PointerHintActor.h"
+#include "UI/StartMenuActor.h"
 #include "UI/ResultsActor.h"
 #include "UI/RestaurantHUDActor.h"
 #include "UI/RestaurantUIStyle.h"
@@ -40,4 +42,10 @@ void URestaurantHUDSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	Results = InWorld.SpawnActor<ARestaurantResultsActor>(ARestaurantResultsActor::StaticClass(), FTransform::Identity, Params);
 	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), Results ? *Results->GetName() : TEXT("results screen (failed)"));
+
+	StartMenu = InWorld.SpawnActor<ARestaurantStartMenuActor>(ARestaurantStartMenuActor::StaticClass(), FTransform::Identity, Params);
+	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), StartMenu ? *StartMenu->GetName() : TEXT("start menu (failed)"));
+
+	PointerHint = InWorld.SpawnActor<ARestaurantPointerHintActor>(ARestaurantPointerHintActor::StaticClass(), FTransform::Identity, Params);
+	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), PointerHint ? *PointerHint->GetName() : TEXT("pointer hint (failed)"));
 }

@@ -1,6 +1,7 @@
 ﻿#include "UI/ResultsActor.h"
 
 #include "UI/RestaurantUIStyle.h"
+#include "UI/StartMenuActor.h"
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantGazeButtonComponent.h"
 #include "Core/RestaurantGazeComponent.h"
@@ -303,9 +304,8 @@ void ARestaurantResultsActor::HandlePlayAgain(APawn* Viewer)
 	}
 	bLeaving = true;
 	SetButtonsEnabled(false);
-	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, /*bRemovePrefixString*/ true);
-	UE_LOG(LogRestaurantUI, Log, TEXT("Results: Play again -> OpenLevel %s"), *LevelName);
-	UGameplayStatics::OpenLevel(this, FName(*LevelName));
+	UE_LOG(LogRestaurantUI, Log, TEXT("Results: Play again"));
+	ARestaurantStartMenuActor::RestartLevel(this); // 跳過開始選單，直接開始
 }
 
 void ARestaurantResultsActor::HandleQuit(APawn* Viewer)

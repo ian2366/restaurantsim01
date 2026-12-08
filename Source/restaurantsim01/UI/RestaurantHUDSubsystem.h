@@ -1,4 +1,4 @@
-﻿// kuoyc：遊戲開始時自動生成 VR HUD（ARestaurantHUDActor）和暫停選單（ARestaurantPauseMenuActor），
+﻿// kuoyc：遊戲開始時自動生成 VR HUD（ARestaurantHUDActor）、暫停選單、結算畫面、開始選單、光線互動提示，
 // 不用改 Pawn、GameMode 或地圖。
 //
 // 只在遊戲世界（PIE、打包後的遊戲）而且 GameMode 是 ARestaurantGameMode 時才生成；
@@ -13,6 +13,8 @@
 class ARestaurantHUDActor;
 class ARestaurantPauseMenuActor;
 class ARestaurantResultsActor;
+class ARestaurantStartMenuActor;
+class ARestaurantPointerHintActor;
 
 UCLASS()
 class RESTAURANTSIM01_API URestaurantHUDSubsystem : public UWorldSubsystem
@@ -28,6 +30,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
 	ARestaurantPauseMenuActor* GetPauseMenu() const { return PauseMenu; }
 	ARestaurantResultsActor* GetResults() const { return Results; }
+	ARestaurantStartMenuActor* GetStartMenu() const { return StartMenu; }
+	ARestaurantPointerHintActor* GetPointerHint() const { return PointerHint; }
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -41,4 +45,10 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ARestaurantResultsActor> Results;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ARestaurantStartMenuActor> StartMenu;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ARestaurantPointerHintActor> PointerHint;
 };

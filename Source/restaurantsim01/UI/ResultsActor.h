@@ -4,7 +4,7 @@
 // - 綁 ian 的 URestaurantLevelSubsystem::OnLevelEnded：過關（Cleared）或失敗（Failed）時出現在玩家正前方，
 //   顯示最終評分和 #13 的統計（服務完成、等太久離開、給錯餐點、打倒客人、營業時間）。
 // - 按鈕用 alex 的 URestaurantGazeButtonComponent：
-//     再玩一次（看 1.5 秒）→ 重新載入目前的地圖
+//     再玩一次（看 1.5 秒）→ 重新載入目前的地圖（跳過開始選單）
 //     離開遊戲（看 2 秒）  → QuitGame（PIE 中是停止 Play）
 // - 關卡結束後遊戲不會暫停（客人動畫照跑），所以不需要 Tick Even When Paused，但還是勾著，以防之後改成暫停。
 // - 擺放方式跟暫停選單一樣（FRestaurantUIStyle::ComputeFloatingMenuPlacement）：眼睛高度、正前方、固定在世界中。

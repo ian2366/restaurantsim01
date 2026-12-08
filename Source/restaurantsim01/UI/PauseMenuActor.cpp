@@ -1,6 +1,8 @@
 ﻿#include "UI/PauseMenuActor.h"
 
 #include "UI/PauseMenuWidget.h"
+#include "UI/RestaurantHUDSubsystem.h"
+#include "UI/StartMenuActor.h"
 #include "UI/RestaurantUIStyle.h"
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantGazeButtonComponent.h"
@@ -117,7 +119,7 @@ bool ARestaurantPauseMenuActor::TryBindGameMode()
 
 	if (GameMode->IsRestaurantPaused())
 	{
-		OpenMenu();
+		HandlePauseChanged(true); // 走同一套判斷（開始選單開著、關卡已結束時不打開）
 	}
 	return true;
 }
@@ -131,6 +133,14 @@ void ARestaurantPauseMenuActor::HandlePauseChanged(bool bPaused)
 {
 	if (bPaused)
 	{
+		// 開始選單開著（開場用暫停把遊戲停住）：不要打開暫停選單
+		const URestaurantHUDSubsystem* HUD = GetWorld()->GetSubsystem<URestaurantHUDSubsystem>();
+		if (const ARestaurantStartMenuActor* StartMenu = HUD ? HUD->GetStartMenu() : nullptr; StartMenu && StartMenu->IsMenuOpen())
+		{
+			UE_LOG(LogRestaurantUI, Log, TEXT("PauseMenu: start menu is open, pause menu not shown"));
+			return;
+		}
+
 		// 關卡已經結束（結算畫面在顯示）：不用暫停，結算畫面上就有「再玩一次」「離開遊戲」
 		const URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>();
 		const ERestaurantLevelState State = Level ? Level->GetLevelState() : ERestaurantLevelState::NotStarted;
@@ -334,9 +344,8 @@ void ARestaurantPauseMenuActor::HandleRestart(APawn* Viewer)
 	}
 	bLeaving = true;
 	SetButtonsEnabled(false);
-	const FString LevelName = UGameplayStatics::GetCurrentLevelName(this, /*bRemovePrefixString*/ true);
-	UE_LOG(LogRestaurantUI, Log, TEXT("PauseMenu: Restart -> OpenLevel %s"), *LevelName);
-	UGameplayStatics::OpenLevel(this, FName(*LevelName));
+	UE_LOG(LogRestaurantUI, Log, TEXT("PauseMenu: Restart"));
+	ARestaurantStartMenuActor::RestartLevel(this); // 跳過開始選單，直接開始
 }
 
 void ARestaurantPauseMenuActor::HandleQuit(APawn* Viewer)

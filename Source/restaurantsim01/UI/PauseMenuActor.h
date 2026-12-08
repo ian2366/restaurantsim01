@@ -5,7 +5,7 @@
 //   選單鍵（Vive 左手 Menu、鍵盤 M）由 alex 的 URestaurantPlayerInputComponent 處理，這裡不碰按鍵。
 // - 按鈕用 alex 的 URestaurantGazeButtonComponent（凝視選擇，不用手把）：
 //     繼續（看 1 秒）→ SetRestaurantPaused(false)
-//     重新開始（看 2 秒）→ 重新載入目前的地圖
+//     重新開始（看 2 秒）→ 重新載入目前的地圖（跳過開始選單）
 //     離開遊戲（看 2 秒）→ QuitGame（PIE 中是停止 Play）
 //   重新開始、離開遊戲比較久，避免不小心選到。
 // - Actor 勾了 Tick Even When Paused：alex 的凝視元件暫停中只認這種 Actor，所以不會凝視到冰箱、客人。

@@ -83,8 +83,32 @@
   - PIE 測試：真的失敗（4 位客人等太久，評分 0）→ 結算畫面出現（等太久離開 4 位、營業時間 02:02）；凝視「再玩一次」→ 重新載入、新的一關正常開始；走到結算畫面後面 → 1.5 秒後回到面前；凝視「離開遊戲」→ PIE 停止；整段 log 沒有錯誤
   - 還沒實測：真的過關（打烊後客人都走完）——走的是同一個 `OnLevelEnded`，預覽畫面已確認
 
+- [x] 開始選單（PLAN 第 8 節、6.2，2026-12-08）
+  - `UI/StartMenuActor`（`ARestaurantStartMenuActor`）由 `URestaurantHUDSubsystem` 自動生成
+  - **不用改 ian 的 CustomerSpawner**：關卡一開始就用 alex 的 `SetRestaurantPaused(true)` 暫停（倒數、客人都停住），玩家凝視「開始營業」（1.5 秒）才取消暫停。停在開始選單的時間不算營業時間
+  - 之後 ian 如果加了「不要自動開始」（#22），關卡還沒開始時會改成按下開始才呼叫 `StartLevel()`，不用再改
+  - 內容：「瘋狂廚房」、營業 N 分鐘・評分扣到 0 就倒閉、4 行操作說明（看客人、光線＋扳機、揮動手把、選單鍵；只寫 Vive 和 PICO 都有的按鍵）、開始營業／離開遊戲
+  - 按選單鍵也能開始；開始選單開著時暫停選單不會打開
+  - 暫停選單的「重新開始」、結算畫面的「再玩一次」重新載入時加 `?SkipStartMenu`，跳過開始選單直接開始
+  - 測試時不想看到：主控台 `restaurant.ui.StartMenu 0`
+  - VR 剛進地圖時頭盔位置可能還沒更新，所以暫停後等 0.4 秒才擺放；轉頭超過 1.5 秒看不到會回到面前
+- [x] 右手光線的互動提示（TEAM.md：`URestaurantPointerComponent` → 互動提示 UI，2026-12-08）
+  - `UI/PointerHintActor`（`ARestaurantPointerHintActor`）由 `URestaurantHUDSubsystem` 自動生成，不用改 Pawn
+  - 光線指到可互動的東西時，在指到的點上方顯示「［扳機］給予」「［扳機］放入蛋」；不能互動但物件有說明時顯示黃字（例如血漬「要拿打掃用具才能清」）；沒有文字就不顯示
+  - 文字來自各物件自己的 `GetInteractionText`（neil、ian 的程式），我只負責顯示
+  - 一直面向玩家、遠近看起來一樣大（1.6 公尺外約 1.3°）、位置有平滑；不會擋到光線和凝視；暫停中不顯示
+- PIE 測試（開始選單、互動提示，2026-12-08）：
+  - 進地圖 → 暫停、開始選單出現、暫停選單沒有跟著打開；凝視「開始營業」→ `resumed`、`started (gaze)`
+  - 第一位客人在開始營業後 31 秒才等太久離開（開始選單期間耐心有停住）
+  - 開始選單開著時被取消暫停（等同按選單鍵）→ `started (menu key)`；結算畫面的營業時間 0 秒（停在開始選單的時間沒算）
+  - 暫停選單「重新開始」→ `L_Restaurant?SkipStartMenu` → `StartMenu: skipped (restart)`，直接開始
+  - 開始選單「離開遊戲」→ PIE 停止
+  - 手上拿蛋、光線指著等餐的客人 →「［扳機］給予」；暫停時提示藏起來
+  - 整段 log 沒有錯誤
+  - 還沒實測：選單鍵真的按下去（MCP 不能按鍵，用同一條「取消暫停」的路徑測過）、黃字說明（主地圖還沒有 neil 的工作台和血漬，程式路徑一樣）、`restaurant.ui.StartMenu 0`（MCP 不能下主控台指令，已確認指令有註冊）
+
 ## 進行中
-- [ ] 開始選單、結算畫面（統計 API 已經在 main，#13；收入等 #14 回覆）
+- [ ] 結算畫面的收入欄（等 #14 回覆）
 
 ## 遇到的問題 / 需要協助
 
@@ -96,7 +120,7 @@
 
 **給 ian：**
 - ~~客人凝視、點單事件、血條~~：已在 #9 完成（`OnOrderExpanded`、`OnHealthChanged`；血條由我在執行時動態加 `UWidgetComponent`）。
-- 開始選單需要「等按下開始才開始」：希望 `CustomerSpawner` 有一個不要在 BeginPlay 自動 `StartLevel()` 的選項（做開始選單時再確認）。
+- ~~開始選單需要 `CustomerSpawner` 不要自動 `StartLevel()`（#22）~~：已改用「開場暫停」做好，不需要改 Spawner。#22 加了選項的話，開始選單也會自動配合。
 
 **給 Huang-Tzu-Chen（#14）：** PLAN 沒有金錢、價格系統；TEAM.md 寫的「價格 / 收入 / 升級」要不要做？結算畫面要不要顯示收入取決於這張，已請 12/10 前回覆。
 
@@ -163,6 +187,21 @@
 4. 轉身背對結算畫面，1.5 秒後它會回到面前。
 5. 過關測試：主控台 `restaurant.LevelTime 5` → 打烊 → 座位上的客人服務完或離開 → 結算畫面「打烊囉！今天辛苦了」。
 6. Output Log 篩選 `LogRestaurantUI`：`Results: FAILED, rating 0, served ...`。
+
+## 怎麼測試開始選單
+1. 打開 `L_Restaurant`，按 Play：正前方出現「瘋狂廚房」開始選單，客人和倒數都停住。
+2. 準心看著「開始營業」1.5 秒 → 開始營業；或按 `M`（VR：選單鍵）也能開始。
+3. 「離開遊戲」看 2 秒 → 停止 Play。
+4. 暫停選單按「重新開始」、結算畫面按「再玩一次」→ 重新載入後**不會**再出現開始選單。
+5. 不想每次都看到：Play 之前在主控台打 `restaurant.ui.StartMenu 0`。
+6. Output Log 篩選 `LogRestaurantUI`：`StartMenu: level running, paused until the player starts`、`StartMenu: started (gaze)`。
+
+## 怎麼測試光線互動提示
+1. Play 之後開始營業。電腦測試模式的光線就是畫面中央。
+2. `Shift+F1` → Outliner 選 `RestaurantHUDActor_0` → **Restaurant → Debug** → `Debug Give Item` 選一樣食物（例如蛋）。
+3. 準心指著坐好、等餐的客人 → 指到的地方上方出現「［扳機］給予」。空手指著客人不會出現（客人空手不能互動）。
+4. 指著 neil 的工作台、血漬（場景裡有的話）→ 出現「放入蛋」「要拿打掃用具才能清」等文字。
+5. 按 `M` 暫停 → 提示消失。
 
 ## 更新日期
 2026-12-08
