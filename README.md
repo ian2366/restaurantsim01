@@ -1,6 +1,6 @@
 # restaurantsim01 — VR 餐廳模擬遊戲
 
-Unreal Engine 5.8.4 · OpenXR · PICO
+Unreal Engine 5.8.4 · OpenXR · HTC Vive / Vive Pro（SteamVR）
 
 ## 第一次取得專案
 
