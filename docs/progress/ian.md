@@ -13,6 +13,7 @@
   - 移動：客人從門口（`CustomerSpawner` 的位置）滑到排隊點／座位，吃完滑回門口才消失（`WalkSpeed` 150 cm/s）。之後的走路動畫用 `IsMoving()` 判斷
   - 吃飯：餐點到齊後坐著吃 5 秒（`EatDuration`）才離開，吃的時候不收東西、不會不耐煩
   - 髒碗：吃完留在桌上，拿走前那個座位不能坐。外觀預設用 rayyo 的 `SM_DirtyBowl`
+  - 第一位客人開始後 1 秒才來（`FirstSpawnDelay`，遊戲時間）：kuoyc 的開始選單在第一幀暫停，門口才不會先站一個被凍住的客人（2026-12-09）
   - 髒咖啡杯：客人有點咖啡，髒碗右邊 20 cm 多一個 `SM_DirtyCoffeeCup`（2026-12-09）。指碗或杯子都能拿，物品欄只放 `DirtyBowl`，杯子一起消失
   - 被打：一拳 25，100 血，打死留血漬、不扣分；倒在原地 2 秒（`DeathDelay`）才消失，動畫藍圖用 `IsDead()`
   - 客人離開座位時先在原地站起來 0.67 秒（`StandUpDelay`，配合 rayyo 的 `A_StandUp`）再走
@@ -26,7 +27,7 @@
   - 結算統計（#13）：服務完成、紅燈離開、給錯、打倒的次數，存活時間
   - 桌上的菜用 rayyo 的模型（#6）：4 道菜 + `SM_CleanBowl`、`SM_CoffeeCup`，C++ 預設就填好（`AServingSpot` 的 `ItemMeshes`、`BowlMesh`），主地圖不用另外設定
   - 測試用主控台指令 `restaurant.*`（見下面）
-  - 自動測試 13 項（`Restaurant.Ian`，見下面），全部通過
+  - 自動測試 14 項（`Restaurant.Ian`，見下面），全部通過
 
 ## 進行中
 - [ ] 在正式專案建 `BP_Customer`、`WBP_OrderBubble`，在 `Content/Developers/ian/Maps/L_Ian_Test` 用 VR 光線實際測試
@@ -123,7 +124,7 @@
 
 ### 自動測試（`Systems/CustomerSystemTests.cpp`）
 UE 裡 **Tools → Session Frontend → Automation**，搜尋 `Restaurant.Ian`，勾起來按 **Start Tests**，幾秒跑完。
-13 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、排隊上限、髒碗佔座位、髒咖啡杯、打烊過關、扣到 0 失敗。
+14 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、排隊上限、第一位延遲、髒碗佔座位、髒咖啡杯、打烊過關、扣到 0 失敗。
 改了客人、Spawner、關卡的程式之後跑一次，確認規則沒壞。
 
 ## 更新日期
