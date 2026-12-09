@@ -30,6 +30,11 @@
 - [x] 匯入檢查工具（`Content/Developers/rayyo/Scripts/`）
   - `check_art_batch.py <批次…>`：唯讀，照 manifest 把貼圖、材質、模型尺寸、碰撞、Socket、材質槽寫進 Output Log（`[ArtCheck]`）
   - `build_kit_demo.py`：重建示範地圖 `L_Rayyo_KitDemo`（地圖已存在就停止）
+  - `check_scene_v2.py`：scene-v2 匯入後檢查（UV1／Lightmap 設定、吧台凹槽深度、示範地圖 Static 燈光烘焙＋截圖到 `Saved/Screenshots/scene_v2_check/`），不存任何資源或地圖
+- [x] #32 修正（2026-12-10，PR #37，分支 `rayyo/kit-v2-lightmap`，等 alex 審核）：`scene-v2` 批次，說明在 `Content/Developers/rayyo/ArtNotes/scene-v2.md`
+  - Static 燈光全黑：35 個場景模型（kit、冰箱／咖啡機、水槽等、廚房裝飾）加第二組 UV `UVLightmap`，Lightmap 改用 UV1 產生（Src/Dst Lightmap Index 1/1）；`import_art_batch.py` 支援 manifest `"lightmap_uv": 1`
+  - 客人腳插進櫃台：`SM_Counter_Bar_100` 客人側（-X）下方凹 32 cm，腳踏桿移進凹槽；尺寸、軸心、朝向不變
+  - 驗證：`check_scene_v2.py` 0 個問題；`L_Rayyo_KitDemo` 燈全部改 Static、Build Lighting 後牆、地板、凳子正常亮（地圖沒存）
 
 ## 進行中
 - [ ] 特效材質與 Niagara：`M_FX_Flipbook`、`NS_HitComic`、`M_BloodStain`、`NS_BloodSplat`、`NS_Poof`、`NS_CleanSparkle`
@@ -41,10 +46,11 @@
 - ian：`NS_HitComic` 做好後我會通知，在 `BP_Customer` 覆寫 `PlayHit` 接上（不用 `HitEffect` 欄位）
 - neil：冰箱、咖啡機的模型、Socket 和接法寫在 `Content/Developers/rayyo/ArtNotes/appliances-v1.md`
 - alex：場景套件的擺法寫在 `Content/Developers/rayyo/ArtNotes/kit-v1.md`，主地圖是共用區塊，請 alex 擺
+- alex：PR #37 合進 main 之後，主地圖 `櫃台_橫` 可以換成 9 個 `SM_Counter_Bar_100`（中心 y 595、Z 0、Yaw 90、x 630～1430），室內燈可以改回 Static 再 Build Lighting（Production 品質陰影比較平滑）
 - alex／achen：座位點（#25 留言）
   - 高度：主地圖 `L_Restaurant` 的座位點是 Z 160，排隊點是 Z 90，客人坐著時腳離地 70 cm（實測最低骨頭 Z 72），請改成 Z 90，凳子座面 66 cm
   - 距離：PLAN 7.3 的座位中心離櫃台邊緣 1 m，客人和菜隔 1.3 m，建議改到 y ≈ 4.6（凳子中心離櫃台 40 cm）
 - `A_Angry` 是站姿，所以只在排隊時播；坐著的客人變黃燈仍然播 `A_SitIdle`
 
 ## 更新日期
-2026-12-09
+2026-12-10
