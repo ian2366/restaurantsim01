@@ -27,6 +27,10 @@
   - `decor-v1`（#27）：`Art/Environment/Decor/` 鍋、平底鍋、掛鍋架、時鐘、海報、相框
   - `mood-icons-v1`（#28）：`Art/Textures/Moods/` 客人情緒圖示 6 張（UserInterface2D）
   - 匯入腳本修正：UCX 碰撞的模型不再多加一個 Box；共用的臉部材質 `Art/Materials/M_Art_Face` 只有一份
+- [x] 特效材質與 Niagara（2026-12-10，#5，批次 `fx-mat-v1`，分支 `rayyo/fx-materials`），腳本 `Content/Developers/rayyo/Scripts/setup_fx_materials.py`，說明和接法在 `Content/Developers/rayyo/ArtNotes/fx-mat-v1.md`
+  - 母材質（`Art/FX/Materials/`）：`M_FX_Flipbook`（Translucent／Unlit，用粒子壽命自己播 4×4 序列圖，Niagara 不用 Sub UV）、`M_FX_Comic`（一個材質 4 張字、隨機挑一張，不做深度測試，不會插進客人身體）、`M_BloodStain`（Masked，`Cleanliness` 1→0 從邊緣斑駁消失，邊緣有一圈泡沫白）
+  - 材質實例：`MI_FX_BloodSplat`、`MI_FX_Poof`、`MI_FX_CleanSparkle`、`MI_FX_Comic_EN`／`_JP`、`MI_BloodStain_1~3`；清除用噪聲 `Art/FX/Textures/T_FX_DissolveNoise`；特效貼圖改成 Effects 群組，序列圖最大 1024
+  - Niagara（`Art/FX/`，手動建，都只有 1 顆粒子）：`NS_BloodSplat`（0.5 秒、100 cm、貼地）、`NS_Poof`（0.6 秒、140 cm）、`NS_CleanSparkle`（0.6 秒、90 cm）、`NS_HitComic`（0.5 秒、50 cm、英文字）
 - [x] 匯入檢查工具（`Content/Developers/rayyo/Scripts/`）
   - `check_art_batch.py <批次…>`：唯讀，照 manifest 把貼圖、材質、模型尺寸、碰撞、Socket、材質槽寫進 Output Log（`[ArtCheck]`）
   - `build_kit_demo.py`：重建示範地圖 `L_Rayyo_KitDemo`（地圖已存在就停止）
@@ -37,13 +41,12 @@
   - 驗證：`check_scene_v2.py` 0 個問題；`L_Rayyo_KitDemo` 燈全部改 Static、Build Lighting 後牆、地板、凳子正常亮（地圖沒存）
 
 ## 進行中
-- [ ] 特效材質與 Niagara：`M_FX_Flipbook`、`NS_HitComic`、`M_BloodStain`、`NS_BloodSplat`、`NS_Poof`、`NS_CleanSparkle`
 - [ ] `A_Angry` 實機看起來不明顯，考慮加大動作
 
 ## 遇到的問題 / 需要協助
 - ian：`ABP_Customer` 已完成，請設定 `BP_Customer`（Mesh `SK_Customer`、Location Z -88、Yaw -90、Anim Class `ABP_Customer`、`BodyMaterials` = `MI_Customer_A~D`），並**刪掉或隱藏暫用圓柱 `Cylinder`**，不然會把模型整個包住（可參考 `Content/Developers/rayyo/Test/BP_Customer_rayyoTest` 的設定）；`DeathDelay` 建議改成 2 秒（倒地動畫 0.93 秒）；客人起身時會一邊滑動一邊站起來，太明顯的話麻煩延遲 0.67 秒再開始走
 - ian：髒咖啡杯 `SM_DirtyCoffeeCup` 在 `/Game/Art/Props/`，規格跟 `SM_CoffeeCup` 一樣（軸心杯底中心、Box 碰撞），可以照髒碗的方式換上
-- ian：`NS_HitComic` 做好後我會通知，在 `BP_Customer` 覆寫 `PlayHit` 接上（不用 `HitEffect` 欄位）
+- ian：`NS_HitComic` 已完成（`/Game/Art/FX/NS_HitComic`）：在 `BP_Customer` 覆寫 `PlayHit` → Spawn System at Location `NS_HitComic`，Location = `HitLocation`（不用 `HitEffect` 欄位）；要日文字的話之後可以再做 `NS_HitComic_JP`
 - neil：冰箱、咖啡機的模型、Socket 和接法寫在 `Content/Developers/rayyo/ArtNotes/appliances-v1.md`
 - alex：場景套件的擺法寫在 `Content/Developers/rayyo/ArtNotes/kit-v1.md`，主地圖是共用區塊，請 alex 擺
 - alex：PR #37 合進 main 之後，主地圖 `櫃台_橫` 可以換成 9 個 `SM_Counter_Bar_100`（中心 y 595、Z 0、Yaw 90、x 630～1430），室內燈可以改回 Static 再 Build Lighting（Production 品質陰影比較平滑）
