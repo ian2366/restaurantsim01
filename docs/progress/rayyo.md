@@ -18,6 +18,7 @@
 - [x] 測試工具（`Content/Developers/rayyo/`，只給自己測試用）
   - `Scripts/create_customer_test_bp.py` → `Test/BP_Customer_rayyoTest`：繼承 `BP_Customer`，裝上 `SK_Customer`（Z -88、Yaw -90）、`ABP_Customer`、`MI_Customer_A~D`，隱藏暫用圓柱
   - `Scripts/customer_debug_log.py`：Play 時把每位客人的 `State`、Mood、HP、高度寫進 Output Log（`[CustDbg]`），並暫時把編輯器裡的 Spawner 換成測試客人、每 3 秒一位，再執行一次就還原；每次 Play 自動打倒一位排隊客人測倒地。地圖不要存檔
+  - `Scripts/bp_graph_tools.py`（2026-12-10）：用 Python 讀／改藍圖節點圖（UE 5.8 `BlueprintGraphEditor`）。直接執行只讀：`dump` 印出節點、pin 數值和連線，`find` 列出可以加的節點；改圖時給其他腳本 import（連線、設值、加函式節點、加 Sequence Player、Compile 檢查）。檔頭記了 5.8 踩過的坑（Blend Poses by int 不能用腳本加 pin、Evaluate 和 Play 節點分不清等）
 
 - [x] 12/8 雲端做的 6 批素材（2026-12-09 匯入，都已合進 main），用通用匯入腳本 `Content/Developers/rayyo/Scripts/import_art_batch.py <批次>`，各批的規格和接法在 `Content/Developers/rayyo/ArtNotes/<批次>.md`
   - `cups-v1`（#23，#6）：`SM_DirtyCoffeeCup`（ian 要的髒杯）、`SM_CoffeeCup_Empty`、`SM_CoffeeFill`；色票 v2（v1 的顏色位置不變）
