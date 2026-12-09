@@ -2,6 +2,7 @@
 
 #include "UI/RestaurantUIStyle.h"
 #include "UI/StartMenuActor.h"
+#include "UI/Audio/RestaurantAudioSubsystem.h"
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantGazeButtonComponent.h"
 #include "Core/RestaurantGazeComponent.h"
@@ -132,7 +133,35 @@ FRestaurantResultsData ARestaurantResultsActor::GatherResults(bool bCleared) con
 		Data.ElapsedSeconds = Level->GetElapsedTime();
 	}
 	Data.Stars = ComputeStars(Data.ServedCount, bCleared, Data.ServedToNextStar);
+	Data.Ending = ComputeEnding(bCleared, Data.KilledCount);
 	return Data;
+}
+
+ERestaurantEnding ARestaurantResultsActor::ComputeEnding(bool bCleared, int32 KilledCount) const
+{
+	if (!bCleared)
+	{
+		return ERestaurantEnding::Failed;
+	}
+	if (KilledCount >= LegendKills)
+	{
+		return ERestaurantEnding::Legend;
+	}
+	if (KilledCount >= PoliceKills)
+	{
+		return ERestaurantEnding::Police;
+	}
+	if (KilledCount >= VillainKills)
+	{
+		return ERestaurantEnding::Villain;
+	}
+	return ERestaurantEnding::Cleared;
+}
+
+ERestaurantEnding ARestaurantResultsActor::GetCurrentEnding(bool bCleared) const
+{
+	const URestaurantLevelSubsystem* Level = BoundLevel.Get();
+	return ComputeEnding(bCleared, Level ? Level->GetKilledCount() : 0);
 }
 
 int32 ARestaurantResultsActor::ComputeStars(int32 ServedCount, bool bCleared, int32& OutServedToNext) const
@@ -191,8 +220,9 @@ void ARestaurantResultsActor::ShowResults(const FRestaurantResultsData& Data)
 	}
 	Panel->RequestRedraw();
 
-	UE_LOG(LogRestaurantUI, Log, TEXT("Results: %s, rating %d, served %d, ran out %d, wrong %d, killed %d, time %.0f s, stars %d (next +%d)"),
-		Data.bCleared ? TEXT("CLEARED") : TEXT("FAILED"), Data.Rating, Data.ServedCount, Data.RanOutCount,
+	UE_LOG(LogRestaurantUI, Log, TEXT("Results: %s (%s), rating %d, served %d, ran out %d, wrong %d, killed %d, time %.0f s, stars %d (next +%d)"),
+		Data.bCleared ? TEXT("CLEARED") : TEXT("FAILED"),
+		*StaticEnum<ERestaurantEnding>()->GetNameStringByValue(static_cast<int64>(Data.Ending)), Data.Rating, Data.ServedCount, Data.RanOutCount,
 		Data.WrongItemCount, Data.KilledCount, Data.ElapsedSeconds, Data.Stars, Data.ServedToNextStar);
 }
 
@@ -359,7 +389,17 @@ void ARestaurantResultsActor::ApplyDebugActions()
 #if !UE_BUILD_SHIPPING
 	if (bCleared || bFailed)
 	{
-		ShowResults(GatherResults(bCleared));
+		FRestaurantResultsData Data = GatherResults(bCleared);
+		if (DebugPreviewKilledCount >= 0)
+		{
+			Data.KilledCount = DebugPreviewKilledCount;
+			Data.Ending = ComputeEnding(bCleared, Data.KilledCount);
+		}
+		ShowResults(Data);
+		if (URestaurantAudioSubsystem* Audio = GetWorld()->GetSubsystem<URestaurantAudioSubsystem>())
+		{
+			Audio->PlayEndingCue(Data.Ending); // 預覽也播結局音效
+		}
 	}
 	if (bHide && bOpen)
 	{

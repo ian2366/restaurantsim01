@@ -2,6 +2,7 @@
 //
 // 版面（像素，DesignSize）：
 //   過關「打烊囉！今天辛苦了」（綠）／失敗「餐廳倒閉了……」（紅）
+//   或打人結局（#36）：黑心名廚（黃）／警察查封（紅）／都市傳說（紫），星星下面那行改成結局說明
 //   ★ ★ ☆（#33 C：依服務完成人數，門檻在 ARestaurantResultsActor；倒閉沒有星星）
 //   再服務 2 位就能拿到 3 星
 //   最終評分 85（顏色跟評分條一樣：30 以下紅、31～60 黃、61 以上綠）
@@ -29,6 +30,17 @@ class UCanvasPanel;
 class USizeBox;
 class UTextBlock;
 
+/** 結局（#36）：打烊時依打死人數決定，門檻在 ARestaurantResultsActor */
+UENUM(BlueprintType)
+enum class ERestaurantEnding : uint8
+{
+	Cleared UMETA(DisplayName = "過關"),
+	Failed  UMETA(DisplayName = "倒閉"),
+	Villain UMETA(DisplayName = "黑心名廚"),
+	Police  UMETA(DisplayName = "警察查封"),
+	Legend  UMETA(DisplayName = "都市傳說"),
+};
+
 /** 結算畫面要顯示的數字 */
 USTRUCT(BlueprintType)
 struct FRestaurantResultsData
@@ -37,6 +49,9 @@ struct FRestaurantResultsData
 
 	UPROPERTY(BlueprintReadWrite, Category = "Restaurant|Results")
 	bool bCleared = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "Restaurant|Results")
+	ERestaurantEnding Ending = ERestaurantEnding::Failed;
 
 	UPROPERTY(BlueprintReadWrite, Category = "Restaurant|Results")
 	int32 Rating = 0;

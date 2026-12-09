@@ -1,4 +1,4 @@
-// kuoyc：音效設定（哪個事件播哪個聲音、各類音量）。
+﻿// kuoyc：音效設定（哪個事件播哪個聲音、各類音量）。
 //
 // - 資產在 Content/UI/Audio/DA_RestaurantSounds。換音效：打開它，在 Cues 裡找到事件，把 Variations 換成你的音效檔。
 //   一個事件可以放好幾個版本（Variations），每次隨機挑一個，重複播比較不膩。
@@ -39,6 +39,9 @@ enum class ERestaurantSoundCue : uint8
 	ClosingBell         UMETA(DisplayName = "打烊提醒"),
 	LevelCleared        UMETA(DisplayName = "過關"),
 	LevelFailed         UMETA(DisplayName = "倒閉"),
+	EndingVillain       UMETA(DisplayName = "結局：黑心名廚（沒有音效檔時播過關）"),
+	EndingPolice        UMETA(DisplayName = "結局：警察查封（沒有音效檔時播過關）"),
+	EndingLegend        UMETA(DisplayName = "結局：都市傳說（沒有音效檔時播過關）"),
 	Music               UMETA(DisplayName = "背景音樂（循環）"),
 	Ambience            UMETA(DisplayName = "環境音（循環）"),
 	Count               UMETA(Hidden)
@@ -83,6 +86,9 @@ class RESTAURANTSIM01_API URestaurantSoundSet : public UDataAsset
 
 public:
 	URestaurantSoundSet();
+
+	/** 舊的 DA_RestaurantSounds 沒有之後新增的事件：載入時補上預設值 */
+	virtual void PostLoad() override;
 
 	/** 每個事件的音效 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Sounds")
@@ -129,6 +135,9 @@ public:
 
 	/** 預設的音效路徑：/Game/UI/Audio/<前綴>_<事件名稱> */
 	static FSoftObjectPath GetDefaultSoundPath(ERestaurantSoundCue Cue);
+
+	/** 一個事件的預設設定（音效路徑、音量、音高變化、最短間隔） */
+	static FRestaurantSoundEntry MakeDefaultEntry(ERestaurantSoundCue Cue);
 
 	/** DA_RestaurantSounds 的路徑 */
 	static const TCHAR* AssetPath;

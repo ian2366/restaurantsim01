@@ -151,6 +151,12 @@
 
 ## 進行中
 
+- [x] 打人結局（#36，achen 2026-12-10 確認照提議做，門檻 5／15／30 先這樣，試玩後再調）
+  - 過關時依打死人數：≥ 5 黑心名廚（黃）、≥ 15 警察查封（紅）、≥ 30 都市傳說（紫）；倒閉不變
+  - 標題換成結局名稱，星星下面那行換成結局說明；星星和統計照常顯示
+  - 門檻在 `RestaurantResultsActor` 的 `Villain Kills`／`Police Kills`／`Legend Kills`（**Restaurant → Results**）
+  - 專屬音效：`UI_EndingVillain`／`UI_EndingPolice`／`UI_EndingLegend`，還沒有音效檔時播過關音效
+
 ## 遇到的問題 / 需要協助
 
 **給 ian：**
@@ -168,6 +174,12 @@
 **~~打包注意~~（已完成）：** `M_HUDWidget_NoDepth`、字型、圖示是 C++ 用路徑讀取的，alex 已在 `DefaultGame.ini` 加上 `+DirectoriesToAlwaysCook=(Path="/Game/UI")` 和 `(Path="/Game/Art/Textures/Icons")`，打包時會被 cook。
 
 **~~main 從乾淨狀態編譯會失敗~~（#21）：** ian 已修好並合進 main（`87933c2`），合併後不加 `-BytesPerUnityCPP=1` 也能正常編譯（2026-12-08 確認）。
+
+## 怎麼測試打人結局
+1. Play → `Shift+F1` → Outliner 選 `RestaurantResultsActor_0`。
+2. Details 的 **Restaurant → Debug**：`Debug Preview Killed Count` 填 5（或 15、30），再勾 `Debug Preview Cleared`。
+3. 看到「黑心名廚／警察查封／都市傳說」標題和說明，聽到結局音效；Log：`Results: CLEARED (Police), ...`。
+4. `Debug Preview Killed Count` 改回 -1 就是用真的打死人數。
 
 ## 怎麼測試評分條
 1. 打開 `L_Restaurant`，按 Play（不用頭盔就是電腦測試模式）。
