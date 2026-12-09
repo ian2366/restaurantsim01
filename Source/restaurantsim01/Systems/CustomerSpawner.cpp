@@ -224,6 +224,10 @@ void ACustomerSpawner::HandleCustomerLeft(ACustomer* Customer, ECustomerLeaveRea
 			if (AActor* Bowl = GetWorld()->SpawnActor<AActor>(DirtyBowlClass, Seat.TablePoint->GetActorTransform()))
 			{
 				Seat.DirtyBowl = Bowl;
+				if (ADirtyBowl* DirtyBowl = Cast<ADirtyBowl>(Bowl))
+				{
+					DirtyBowl->SetWithCup(Customer->WantsCoffee()); // 有點咖啡：旁邊留一個髒咖啡杯
+				}
 				RestaurantDebug::Print(FString::Printf(TEXT("Dirty bowl on table %d, seat blocked"), i + 1));
 				Bowl->OnDestroyed.AddDynamic(this, &ACustomerSpawner::HandleBowlDestroyed);
 			}
