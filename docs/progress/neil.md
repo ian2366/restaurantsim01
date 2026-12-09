@@ -54,11 +54,12 @@
     藍圖原點還是在檯面高度（90 cm），櫃子往下 90 cm，所以擺法跟以前一樣
   - 拖把架：`SM_MopBucket` + `SM_Mop`（拿走時整支拖把隱藏）＋旁邊放一個「小心地滑」立牌 `SM_WetFloorSign`
   - 我的測試地圖裡，水槽位置的流理台切開讓位給水槽櫃
-  - 組裝區：做好的菜換成 `SM_EggFriedRice`／`SM_BeefBrisketRice`／`SM_SauceStirFryMeat`／`SM_Salad`（放大 2 倍，約 22 cm），
+  - 組裝區：做好的菜換成 `SM_EggFriedRice`／`SM_BeefBrisketRice`／`SM_SauceStirFryMeat`／`SM_Salad`，
+    裝在 `SM_CleanBowl` 碗裡（新元件 `DishBowl`，跟客人桌上一樣，放大 1.3 倍比較好認）；
     放進去的食材也換成 `SM_Ing_*`（#31 第 5 點，原本是黃色球）
 - [x] 成品飛進物品欄那一格（#17，用 kuoyc 的 `GetInventorySlotWorldLocation`）
   - 冰箱拿的東西飛進新放進去的空格；檯面做好的東西飛進手上選的那格；沒有 HUD 時照舊飛到視線下方
-  - 自動化測試 `Restaurant.Neil.*` 15 個全過（新增 FlyoutSlot）；實際在 VR 裡飛進格子的畫面還沒親眼確認
+  - 自動化測試 `Restaurant.Neil.*` 15 個全過（新增 FlyoutSlot、組裝區驗碗）；實際在 VR 裡飛進格子的畫面還沒親眼確認
 
 ## 進行中
 - [ ] 揮刀切菜／刷碗的手部動作（待討論，見下）

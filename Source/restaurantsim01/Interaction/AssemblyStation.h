@@ -8,6 +8,8 @@
 // 藍圖外觀：
 //   - IngredientDisplay0～2：放進去的食材顯示在這三個位置（在藍圖裡移動它們決定位置）
 //   - DishDisplay：做好的菜顯示在這裡
+//   - DishBowl：菜底下的碗（掛在 DishDisplay 底下，在藍圖選碗的模型）。rayyo 的菜只有食物、軸心在碗底（#6），
+//     碗和菜放同一個位置就剛好裝在碗裡，跟客人桌上一樣
 //   - ItemLooks：每種物品用什麼模型、材質、大小顯示。之後換成 rayyo 的模型只要改這張表
 
 #pragma once
@@ -64,6 +66,9 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Assembly")
 	TObjectPtr<UStaticMeshComponent> DishDisplay;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Assembly")
+	TObjectPtr<UStaticMeshComponent> DishBowl;
 
 	/** 每種物品在檯面上的樣子 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Assembly")

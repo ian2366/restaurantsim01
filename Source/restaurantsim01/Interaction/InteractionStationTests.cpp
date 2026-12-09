@@ -471,10 +471,13 @@ bool FNeilAssemblyBlueprintTest::RunTest(const FString& Parameters)
 	IRestaurantInteractable::Execute_Interact(Station, nullptr, E::ChoppedScallion);
 	IRestaurantInteractable::Execute_Interact(Station, nullptr, E::Rice);
 	TestTrue(TEXT("Dish shown"), Station->DishDisplay->IsVisible());
+	// rayyo 的菜只有食物（#6），要裝在碗裡，跟客人桌上看到的一樣
+	TestTrue(TEXT("Dish sits in a bowl"), Station->DishBowl->IsVisible() && Station->DishBowl->GetStaticMesh() != nullptr);
 	TestFalse(TEXT("Ingredients hidden after assembling"), Station->IngredientDisplay0->IsVisible());
 	FTestWorld::TickActor(Station, 1.f);
 	TestEqual(TEXT("Taken dish"), Name(IRestaurantInteractable::Execute_Interact(Station, nullptr, E::None)), Name(E::EggFriedRice));
 	TestFalse(TEXT("Dish hidden after taking"), Station->DishDisplay->IsVisible());
+	TestFalse(TEXT("Bowl hidden after taking"), Station->DishBowl->IsVisible());
 	return true;
 }
 
