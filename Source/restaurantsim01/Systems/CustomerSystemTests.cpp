@@ -18,6 +18,8 @@
 #include "Core/RestaurantGameMode.h"
 #include "Systems/Customer.h"
 #include "Systems/CustomerSpawner.h"
+#include "Systems/DirtyBowl.h"
+#include "Components/StaticMeshComponent.h"
 #include "Systems/OrderSubsystem.h"
 #include "Systems/RestaurantLevelSubsystem.h"
 
@@ -385,11 +387,16 @@ bool FIanTestDirtyBowl::RunTest(const FString& Parameters)
 	}
 	W.Advance(First->OrderDelay + 0.1f);
 	TestTrue(TEXT("桌上有上菜點"), IsValid(Spawner->Seats[0].ServingSpot));
+	const bool bHadCoffee = First->WantsCoffee();
 	ServeFullOrder(First);
 	W.Advance(First->EatDuration + 0.5f);
 
 	AActor* Bowl = Spawner->Seats[0].DirtyBowl;
 	TestTrue(TEXT("吃完桌上留髒碗"), IsValid(Bowl));
+	if (const ADirtyBowl* DirtyBowl = Cast<ADirtyBowl>(Bowl))
+	{
+		TestEqual(TEXT("有點咖啡才留髒咖啡杯"), DirtyBowl->HasCup(), bHadCoffee);
+	}
 	TestFalse(TEXT("髒碗沒拿走：座位不能坐"), IsValid(Spawner->Seats[0].Occupant));
 	TestTrue(TEXT("排隊的人在等"), Spawner->GetQueueLength() > 0);
 
@@ -400,6 +407,29 @@ bool FIanTestDirtyBowl::RunTest(const FString& Parameters)
 	}
 	TestTrue(TEXT("拿走髒碗：排隊的人入座"), IsValid(Spawner->Seats[0].Occupant));
 	TestEqual(TEXT("隊伍少一個人"), Spawner->GetQueueLength(), QueueBefore - 1);
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestDirtyCup, FTestBase, "Restaurant.Ian.Spawner.DirtyCoffeeCup", IAN_TEST_FLAGS)
+bool FIanTestDirtyCup::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	ADirtyBowl* Bowl = W.World->SpawnActor<ADirtyBowl>();
+	if (!TestNotNull(TEXT("生成髒碗"), Bowl))
+	{
+		return false;
+	}
+	TestFalse(TEXT("預設沒有杯子"), Bowl->CupMesh->IsVisible());
+	TestEqual(TEXT("沒杯子：杯子不擋光線"), Bowl->CupMesh->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+
+	Bowl->SetWithCup(true);
+	TestTrue(TEXT("有點咖啡：顯示杯子"), Bowl->CupMesh->IsVisible());
+	TestNotEqual(TEXT("有杯子：指杯子也拿得到"), Bowl->CupMesh->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+	TestEqual(TEXT("提示文字"), Bowl->Execute_GetInteractionText(Bowl, nullptr, E::None).ToString(), FString(TEXT("拿起髒碗和杯子")));
+
+	TestEqual(TEXT("手上有東西拿不起來"), Bowl->Execute_Interact(Bowl, nullptr, E::Salad), E::Salad);
+	TestEqual(TEXT("空手拿起：物品欄放髒碗"), Bowl->Execute_Interact(Bowl, nullptr, E::None), E::DirtyBowl);
+	TestTrue(TEXT("碗和杯子一起消失"), !IsValid(Bowl) || Bowl->IsActorBeingDestroyed());
 	return true;
 }
 
