@@ -19,11 +19,12 @@ manifest.json 格式（每批一份，放在批次資料夾根目錄）：
   "textures": [{"file": "buttons/T_Button_Egg.png", "dst": "/Game/Art/Textures/Buttons", "preset": "world"}],
   "face_materials": [{"name": "MI_Button_Egg", "dst": "/Game/Art/Materials/Faces", "texture": "/Game/Art/Textures/Buttons/T_Button_Egg"}],
   "meshes": [{"file": "fbx/SM_Fridge.fbx", "dst": "/Game/Art/Kitchen", "collision": "ucx",
-              "lightmap_res": 128, "height_cm": 190,
+              "lightmap_res": 128, "lightmap_uv": 1, "height_cm": 190,
               "slots": {"M_ButtonFace": "/Game/Art/Materials/Faces/MI_Button_Egg"},
               "sockets": [{"name": "Socket_Btn_Egg", "loc": [38.3, 36.67, 165.5], "rot": [0, 0, 0]}]}]
 }
 collision：ucx = 用 FBX 裡的 UCX_ 碰撞（沒有就補 Box）、box = 一個 Box、none = 不要碰撞
+lightmap_uv：1 = FBX 有第二組 UV（UVLightmap），用它當 Lightmap 來源（12/9 起的批次）；沒寫 = 由 UV0 產生（舊批次）
 """
 
 import json
@@ -262,10 +263,25 @@ def finish_mesh(spec, palette_mat):
             sms.set_nanite_settings(mesh, ns, True)
     except Exception as e:
         warn("%s 無法關閉 Nanite：%s" % (name, e))
+    # Lightmap：UV0 是色票 UV（每個面縮成一個點），不能拿來產生 Lightmap UV，Static 燈會烘成全黑（#32）。
+    # 12/9 起 FBX 帶第二組 UV「UVLightmap」，manifest 寫 "lightmap_uv": 1 → 用 UV1 當來源重新排版到 UV1。
     try:
-        sms.set_generate_lightmap_uv(mesh, True)
+        src_uv = int(spec.get("lightmap_uv", 0))
+        if src_uv >= 1:
+            n_uv = sms.get_num_uv_channels(mesh, 0)
+            if n_uv < 2:
+                warn("%s 只有 %d 組 UV，FBX 可能是舊版（沒有 UVLightmap）" % (name, n_uv))
+            bs = sms.get_lod_build_settings(mesh, 0)
+            bs.set_editor_property("generate_lightmap_u_vs", True)
+            bs.set_editor_property("src_lightmap_index", 1)
+            bs.set_editor_property("dst_lightmap_index", 1)
+            sms.set_lod_build_settings(mesh, 0, bs)
+        else:
+            sms.set_generate_lightmap_uv(mesh, True)
         mesh.set_editor_property("light_map_coordinate_index", 1)
         mesh.set_editor_property("light_map_resolution", int(spec.get("lightmap_res", 64)))
+        if src_uv >= 1:
+            log("%s Lightmap：UV1（來源 UV1，%d px）" % (name, int(spec.get("lightmap_res", 64))))
     except Exception as e:
         warn("%s 無法設定 Lightmap：%s" % (name, e))
 
