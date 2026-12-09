@@ -22,7 +22,7 @@ namespace ResultsActor
 {
 	// 打開時視線落在統計的前幾行（像素 Y 230），不是按鈕，避免一打開就誤選；
 	// 也讓整個畫面往上一點，下緣不會蓋到手上的物品欄（鏡頭下方約 20°）
-	constexpr float GazePixelY = 230.f;
+	constexpr float GazePixelY = 260.f;
 	constexpr float ButtonDepth = 1.f;
 }
 
@@ -131,7 +131,32 @@ FRestaurantResultsData ARestaurantResultsActor::GatherResults(bool bCleared) con
 		Data.KilledCount = Level->GetKilledCount();
 		Data.ElapsedSeconds = Level->GetElapsedTime();
 	}
+	Data.Stars = ComputeStars(Data.ServedCount, bCleared, Data.ServedToNextStar);
 	return Data;
+}
+
+int32 ARestaurantResultsActor::ComputeStars(int32 ServedCount, bool bCleared, int32& OutServedToNext) const
+{
+	OutServedToNext = 0;
+	if (!bCleared)
+	{
+		return 0;
+	}
+	const int32 Thresholds[UResultsWidget::MaxStars] = { OneStarServed, TwoStarServed, ThreeStarServed };
+	int32 Stars = 0;
+	for (int32 Index = 0; Index < UResultsWidget::MaxStars; ++Index)
+	{
+		if (ServedCount >= Thresholds[Index])
+		{
+			Stars = Index + 1;
+		}
+		else
+		{
+			OutServedToNext = Thresholds[Index] - ServedCount;
+			break;
+		}
+	}
+	return Stars;
 }
 
 void ARestaurantResultsActor::HandleLevelEnded(ERestaurantLevelState Result)
@@ -166,9 +191,9 @@ void ARestaurantResultsActor::ShowResults(const FRestaurantResultsData& Data)
 	}
 	Panel->RequestRedraw();
 
-	UE_LOG(LogRestaurantUI, Log, TEXT("Results: %s, rating %d, served %d, ran out %d, wrong %d, killed %d, time %.0f s"),
+	UE_LOG(LogRestaurantUI, Log, TEXT("Results: %s, rating %d, served %d, ran out %d, wrong %d, killed %d, time %.0f s, stars %d (next +%d)"),
 		Data.bCleared ? TEXT("CLEARED") : TEXT("FAILED"), Data.Rating, Data.ServedCount, Data.RanOutCount,
-		Data.WrongItemCount, Data.KilledCount, Data.ElapsedSeconds);
+		Data.WrongItemCount, Data.KilledCount, Data.ElapsedSeconds, Data.Stars, Data.ServedToNextStar);
 }
 
 bool ARestaurantResultsActor::PlaceInFrontOfPlayer()

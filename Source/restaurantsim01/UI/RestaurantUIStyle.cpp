@@ -18,7 +18,8 @@
 
 DEFINE_LOG_CATEGORY(LogRestaurantUI);
 
-const TCHAR* FRestaurantUIStyle::ProjectFontPath = TEXT("/Game/UI/Fonts/F_RestaurantUI.F_RestaurantUI");
+const TCHAR* FRestaurantUIStyle::ProjectFontPath = TEXT("/Game/UI/Fonts/FF_NotoSansTC_Bold_Font.FF_NotoSansTC_Bold_Font");
+const TCHAR* FRestaurantUIStyle::ProjectFontRegularPath = TEXT("/Game/UI/Fonts/FF_NotoSansTC_Regular_Font.FF_NotoSansTC_Regular_Font");
 
 const TCHAR* FRestaurantUIStyle::NoDepthWidgetMaterialPath = TEXT("/Game/UI/Materials/M_HUDWidget_NoDepth.M_HUDWidget_NoDepth");
 
@@ -40,39 +41,46 @@ const FLinearColor FRestaurantUIStyle::ItemOther(0.55f, 0.6f, 0.7f, 1.f);       
 
 namespace
 {
-	UFont* LoadProjectFont()
+	UFont* TryLoadFont(const TCHAR* ObjectPath)
+	{
+		const FString PackageName = FPackageName::ObjectPathToPackageName(FString(ObjectPath));
+		if (!FPackageName::DoesPackageExist(PackageName))
+		{
+			return nullptr;
+		}
+		return LoadObject<UFont>(nullptr, ObjectPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	}
+
+	UFont* LoadProjectFont(bool bBold)
 	{
 		// 只找一次；資源不存在時不要每次都去讀檔、也不要在 Log 刷警告
 		static bool bSearched = false;
-		static TStrongObjectPtr<UFont> Cached;
+		static TStrongObjectPtr<UFont> Bold;
+		static TStrongObjectPtr<UFont> Regular;
 		if (!bSearched)
 		{
 			bSearched = true;
-			const FString PackageName = FPackageName::ObjectPathToPackageName(FString(FRestaurantUIStyle::ProjectFontPath));
-			if (FPackageName::DoesPackageExist(PackageName))
-			{
-				if (UFont* Font = LoadObject<UFont>(nullptr, FRestaurantUIStyle::ProjectFontPath, nullptr, LOAD_NoWarn | LOAD_Quiet))
-				{
-					Cached.Reset(Font);
-				}
-			}
+			Bold.Reset(TryLoadFont(FRestaurantUIStyle::ProjectFontPath));
+			Regular.Reset(TryLoadFont(FRestaurantUIStyle::ProjectFontRegularPath));
 		}
-		return Cached.Get();
+		UFont* Preferred = bBold ? Bold.Get() : Regular.Get();
+		return Preferred ? Preferred : (Bold.IsValid() ? Bold.Get() : Regular.Get());
 	}
 }
 
 FSlateFontInfo FRestaurantUIStyle::GetFont(int32 Size, bool bBold)
 {
-	if (UFont* Font = LoadProjectFont())
+	if (UFont* Font = LoadProjectFont(bBold))
 	{
-		return FSlateFontInfo(Font, Size, bBold ? FName(TEXT("Bold")) : FName(TEXT("Regular")));
+		// 每個 Font 只有一個 Typeface，用 NAME_None 取預設的那個
+		return FSlateFontInfo(Font, Size);
 	}
 	return FCoreStyle::GetDefaultFontStyle(bBold ? TEXT("Bold") : TEXT("Regular"), Size);
 }
 
 bool FRestaurantUIStyle::IsUsingProjectFont()
 {
-	return LoadProjectFont() != nullptr;
+	return LoadProjectFont(true) != nullptr;
 }
 
 FSlateBrush FRestaurantUIStyle::MakeRoundedBrush(const FLinearColor& Color, float Radius, const FLinearColor& OutlineColor, float OutlineWidth)

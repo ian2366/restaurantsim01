@@ -128,26 +128,44 @@
   - 光線指到東西、換格子、凝視「嗶」、繼續、環境音維持合成音效（很短又常響，用迷因會太吵）
   - 客人音高偏移改成 ±5%（`DA_RestaurantSounds` 的 `CustomerPitchVariation`），迷因才聽得出原本的梗
   - **版權**：迷因音效版權屬於原作者，只用於學校作業、不販賣；公開上傳遊戲影片可能被版權偵測，到時候換回合成音效即可
-  - **需要標註**：背景音樂 "Monkeys Spinning Monkeys" Kevin MacLeod (incompetech.com)，Licensed under Creative Commons: By Attribution 4.0 License（報告或工作人員名單要寫）
+  - ~~背景音樂 "Monkeys Spinning Monkeys"~~ 已換掉（見下一項），不用再標註
+- [x] 背景音樂換成〈又三郎〉（2026-12-09）：湊友希那翻唱版的前 18 秒，循環播放（`MUS_Music`，立體聲，音量和原本一樣）
+  - 原曲是ヨルシカ〈又三郎〉，有版權，只用於學校作業；公開發布要換掉
+  - 備註：前奏剛好在 19.2 秒（8 小節）結束，改剪 19.2 秒的話循環會更順
+
+- [x] 中文字型（2026-12-09）：匯入 Noto Sans TC（OFL 授權，Google 開源字型）到 `Content/UI/Fonts/`
+  - `FF_NotoSansTC_Bold` / `FF_NotoSansTC_Regular`（FontFace，字型檔本體）、`FF_NotoSansTC_Bold_Font` / `FF_NotoSansTC_Regular_Font`（Font，UI 用這個）
+  - 所有 UI 文字自動改用它（粗體用 Bold、一般用 Regular），打包後中文不會變方塊；沒有這些資源時退回引擎預設字型
+  - 確認方法：PIE 時 Output Log 篩選 `LogRestaurantUI`，`RatingBar: bound to ...` 那行最後是 `(font: project font)`
+  - ian 的頭上氣泡（`WBP_OrderBubble`）想統一字型的話，在 UMG 的 Font Family 選 `FF_NotoSansTC_Bold_Font`
+
+- [x] 牆上的配方圖（2026-12-09，#33 B：achen 決定牆上放一張圖）
+  - `UI/RecipeBoardActor`、`UI/RecipeBoardWidget`：4 道菜＝食材圖示＋名稱，要先處理的標「蔥→砧板切」「菜→水槽洗」；內容讀 alex 的 `URestaurantRecipeLibrary`，配方改了會跟著變
+  - 位置：廚房後牆、置物架正上方（900, 985, 250），160×90 cm，站在櫃台約 2.7 公尺。左牆的菜單板離櫃台約 11 公尺，VR 看不清楚所以沒放那裡
+  - 不用改主地圖：`L_Restaurant` 開始時自動生成（不存進地圖）。alex 想調位置的話，在主地圖放一個 `RestaurantRecipeBoardActor`，就會改用地圖裡的那個
+- [x] 結算畫面星星（2026-12-09，#33 C：achen 決定依服務人數）
+  - 服務完成 9 位以上 3 星、6～8 位 2 星、3～5 位 1 星、0～2 位沒有星星；倒閉沒有星星
+  - 數字跳完後星星一顆一顆蹦出來，下面寫「再服務 N 位就能拿到 X 星」
+  - 門檻在 `RestaurantResultsActor` 的 `ThreeStarServed` / `TwoStarServed` / `OneStarServed`，試玩後可以調
+- [x] #14 決定不做經濟系統（achen 2026-12-09），結算畫面不加收入欄
 
 ## 進行中
-- [ ] 結算畫面的收入欄（等 #14 回覆）
 
 ## 遇到的問題 / 需要協助
-
-**中文字型（PICO 打包）：** 現在用引擎預設字型，編輯器和電腦測試模式正常，但 Android 打包後中文可能變方塊。
-- 我會把中文字型（Noto Sans TC，OFL 授權）匯入成 `Content/UI/Fonts/F_RestaurantUI`，程式會自動優先使用它。
-- **給 alex：** 這個字型只有 C++ 用路徑讀取，打包時可能不會被 cook。麻煩在 `Config/DefaultGame.ini` 的 `[/Script/UnrealEd.ProjectPackagingSettings]` 加一行：
-  `+DirectoriesToAlwaysCook=(Path="/Game/UI")`
-- ian 的頭上氣泡（`WBP_OrderBubble`）也有同樣的字型問題，可以一起用這個字型。
 
 **給 ian：**
 - ~~客人凝視、點單事件、血條~~：已在 #9 完成（`OnOrderExpanded`、`OnHealthChanged`；血條由我在執行時動態加 `UWidgetComponent`）。
 - ~~開始選單需要 `CustomerSpawner` 不要自動 `StartLevel()`（#22）~~：已改用「開場暫停」做好，不需要改 Spawner。#22 加了選項的話，開始選單也會自動配合。
 
-**給 Huang-Tzu-Chen（#14）：** PLAN 沒有金錢、價格系統；TEAM.md 寫的「價格 / 收入 / 升級」要不要做？結算畫面要不要顯示收入取決於這張，已請 12/10 前回覆。
+**~~給 Huang-Tzu-Chen（#14）~~：** 已決定不做經濟系統。
 
-**打包注意：** `M_HUDWidget_NoDepth`、字型、圖示都是 C++ 用路徑讀取的，打包時要靠 alex 在 `DefaultGame.ini` 加 `+DirectoriesToAlwaysCook=(Path="/Game/UI")` 才會被 cook。圖示現在用 rayyo 的 `/Game/Art/Textures/Icons`，也要一起加：`+DirectoriesToAlwaysCook=(Path="/Game/Art/Textures/Icons")`。
+## 怎麼測試配方圖和星星
+1. 打開 `L_Restaurant` 按 Play，走到櫃台後面、轉身面向廚房後牆（冰箱那面牆）：置物架上方有「配方表」。
+2. Output Log 篩選 `LogRestaurantUI`：`HUD: spawned RestaurantRecipeBoardActor_0`、`RecipeBoard: ... at V(X=900.00, Y=985.00, Z=250.00)`。
+3. 星星：`Shift+F1` → Outliner 選 `RestaurantResultsActor_0` → Details 的 **Restaurant → Debug** 勾 `Debug Preview Cleared`（用目前的服務人數預覽）。想看 3 星可以先把 **Restaurant → Results** 的 `Three Star Served` 改成 0 再勾一次（只影響這次 Play）。
+4. Log：`Results: CLEARED, ... stars 2 (next +3)`。
+
+**~~打包注意~~（已完成）：** `M_HUDWidget_NoDepth`、字型、圖示是 C++ 用路徑讀取的，alex 已在 `DefaultGame.ini` 加上 `+DirectoriesToAlwaysCook=(Path="/Game/UI")` 和 `(Path="/Game/Art/Textures/Icons")`，打包時會被 cook。
 
 **~~main 從乾淨狀態編譯會失敗~~（#21）：** ian 已修好並合進 main（`87933c2`），合併後不加 `-BytesPerUnityCPP=1` 也能正常編譯（2026-12-08 確認）。
 

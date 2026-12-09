@@ -5,10 +5,12 @@
 #include "UI/StartMenuActor.h"
 #include "UI/ResultsActor.h"
 #include "UI/RestaurantHUDActor.h"
+#include "UI/RecipeBoardActor.h"
 #include "UI/RestaurantUIStyle.h"
 #include "Core/RestaurantGameMode.h"
 
 #include "Engine/World.h"
+#include "EngineUtils.h"
 
 bool URestaurantHUDSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) const
 {
@@ -48,4 +50,21 @@ void URestaurantHUDSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	PointerHint = InWorld.SpawnActor<ARestaurantPointerHintActor>(ARestaurantPointerHintActor::StaticClass(), FTransform::Identity, Params);
 	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), PointerHint ? *PointerHint->GetName() : TEXT("pointer hint (failed)"));
+
+	// 配方圖：地圖裡已經放了就不再生成
+	for (TActorIterator<ARestaurantRecipeBoardActor> It(&InWorld); It; ++It)
+	{
+		RecipeBoard = *It;
+		break;
+	}
+	if (RecipeBoard)
+	{
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: using placed %s"), *RecipeBoard->GetName());
+	}
+	else if (InWorld.GetMapName().EndsWith(ARestaurantRecipeBoardActor::DefaultMapName))
+	{
+		RecipeBoard = InWorld.SpawnActor<ARestaurantRecipeBoardActor>(ARestaurantRecipeBoardActor::StaticClass(),
+			ARestaurantRecipeBoardActor::GetDefaultTransform(), Params);
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), RecipeBoard ? *RecipeBoard->GetName() : TEXT("recipe board (failed)"));
+	}
 }

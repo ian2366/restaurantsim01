@@ -1,9 +1,9 @@
 ﻿// kuoyc：UI 共用的字型、顏色和小工具。不是 UCLASS，所有 UI Widget 直接呼叫。
 //
 // 字型：
-//   - 專案裡有 /Game/UI/Fonts/F_RestaurantUI（Font 資源，例如 Noto Sans TC 匯入後建立）就用它。
-//   - 沒有的話用引擎預設字型（Roboto + 引擎內建的中文 fallback）。編輯器、桌面模式都正常；
-//     PICO（Android）打包後中文可能變方塊，所以正式打包前要放上面的字型資源。詳見 docs/progress/kuoyc.md。
+//   - 用 /Game/UI/Fonts/ 的 Noto Sans TC（OFL 授權）：粗體 FF_NotoSansTC_Bold_Font、一般 FF_NotoSansTC_Regular_Font。
+//     兩個是分開的 Font 資源（UE 的 Python 不能把兩個字重合併成一個 Font），GetFont 依 bBold 選。
+//   - 找不到時用引擎預設字型（Roboto + 引擎內建的中文 fallback），打包後中文可能變方塊。
 //
 // 物品的中文名稱不放這裡：一律用 ian 的 UItemNameLibrary::GetItemDisplayName（打包後也是中文）。
 
@@ -26,10 +26,11 @@ RESTAURANTSIM01_API DECLARE_LOG_CATEGORY_EXTERN(LogRestaurantUI, Log, All);
 
 struct RESTAURANTSIM01_API FRestaurantUIStyle
 {
-	/** 專案中文字型資源的路徑（物件路徑） */
+	/** 專案中文字型資源的路徑（物件路徑）：粗體、一般 */
 	static const TCHAR* ProjectFontPath;
+	static const TCHAR* ProjectFontRegularPath;
 
-	/** 取得 UI 字型。bBold = 粗體（專案字型沒有粗體 Typeface 時會用預設 Typeface） */
+	/** 取得 UI 字型。bBold = 粗體（只有其中一個字重的資源時兩種都用它） */
 	static FSlateFontInfo GetFont(int32 Size, bool bBold = true);
 
 	/** 目前是否用到專案字型（false = 引擎預設字型） */

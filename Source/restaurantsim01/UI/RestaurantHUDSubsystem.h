@@ -15,6 +15,7 @@ class ARestaurantPauseMenuActor;
 class ARestaurantResultsActor;
 class ARestaurantStartMenuActor;
 class ARestaurantPointerHintActor;
+class ARestaurantRecipeBoardActor;
 
 UCLASS()
 class RESTAURANTSIM01_API URestaurantHUDSubsystem : public UWorldSubsystem
@@ -32,6 +33,7 @@ public:
 	ARestaurantResultsActor* GetResults() const { return Results; }
 	ARestaurantStartMenuActor* GetStartMenu() const { return StartMenu; }
 	ARestaurantPointerHintActor* GetPointerHint() const { return PointerHint; }
+	ARestaurantRecipeBoardActor* GetRecipeBoard() const { return RecipeBoard; }
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -51,4 +53,8 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<ARestaurantPointerHintActor> PointerHint;
+
+	/** 牆上的配方圖：地圖裡有放就用那個，沒有的話在 L_Restaurant 自動生成 */
+	UPROPERTY(Transient)
+	TObjectPtr<ARestaurantRecipeBoardActor> RecipeBoard;
 };
