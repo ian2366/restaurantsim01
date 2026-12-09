@@ -122,8 +122,15 @@
   - 不包含廚房動作（切菜、洗碗、咖啡、冰箱）：那是 neil 機器上的音效欄位，正式音效做好後請他在藍圖換
   - 主控台 `restaurant.audio.Enable 0` 關掉全部音效
 
+- [x] 迷因音效（2026-12-09）：18 個事件換成迷因音效（kuoyc 從 YouTube 下載，Claude 裁剪重點段落、轉單聲道、統一音量、淡出）
+  - 進門 Discord 加入聲、點餐 Huh 貓、變黃 Wait a minute who are you、生氣離開 Bruh、道謝 Owen Wilson Wow、給錯 Vine boom、拳頭 Bonk、挨打 Roblox Oof、打倒 Wilhelm 慘叫
+  - 加分 馬力歐金幣、扣分 答錯蜂鳴器、開始 Let's go、打烊 A few moments later、暫停 唱片刮擦＋Yep that's me、過關 Yippee、倒閉 棺材舞（第 8～16 秒）、拿東西 Minecraft 撿東西、背景音樂 Monkeys Spinning Monkeys
+  - 光線指到東西、換格子、凝視「嗶」、繼續、環境音維持合成音效（很短又常響，用迷因會太吵）
+  - 客人音高偏移改成 ±5%（`DA_RestaurantSounds` 的 `CustomerPitchVariation`），迷因才聽得出原本的梗
+  - **版權**：迷因音效版權屬於原作者，只用於學校作業、不販賣；公開上傳遊戲影片可能被版權偵測，到時候換回合成音效即可
+  - **需要標註**：背景音樂 "Monkeys Spinning Monkeys" Kevin MacLeod (incompetech.com)，Licensed under Creative Commons: By Attribution 4.0 License（報告或工作人員名單要寫）
+
 ## 進行中
-- [ ] 正式音效：客人語音（請組員錄）、背景音樂、UI 音效（Fab 免費素材）
 - [ ] 結算畫面的收入欄（等 #14 回覆）
 
 ## 遇到的問題 / 需要協助

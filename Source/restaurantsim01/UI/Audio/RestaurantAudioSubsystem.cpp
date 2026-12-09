@@ -465,11 +465,13 @@ void URestaurantAudioSubsystem::BindCustomer(ACustomer* Customer)
 	Customer->OnLeft.AddUniqueDynamic(this, &URestaurantAudioSubsystem::HandleCustomerLeft);
 }
 
-float URestaurantAudioSubsystem::GetCustomerPitch(const ACustomer* Customer)
+float URestaurantAudioSubsystem::GetCustomerPitch(const ACustomer* Customer) const
 {
-	// 每位客人固定一個音高（0.85～1.15），聽起來像不同的人
+	// 每位客人固定一個音高（1 ± CustomerPitchVariation），聽起來像不同的人
 	const uint32 Hash = Customer ? GetTypeHash(Customer->GetFName()) : 0u;
-	return 0.85f + static_cast<float>(Hash % 31u) / 100.f;
+	const float Variation = SoundSet ? SoundSet->CustomerPitchVariation : 0.05f;
+	const float Unit = static_cast<float>(Hash % 1001u) / 1000.f; // 0～1
+	return 1.f + Variation * (Unit * 2.f - 1.f);
 }
 
 void URestaurantAudioSubsystem::HandleCustomerOrdered(ACustomer* Customer, ERestaurantItem Dish, bool bWantsCoffee)

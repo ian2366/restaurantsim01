@@ -75,7 +75,7 @@ private:
 	void HandleActorSpawned(AActor* Actor);
 	void SetMusicDucked(bool bDucked);
 	void HandleLevelOver(bool bCleared);
-	static float GetCustomerPitch(const ACustomer* Customer);
+	float GetCustomerPitch(const ACustomer* Customer) const;
 
 	// 客人
 	UFUNCTION() void HandleCustomerOrdered(ACustomer* Customer, ERestaurantItem Dish, bool bWantsCoffee);
