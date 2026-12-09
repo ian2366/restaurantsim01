@@ -1,4 +1,4 @@
-#include "UI/Audio/RestaurantSoundSet.h"
+﻿#include "UI/Audio/RestaurantSoundSet.h"
 
 #include "Sound/SoundBase.h"
 
@@ -35,6 +35,9 @@ namespace RestaurantSoundSet
 		case ERestaurantSoundCue::ClosingBell:
 		case ERestaurantSoundCue::LevelCleared:
 		case ERestaurantSoundCue::LevelFailed:
+		case ERestaurantSoundCue::EndingVillain:
+		case ERestaurantSoundCue::EndingPolice:
+		case ERestaurantSoundCue::EndingLegend:
 			return { 1.f, 0.f, 0.5f };
 		default:
 			return { 1.f, 0.05f, 0.05f };
@@ -47,15 +50,32 @@ URestaurantSoundSet::URestaurantSoundSet()
 	for (uint8 Index = 0; Index < static_cast<uint8>(ERestaurantSoundCue::Count); ++Index)
 	{
 		const ERestaurantSoundCue Cue = static_cast<ERestaurantSoundCue>(Index);
-		const RestaurantSoundSet::FDefaults Defaults = RestaurantSoundSet::GetDefaults(Cue);
-
-		FRestaurantSoundEntry Entry;
-		Entry.Variations.Add(TSoftObjectPtr<USoundBase>(GetDefaultSoundPath(Cue)));
-		Entry.Volume = Defaults.Volume;
-		Entry.PitchJitter = Defaults.PitchJitter;
-		Entry.MinInterval = Defaults.MinInterval;
-		Cues.Add(Cue, Entry);
+		Cues.Add(Cue, MakeDefaultEntry(Cue));
 	}
+}
+
+void URestaurantSoundSet::PostLoad()
+{
+	Super::PostLoad();
+	for (uint8 Index = 0; Index < static_cast<uint8>(ERestaurantSoundCue::Count); ++Index)
+	{
+		const ERestaurantSoundCue Cue = static_cast<ERestaurantSoundCue>(Index);
+		if (!Cues.Contains(Cue))
+		{
+			Cues.Add(Cue, MakeDefaultEntry(Cue));
+		}
+	}
+}
+
+FRestaurantSoundEntry URestaurantSoundSet::MakeDefaultEntry(ERestaurantSoundCue Cue)
+{
+	const RestaurantSoundSet::FDefaults Defaults = RestaurantSoundSet::GetDefaults(Cue);
+	FRestaurantSoundEntry Entry;
+	Entry.Variations.Add(TSoftObjectPtr<USoundBase>(GetDefaultSoundPath(Cue)));
+	Entry.Volume = Defaults.Volume;
+	Entry.PitchJitter = Defaults.PitchJitter;
+	Entry.MinInterval = Defaults.MinInterval;
+	return Entry;
 }
 
 float URestaurantSoundSet::GetCategoryVolume(ERestaurantSoundCategory Category) const

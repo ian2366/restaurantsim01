@@ -3,6 +3,7 @@
 // - 由 URestaurantHUDSubsystem 在遊戲開始時自動生成（藏起來），不用放進地圖。
 // - 綁 ian 的 URestaurantLevelSubsystem::OnLevelEnded：過關（Cleared）或失敗（Failed）時出現在玩家正前方，
 //   顯示最終評分和 #13 的統計（服務完成、等太久離開、給錯餐點、打倒客人、營業時間）。
+// - 結局（#36）：過關時打死人數到 VillainKills／PoliceKills／LegendKills 會變成打人結局（標題、說明、音效不同）。
 // - 按鈕用 alex 的 URestaurantGazeButtonComponent：
 //     再玩一次（看 1.5 秒）→ 重新載入目前的地圖（跳過開始選單）
 //     離開遊戲（看 2 秒）  → QuitGame（PIE 中是停止 Play）
@@ -64,6 +65,23 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "0"))
 	int32 OneStarServed = 3;
 
+	/** 打人結局（#36）：打烊時打死幾位以上變成黑心名廚／警察查封／都市傳說（越多越優先）。倒閉不受影響 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "1"))
+	int32 VillainKills = 5;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "1"))
+	int32 PoliceKills = 15;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "1"))
+	int32 LegendKills = 30;
+
+	/** 依是否過關和打死人數決定結局 */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Results")
+	ERestaurantEnding ComputeEnding(bool bCleared, int32 KilledCount) const;
+
+	/** 用目前關卡的打死人數決定結局（音效用） */
+	ERestaurantEnding GetCurrentEnding(bool bCleared) const;
+
 	/** 依服務完成人數算星星（0～3），OutServedToNext = 再服務幾位可以多一顆星（已經 3 星是 0） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Results")
 	int32 ComputeStars(int32 ServedCount, bool bCleared, int32& OutServedToNext) const;
@@ -90,6 +108,10 @@ public:
 	/** 勾一下：用目前的統計預覽「失敗」結算畫面（關卡不會真的結束） */
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Preview Failed"))
 	bool bDebugPreviewFailed = false;
+
+	/** 預覽時把打死人數改成這個數字（-1 = 用目前的統計），測試打人結局用：例如填 15 再勾 Debug Preview Cleared */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Preview Killed Count", ClampMin = "-1"))
+	int32 DebugPreviewKilledCount = -1;
 
 	/** 勾一下：收起預覽 */
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Hide"))

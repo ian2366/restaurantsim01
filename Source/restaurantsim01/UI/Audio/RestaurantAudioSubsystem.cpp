@@ -1,7 +1,8 @@
-#include "UI/Audio/RestaurantAudioSubsystem.h"
+﻿#include "UI/Audio/RestaurantAudioSubsystem.h"
 
 #include "UI/PauseMenuActor.h"
 #include "UI/ResultsActor.h"
+#include "UI/RestaurantHUDSubsystem.h"
 #include "UI/StartMenuActor.h"
 #include "UI/RestaurantUIStyle.h"
 #include "Core/RestaurantGameMode.h"
@@ -598,21 +599,47 @@ void URestaurantAudioSubsystem::HandleClosingStarted()
 
 void URestaurantAudioSubsystem::HandleLevelEnded(ERestaurantLevelState Result)
 {
-	HandleLevelOver(Result == ERestaurantLevelState::Cleared);
+	const bool bCleared = Result == ERestaurantLevelState::Cleared;
+	ERestaurantEnding Ending = bCleared ? ERestaurantEnding::Cleared : ERestaurantEnding::Failed;
+	if (const URestaurantHUDSubsystem* HUD = GetWorld() ? GetWorld()->GetSubsystem<URestaurantHUDSubsystem>() : nullptr)
+	{
+		if (const ARestaurantResultsActor* Results = HUD->GetResults())
+		{
+			Ending = Results->GetCurrentEnding(bCleared); // 跟結算畫面用同一套門檻
+		}
+	}
+	HandleLevelOver(bCleared, Ending);
 }
 
 void URestaurantAudioSubsystem::HandleGameOver()
 {
-	HandleLevelOver(false);
+	HandleLevelOver(false, ERestaurantEnding::Failed);
 }
 
-void URestaurantAudioSubsystem::HandleLevelOver(bool bCleared)
+void URestaurantAudioSubsystem::PlayEndingCue(ERestaurantEnding Ending)
+{
+	ERestaurantSoundCue Cue = ERestaurantSoundCue::LevelCleared;
+	switch (Ending)
+	{
+	case ERestaurantEnding::Failed:  Cue = ERestaurantSoundCue::LevelFailed; break;
+	case ERestaurantEnding::Villain: Cue = ERestaurantSoundCue::EndingVillain; break;
+	case ERestaurantEnding::Police:  Cue = ERestaurantSoundCue::EndingPolice; break;
+	case ERestaurantEnding::Legend:  Cue = ERestaurantSoundCue::EndingLegend; break;
+	default: break;
+	}
+	if (!PlayCue(Cue, FVector::ZeroVector, false) && Cue != ERestaurantSoundCue::LevelCleared && Cue != ERestaurantSoundCue::LevelFailed)
+	{
+		PlayCue(ERestaurantSoundCue::LevelCleared, FVector::ZeroVector, false); // 還沒有專屬音效檔
+	}
+}
+
+void URestaurantAudioSubsystem::HandleLevelOver(bool bCleared, ERestaurantEnding Ending)
 {
 	if (bLevelOver)
 	{
 		return;
 	}
-	PlayCue(bCleared ? ERestaurantSoundCue::LevelCleared : ERestaurantSoundCue::LevelFailed, FVector::ZeroVector, false);
+	PlayEndingCue(bCleared ? Ending : ERestaurantEnding::Failed);
 	bLevelOver = true;
 	if (MusicComponent)
 	{

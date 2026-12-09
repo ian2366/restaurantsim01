@@ -22,6 +22,7 @@ namespace Results
 	constexpr float StarsY = 142.f;      // 星星的中心
 	constexpr float StarSpacing = 96.f;
 	constexpr float StarHintY = 212.f;
+	const FLinearColor LegendColor(0.72f, 0.45f, 1.f); // 都市傳說結局的標題（紫）
 	constexpr float RatingY = 264.f;
 	constexpr float RowsTop = 324.f;     // 第一行統計的中心
 	constexpr float RowHeight = 50.f;
@@ -225,8 +226,36 @@ void UResultsWidget::ShowResults(const FRestaurantResultsData& Data)
 	{
 		return;
 	}
-	TitleText->SetText(Data.bCleared ? LOCTEXT("Cleared", "打烊囉！今天辛苦了") : LOCTEXT("Failed", "餐廳倒閉了……"));
-	TitleText->SetColorAndOpacity(FSlateColor(Data.bCleared ? FRestaurantUIStyle::Good : FRestaurantUIStyle::Danger));
+	FText Title;
+	FLinearColor TitleColor = FRestaurantUIStyle::Good;
+	FText EndingLine; // 打人結局的說明，放在星星下面那行
+	switch (Data.Ending)
+	{
+	case ERestaurantEnding::Failed:
+		Title = LOCTEXT("Failed", "餐廳倒閉了……");
+		TitleColor = FRestaurantUIStyle::Danger;
+		break;
+	case ERestaurantEnding::Villain:
+		Title = LOCTEXT("Villain", "黑心名廚");
+		TitleColor = FRestaurantUIStyle::Warning;
+		EndingLine = LOCTEXT("VillainLine", "菜很好吃，但客人越來越少…");
+		break;
+	case ERestaurantEnding::Police:
+		Title = LOCTEXT("Police", "警察查封");
+		TitleColor = FRestaurantUIStyle::Danger;
+		EndingLine = LOCTEXT("PoliceLine", "警察來了，餐廳被查封");
+		break;
+	case ERestaurantEnding::Legend:
+		Title = LOCTEXT("Legend", "都市傳說");
+		TitleColor = Results::LegendColor;
+		EndingLine = LOCTEXT("LegendLine", "這家店成了都市傳說，再也沒人敢靠近");
+		break;
+	default:
+		Title = LOCTEXT("Cleared", "打烊囉！今天辛苦了");
+		break;
+	}
+	TitleText->SetText(Title);
+	TitleText->SetColorAndOpacity(FSlateColor(TitleColor));
 
 	RatingText->SetText(FText::Format(LOCTEXT("Rating", "最終評分 {0}"), FText::AsNumber(Data.Rating)));
 	RatingText->SetColorAndOpacity(FSlateColor(Results::RatingColor(Data.Rating)));
@@ -246,7 +275,9 @@ void UResultsWidget::ShowResults(const FRestaurantResultsData& Data)
 		StarHint = FText::Format(LOCTEXT("StarHintNext", "再服務 {0} 位就能拿到 {1} 星"),
 			FText::AsNumber(Data.ServedToNextStar), FText::AsNumber(EarnedStars + 1));
 	}
-	StarHintText->SetText(StarHint);
+	const bool bEndingLine = !EndingLine.IsEmpty();
+	StarHintText->SetText(bEndingLine ? EndingLine : StarHint);
+	StarHintText->SetColorAndOpacity(FSlateColor(bEndingLine ? TitleColor : FRestaurantUIStyle::TextDim));
 
 	const float Targets[] = {
 		static_cast<float>(Data.ServedCount), static_cast<float>(Data.RanOutCount),

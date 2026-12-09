@@ -1,4 +1,4 @@
-// kuoyc：遊戲音效。WorldSubsystem，遊戲開始時自動建立，不用放進地圖、不用改別人的藍圖或程式。
+﻿// kuoyc：遊戲音效。WorldSubsystem，遊戲開始時自動建立，不用放進地圖、不用改別人的藍圖或程式。
 //
 // - 監聽別人程式已經公開的事件，有事件就播 URestaurantSoundSet 裡設定的音效：
 //     客人（ian 的 ACustomer）：點餐、變黃、離開（道謝／生氣／給錯／被打倒）、扣血（拳頭聲＋慘叫）、進門門鈴
@@ -20,6 +20,7 @@
 #include "RestaurantAudioSubsystem.generated.h"
 
 class APawn;
+enum class ERestaurantEnding : uint8;
 class ARestaurantGameMode;
 class UAudioComponent;
 class URestaurantGazeComponent;
@@ -51,6 +52,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Audio")
 	bool PlayCue(ERestaurantSoundCue Cue, FVector Location, bool bSpatial, float VolumeScale = 1.f, float PitchScale = 1.f);
 
+	/** 播結局音效（#36）：打人結局沒有音效檔時改播過關 */
+	void PlayEndingCue(ERestaurantEnding Ending);
+
 	/** 這個事件這一局播了幾次（測試用） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Audio")
 	int32 GetPlayCount(ERestaurantSoundCue Cue) const { return PlayCounts.FindRef(Cue); }
@@ -74,7 +78,7 @@ private:
 	void BindCustomer(ACustomer* Customer);
 	void HandleActorSpawned(AActor* Actor);
 	void SetMusicDucked(bool bDucked);
-	void HandleLevelOver(bool bCleared);
+	void HandleLevelOver(bool bCleared, ERestaurantEnding Ending);
 	float GetCustomerPitch(const ACustomer* Customer) const;
 
 	// 客人
