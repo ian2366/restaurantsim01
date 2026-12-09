@@ -151,7 +151,7 @@
 
 ## 進行中
 
-- [ ] 打人結局（#36，等 achen 確認名稱和數字，先照 issue 的方案做好）
+- [x] 打人結局（#36，achen 2026-12-10 確認照提議做，門檻 5／15／30 先這樣，試玩後再調）
   - 過關時依打死人數：≥ 5 黑心名廚（黃）、≥ 15 警察查封（紅）、≥ 30 都市傳說（紫）；倒閉不變
   - 標題換成結局名稱，星星下面那行換成結局說明；星星和統計照常顯示
   - 門檻在 `RestaurantResultsActor` 的 `Villain Kills`／`Police Kills`／`Legend Kills`（**Restaurant → Results**）
