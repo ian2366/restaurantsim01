@@ -32,6 +32,9 @@ AAssemblyStation::AAssemblyStation()
 	IngredientDisplay1 = MakeDisplay(this, Root, TEXT("IngredientDisplay1"), FVector(0.f, 0.f, 5.f));
 	IngredientDisplay2 = MakeDisplay(this, Root, TEXT("IngredientDisplay2"), FVector(0.f, -25.f, 5.f));
 	DishDisplay = MakeDisplay(this, Root, TEXT("DishDisplay"), FVector(0.f, 0.f, 5.f));
+	// 碗掛在菜底下：一起顯示、一起彈、一起放大
+	DishBowl = MakeDisplay(this, DishDisplay, TEXT("DishBowl"), FVector::ZeroVector);
+	DishBowl->SetVisibility(false);
 }
 
 void AAssemblyStation::BeginPlay()
@@ -187,7 +190,7 @@ void AAssemblyStation::ShowItem(UStaticMeshComponent* Display, ERestaurantItem I
 	const FRestaurantItemLook* Look = Item != ERestaurantItem::None ? ItemLooks.Find(Item) : nullptr;
 	if (!Look || !Look->Mesh)
 	{
-		Display->SetVisibility(false);
+		Display->SetVisibility(false, /*bPropagateToChildren*/ true);
 		return;
 	}
 	Display->SetStaticMesh(Look->Mesh);
@@ -202,7 +205,7 @@ void AAssemblyStation::ShowItem(UStaticMeshComponent* Display, ERestaurantItem I
 			Display->SetMaterial(Index, Look->Material);
 		}
 	}
-	Display->SetVisibility(true);
+	Display->SetVisibility(true, /*bPropagateToChildren*/ true);
 }
 
 #undef LOCTEXT_NAMESPACE

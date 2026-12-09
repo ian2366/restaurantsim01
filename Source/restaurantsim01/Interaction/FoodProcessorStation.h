@@ -1,15 +1,23 @@
-// 前處理站（neil 維護）：砧板切蔥、水槽洗菜／洗碗共用這個類別，差別只在 Kind。
+// 前處理站（neil 維護）：砧板切蔥、水槽洗菜共用這個類別，差別只在 Kind。
 //
 // 玩家怎麼用（接 alex 的互動系統，光線指著按扳機／電腦模式按 E）：
 //   - 砧板（Kind = Chop）：物品欄選中「蔥」，按 ActionsRequired 次（預設 3 刀）→ 那格變成「蔥末」
-//   - 水槽（Kind = Wash）：選中「菜」→「洗過的菜」；選中「髒碗」→「乾淨的碗」
+//   - 水槽（Kind = Wash）：選中「菜」→「洗過的菜」。碗的系統已經刪掉（achen 決定，#31），水槽不收碗
 //   - 中途換成別的東西，進度從頭算
 //   結果照 alex 的 URestaurantRecipeLibrary::GetChoppedResult／GetWashedResult，規則改那邊就好。
 //
+// 手感（每按一下）：
+//   - 「ActionAnim」元件（菜刀、水龍頭把手）動一下；bSnappyAnim 時是「快速剁下、慢慢抬起」
+//   - 剁下去的那一刻（Impact）：Tag「Squash」的元件（砧板）被壓扁再彈回、食材跳一下、
+//     碎屑噴出來（Debris）、手把震動
+//   - ItemDisplay 顯示正在處理的食材（rayyo 的模型）；切的時候會越切越短，旁邊的 ResultPile（蔥末）越堆越多
+//   - 處理好：成品從站上彈出來飛向玩家（AItemFlyout）
+//
 // 藍圖外觀怎麼接（不用寫藍圖節點，元件加 Tag 就好）：
-//   - Tag「ActionAnim」：每按一次就動一下（位移 ActionAnimOffset、旋轉 ActionAnimRotation），例如菜刀、水龍頭把手
+//   - Tag「ActionAnim」：每按一次就動一下（位移 ActionAnimOffset、旋轉 ActionAnimRotation）
 //   - Tag「DuringAction」：只有動作進行的那一下才看得到，例如水柱
-//   - Tag「While_<物品>」：正在處理那個物品時才看得到，例如「While_Scallion」放一根蔥在砧板上
+//   - Tag「Squash」：剁下去時壓扁一下，例如砧板
+//   - Tag「While_<物品>」：正在處理那個物品時才看得到（ItemDisplay 之外的額外裝飾）
 
 #pragma once
 
@@ -17,6 +25,11 @@
 #include "GameFramework/Actor.h"
 #include "Core/RestaurantInteractable.h"
 #include "FoodProcessorStation.generated.h"
+
+class UMaterialInterface;
+class USoundBase;
+class UStaticMesh;
+class UStaticMeshComponent;
 
 UENUM(BlueprintType)
 enum class EFoodProcessKind : uint8
@@ -36,6 +49,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
 	TObjectPtr<USceneComponent> Root;
 
+	/** 正在處理的食材（模型自動換成 rayyo 的 SM_Ing_*）。在藍圖裡移到砧板／水槽上的位置 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
+	TObjectPtr<UStaticMeshComponent> ItemDisplay;
+
+	/** 切好的成品越堆越多（砧板的蔥末）。在藍圖裡移到砧板旁邊 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
+	TObjectPtr<UStaticMeshComponent> ResultPile;
+
 	/** 砧板還是水槽 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
 	EFoodProcessKind Kind = EFoodProcessKind::Chop;
@@ -43,6 +64,8 @@ public:
 	/** 要按幾下才處理好（砧板 3 刀、水槽 1 下） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station", meta = (ClampMin = "1"))
 	int32 ActionsRequired = 3;
+
+	// ---- 動作 ----
 
 	/** 「ActionAnim」元件每按一下動多久（秒） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0.01"))
@@ -56,6 +79,110 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
 	FRotator ActionAnimRotation = FRotator::ZeroRotator;
 
+	/** 勾：快速到底（Impact）再慢慢回來（剁刀）；不勾：平順來回（水龍頭） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	bool bSnappyAnim = true;
+
+	/** 動作進行到幾成時算「打到」（0~1），這時候噴碎屑、壓扁、震動 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "1"))
+	float ImpactTime = 0.25f;
+
+	/** 刀碰到食材的位置（動作幅度的幾成，0 = 不停頓）。碰到後會「卡住、慢慢壓」再一口氣切斷，像真的有阻力 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "0.95"))
+	float ContactAlpha = 0.f;
+
+	/** 動作進行到幾成時碰到食材（0~1，要小於 ImpactTime） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "1"))
+	float ContactTime = 0.12f;
+
+	// ---- 食材顯示 ----
+
+	/** 食材模型最長邊（公分） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	float ItemDisplaySize = 22.f;
+
+	/** 勾：每按一下食材變短（切）。剩下的長度最後是 1 - ShrinkAmount */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	bool bShrinkItemWithProgress = true;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "0.95"))
+	float ShrinkAmount = 0.7f;
+
+	/** 每按一下食材晃動的角度（洗的時候在水裡翻動） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	FRotator ItemWobble = FRotator::ZeroRotator;
+
+	/** Impact 時食材往上跳幾公分 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	float ItemHop = 3.f;
+
+	/** 勾：顯示越堆越多的成品（ResultPile） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	bool bShowResultPile = true;
+
+	/** 成品堆最後的大小（公分） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	float ResultPileSize = 10.f;
+
+	// ---- Impact ----
+
+	/** 「Squash」元件和食材被壓扁的程度（0.15 = 高度剩 85%） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	float SquashAmount = 0.15f;
+
+	/** 每一下噴幾個碎屑；處理好那一下加倍 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "24"))
+	int32 DebrisPerAction = 6;
+
+	/** 碎屑大小（公分） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	float DebrisSize = 2.5f;
+
+	/** 碎屑形狀（在 DebrisSize 之後再各軸縮放，例如 (1,1,0.35) 是扁扁的蔥花圈） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	FVector DebrisShape = FVector(1.f, 1.f, 1.f);
+
+	/** 碎屑噴出速度（公分/秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	float DebrisSpeed = 170.f;
+
+	/** 碎屑沿著飛行方向拉長的程度（水滴用，速度越快越長，落地時壓扁一下）；0 = 不拉長、改成亂轉 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "3"))
+	float DebrisStretch = 0.f;
+
+	/** 碎屑模型；空的就用成品模型（蔥末） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	TObjectPtr<UStaticMesh> DebrisMesh;
+
+	/** 碎屑材質；空的就用模型原本的（例如水槽給水滴材質） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	TObjectPtr<UMaterialInterface> DebrisMaterial;
+
+	/** 手把震動強度（0~1） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "1"))
+	float ImpactRumble = 0.5f;
+
+	/** 每一下的音效（之後有素材再接） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	TObjectPtr<USoundBase> ActionSound;
+
+	/** 處理好的音效 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	TObjectPtr<USoundBase> CompleteSound;
+
+	// ---- 測試用 ----
+
+	/** 示範模式：不是「無」時，遊戲開始後每 DemoInterval 秒自己處理一次這個物品（看手感用，正式關卡保持「無」） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Debug")
+	ERestaurantItem DemoItem = ERestaurantItem::None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Debug", meta = (ClampMin = "0.1"))
+	float DemoInterval = 1.f;
+
+	/** 示範模式的播放速度（0.1 = 慢 10 倍，方便看清楚每一刀） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Debug", meta = (ClampMin = "0.01", ClampMax = "1"))
+	float DemoTimeDilation = 1.f;
+
 	/** 這個站能把 Item 處理成什麼；不能處理回傳 None */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Station")
 	ERestaurantItem GetResultFor(ERestaurantItem Item) const;
@@ -68,11 +195,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Station")
 	int32 GetProgress() const { return Progress; }
 
-	/** 每按一下（還沒處理好）時呼叫，藍圖可以加音效 */
+	/** 每按一下（還沒處理好）時呼叫 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Restaurant|Station")
 	void OnActionPerformed(ERestaurantItem Item, int32 NewProgress, int32 Required);
 
-	/** 處理好的那一下呼叫，藍圖可以加音效、特效 */
+	/** 處理好的那一下呼叫 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Restaurant|Station")
 	void OnProcessed(ERestaurantItem Input, ERestaurantItem Output);
 
@@ -87,9 +214,27 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	void PlayActionAnim();
+	/** 碎屑狀態，跟 DebrisComponents 同一個索引 */
+	struct FDebris
+	{
+		FVector Velocity = FVector::ZeroVector;
+		FRotator Spin = FRotator::ZeroRotator;
+		float Life = 0.f;
+		float MaxLife = 0.f;
+		FVector Scale = FVector::OneVector;
+		float FloorZ = 0.f;
+		float Splat = 0.f; // 落地壓扁剩下的秒數
+	};
+
+	void StartAction(bool bFinal);
+	void OnImpact();
 	void ApplyAnim(float Alpha);
+	void UpdateItemTransforms(float T);
 	void RefreshWhileVisibility();
+	void RefreshItemDisplay();
+	void SpawnDebris(int32 Count);
+	void TickDebris(float DeltaSeconds);
+	float GetAnimAlpha(float T) const;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> AnimComponents;
@@ -98,7 +243,30 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> DuringActionComponents;
 
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USceneComponent>> SquashComponents;
+	TArray<FVector> SquashBaseScales;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> DebrisComponents;
+	TArray<FDebris> Debris;
+
+	FTransform ItemDisplayBase;
+	FTransform ResultPileBase;
+
+	TWeakObjectPtr<APawn> LastPawn;
 	ERestaurantItem InProgressItem = ERestaurantItem::None;
+	/** 剛處理好、還在播最後一刀動畫的食材（動畫播完才隱藏） */
+	ERestaurantItem FinishingItem = ERestaurantItem::None;
+	ERestaurantItem FinishingResult = ERestaurantItem::None;
 	int32 Progress = 0;
-	float AnimTimeLeft = 0.f;
+	/** 畫面上已經切了幾刀（Impact 時才更新，動作跟畫面同步） */
+	int32 ShownCuts = 0;
+	float AnimTime = -1.f;     // < 0：沒在播
+	bool bImpactDone = false;
+	bool bContactDone = false;
+	bool bFinalAction = false;
+	float SquashTime = -1.f;
+	float CurrentSquash = 0.f;
+	FTimerHandle DemoTimer;
 };

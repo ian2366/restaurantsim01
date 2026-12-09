@@ -6,8 +6,10 @@
 // 規格照 rayyo 在 #5 的說明：
 //   - 用貼地的平面模型，不用 Decal（PICO 上 Decal 限制多）
 //   - 生成時隨機轉 Z、隨機選一種形狀（StainMaterials 隨機挑一個，套到所有模型上）
-//   - 特效（NS_BloodSplat、NS_Poof、NS_CleanSparkle）在藍圖的 OnStainSpawned／OnCleaningStarted 裡播
-//     （C++ 不直接用 Niagara，免得要改共用的 Build.cs）
+//   - 特效（rayyo 的 NS_BloodSplat、NS_Poof、NS_CleanSparkle）：在藍圖裡加 Niagara 元件、Auto Activate 關掉、加 Tag：
+//       FX_Spawn（生成時播）、FX_Poof（生成後 PoofDelay 秒播，蓋住客人消失那一刻）、FX_Clean（開始清的時候播）
+//     C++ 用一般元件的 Activate 去開，不直接用 Niagara，免得要改共用的 Build.cs。
+//     特效不跟著血漬縮放；清完血漬先消失，等 FXTailTime 秒讓特效播完才 Destroy。
 
 #pragma once
 
@@ -50,8 +52,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (ClampMin = "0.01"))
 	float CleanDuration = 0.5f;
 
+	/** 清的時候整片一起縮小（rayyo 的材質會自己從邊緣消失，可以關掉） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain")
+	bool bShrinkWhileCleaning = true;
+
+	/** 生成後幾秒播 FX_Poof（客人倒地到消失的時間，ian 的 DeathDelay 2 秒，煙要早一點） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|FX", meta = (ClampMin = "0"))
+	float PoofDelay = 1.75f;
+
+	/** 清完之後等幾秒才 Destroy，讓 FX_Clean 播完 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|FX", meta = (ClampMin = "0"))
+	float FXTailTime = 0.7f;
+
 	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain")
 	bool IsBeingCleaned() const { return bCleaning; }
+
+	/** 血漬本身清乾淨了（特效可能還在播） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain")
+	bool IsCleaned() const { return bCleaning && CleanTimeLeft <= 0.f; }
 
 	/** 生成時呼叫：藍圖在這裡播 NS_BloodSplat、NS_Poof */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Restaurant|BloodStain")
@@ -77,5 +95,10 @@ private:
 
 	FVector BaseScale = FVector::OneVector;
 	float CleanTimeLeft = 0.f;
+	float TailLeft = 0.f;
+	float PoofTimeLeft = -1.f; // < 0 = 不用播或已經播了
 	bool bCleaning = false;
+
+	/** 打開有這個 Tag 的元件（Niagara 等特效） */
+	void ActivateTagged(FName Tag);
 };

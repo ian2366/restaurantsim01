@@ -23,16 +23,54 @@
   - `BP_CleaningToolStand` 拖把架（水桶＋拖把）：空手拿拖把、拿著拖把放回去
   - C++ 在 `Source/restaurantsim01/Interaction/`；自動化測試 `Restaurant.Neil.*` 10 個全過
 
+- [x] 手感強化（分支 `neil/feel-pass`）：切菜、洗碗、咖啡、冰箱都有動作與回饋
+  - 砧板：菜刀先碰到蔥、頓一下再一刀剁穿；蔥被壓扁、蔥花噴出來彈在板上；
+    蔥每刀變短，旁邊盤子上的蔥花越堆越多；最後一刀成品彈起來飛向玩家；手把震動
+  - 水槽：碗晃動、白色水花噴出、水龍頭轉；洗好的碗飛向玩家
+  - 咖啡機：整台打嗝、咖啡流出現、杯裡咖啡從中間擴散到滿杯，然後整杯飛向玩家，1 秒後換上新空杯
+    （新材質 `/Game/Environment/Materials/MI_Toon_Coffee`）
+  - 冰箱：整台打嗝，拿的東西從那顆按鈕彈出來飛向玩家
+  - 物品外觀用 rayyo 的 `/Game/Art/Props/SM_Ing_*` 模型（C++ `NeilItemVisuals`），換模型保持檔名即可
+  - 新 C++：`ItemFlyout`（成品飛向玩家）、`DispenseFeedbackComponent`（咖啡機／冰箱出貨動畫）
+  - 每台機器都有「示範模式」（Debug 分類下的 Demo Item），開了會自己慢動作重播，方便調手感
+  - 第二輪打磨：
+    - 音效（自己合成的暫用音效，`/Game/Interaction/Audio/SFX_*`）：剁、水花、咖啡嘶嘶聲、機器打嗝、成品「啵」；
+      每次播放音高、音量隨機差一點，聽久不膩。rayyo 有正式音效時，直接在藍圖換掉就好
+    - 冰箱更誇張：按鈕壓進去再彈出來、整台跳起來＋左右晃（Hop Height / Shake Angle / Press Depth 可調）
+    - 水槽水花沿著飛的方向拉長、落地壓扁（Debris Stretch）
+    - 成品飛向玩家時前段保持原大小，最後才縮小（之前一路縮小，看起來像飛走）
+  - 血漬換上 rayyo 的特效和材質（#5）：
+    - 外觀改成 rayyo 的 `MI_BloodStain_1~3`（每次隨機一張），清的時候從邊緣斑駁消失（材質的 `Cleanliness`）
+    - 生成時噴濺 `NS_BloodSplat`；1.75 秒後冒煙 `NS_Poof`（蓋住客人消失那一刻）；開始清的時候閃光 `NS_CleanSparkle`
+    - 特效不跟著血漬隨機大小變；清完血漬先消失，等 0.7 秒讓閃光播完才刪掉
+    - 做法：藍圖裡的 Niagara 元件加 Tag（`FX_Spawn`／`FX_Poof`／`FX_Clean`），C++ 照 Tag 去開，不用改共用的 Build.cs
+  - 自動化測試 `Restaurant.Neil.*` 14 個全過（血漬藍圖測試多驗特效時間點）
+- [x] 碗的系統刪掉（#31，achen 決定）：水槽只洗蔬菜，不收髒碗／乾淨的碗
+- [x] 換上 rayyo 的模型（#16，`/Game/Art/Kitchen/`、`/Game/Art/Props/`）
+  - 冰箱 `SM_Fridge` + 兩片門；6 顆按鈕移到 rayyo 標的位置，按鈕面用 `MI_Button_*` 圖示
+  - 咖啡機 `SM_CoffeeMachine`、杯子／咖啡液面／咖啡流換成 rayyo 的杯子模型；拿掉 "ESPRESSO OR ELSE" 字
+  - 砧板 `SM_CuttingBoard`、菜刀 `SM_Knife`
+  - 水槽 `SM_Sink`（整座水槽櫃，140 × 90 × 90）＋ `SM_Sink_FaucetHandle`（洗的時候會轉）。
+    藍圖原點還是在檯面高度（90 cm），櫃子往下 90 cm，所以擺法跟以前一樣
+  - 拖把架：`SM_MopBucket` + `SM_Mop`（拿走時整支拖把隱藏）＋旁邊放一個「小心地滑」立牌 `SM_WetFloorSign`
+  - 我的測試地圖裡，水槽位置的流理台切開讓位給水槽櫃
+  - 組裝區：做好的菜換成 `SM_EggFriedRice`／`SM_BeefBrisketRice`／`SM_SauceStirFryMeat`／`SM_Salad`，
+    裝在 `SM_CleanBowl` 碗裡（新元件 `DishBowl`，跟客人桌上一樣，放大 1.3 倍比較好認）；
+    放進去的食材也換成 `SM_Ing_*`（#31 第 5 點，原本是黃色球）
+- [x] 成品飛進物品欄那一格（#17，用 kuoyc 的 `GetInventorySlotWorldLocation`）
+  - 冰箱拿的東西飛進新放進去的空格；檯面做好的東西飛進手上選的那格；沒有 HUD 時照舊飛到視線下方
+  - 自動化測試 `Restaurant.Neil.*` 15 個全過（新增 FlyoutSlot、組裝區驗碗）；實際在 VR 裡飛進格子的畫面還沒親眼確認
+
 ## 進行中
-- [ ] 等 rayyo 的模型（#16）、特效（NS_BloodSplat 等）進來後換上
+- [ ] 揮刀切菜／刷碗的手部動作（待討論，見下）
 
 ## 遇到的問題 / 需要協助
 - #4 第 1 題（做好的菜拿在手上還是放物品欄）等 achen 決定，目前先照物品欄做
 - 食材放置區（8 格）負責人未定
 - 主地圖 `L_Restaurant` 是 alex 的：冰箱、咖啡機要請 alex 放進去（#15）；水槽、組裝區、砧板、拖把架也要
+  - 新水槽是整座櫃子，主地圖水槽那一段（140 cm）的流理台要請 alex 拿掉，不然會重疊
 - 血漬要請 ian 在 `BP_Customer` 的 `BloodStainClass` 選 `BP_BloodStain`
 - 主地圖左下角（拖把位置）完全沒有光，VR 裡會看不到拖把
-- 水槽洗好的「乾淨的碗」目前沒有用途（客人不收），會佔一格物品欄
 
 ## 更新日期
-2026-12-07
+2026-12-10
