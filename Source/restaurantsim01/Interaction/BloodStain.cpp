@@ -6,10 +6,17 @@
 
 #define LOCTEXT_NAMESPACE "BloodStain"
 
+namespace
+{
+	const FName StainFXSpawn(TEXT("FX_Spawn"));
+	const FName StainFXPoof(TEXT("FX_Poof"));
+	const FName StainFXClean(TEXT("FX_Clean"));
+}
+
 ABloodStain::ABloodStain()
 {
 	PrimaryActorTick.bCanEverTick = true;
-	PrimaryActorTick.bStartWithTickEnabled = false; // 只有清的那 0.5 秒才 Tick
+	PrimaryActorTick.bStartWithTickEnabled = false; // 只有等煙、清的時候才 Tick
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
@@ -47,7 +54,46 @@ void ABloodStain::BeginPlay()
 		}
 	}
 
+	// 特效不跟著血漬的隨機大小、清的時候的縮小一起變
+	bool bHasPoof = false;
+	for (UActorComponent* Comp : GetComponents())
+	{
+		const bool bFX = Comp->ComponentHasTag(StainFXSpawn) || Comp->ComponentHasTag(StainFXPoof) || Comp->ComponentHasTag(StainFXClean);
+		if (USceneComponent* Scene = Cast<USceneComponent>(Comp); Scene && bFX)
+		{
+			// 只改旗標不會重算世界變換，要自己更新
+			Scene->SetUsingAbsoluteScale(true);
+			Scene->SetRelativeScale3D(FVector::OneVector);
+			Scene->UpdateComponentToWorld();
+		}
+		bHasPoof |= Comp->ComponentHasTag(StainFXPoof);
+	}
+	ActivateTagged(StainFXSpawn);
+	if (bHasPoof)
+	{
+		PoofTimeLeft = PoofDelay;
+		SetActorTickEnabled(true);
+	}
+
 	OnStainSpawned();
+}
+
+void ABloodStain::ActivateTagged(FName Tag)
+{
+	int32 Count = 0;
+	for (UActorComponent* Comp : GetComponents())
+	{
+		if (Comp->ComponentHasTag(Tag))
+		{
+			Comp->Activate(/*bReset*/ true);
+			UE_LOG(LogTemp, Log, TEXT("[Neil] %s: %s -> %s active=%d"), *GetActorNameOrLabel(), *Tag.ToString(), *Comp->GetName(), Comp->IsActive());
+			++Count;
+		}
+	}
+	if (Count == 0)
+	{
+		UE_LOG(LogTemp, Verbose, TEXT("[Neil] %s: no component tagged %s"), *GetActorNameOrLabel(), *Tag.ToString());
+	}
 }
 
 FText ABloodStain::GetInteractionText_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const
@@ -78,6 +124,7 @@ ERestaurantItem ABloodStain::Interact_Implementation(APawn* InteractingPawn, ERe
 	SetActorEnableCollision(false); // 清的過程中光線不再停在它身上
 	SetActorTickEnabled(true);
 	UE_LOG(LogTemp, Log, TEXT("[Neil] %s: cleaning"), *GetActorNameOrLabel());
+	ActivateTagged(StainFXClean);
 	OnCleaningStarted();
 	return HeldItem; // 打掃用具留在手上
 }
@@ -85,6 +132,34 @@ ERestaurantItem ABloodStain::Interact_Implementation(APawn* InteractingPawn, ERe
 void ABloodStain::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
+
+	if (PoofTimeLeft >= 0.f)
+	{
+		PoofTimeLeft -= DeltaSeconds;
+		if (PoofTimeLeft < 0.f)
+		{
+			ActivateTagged(StainFXPoof);
+		}
+	}
+	if (!bCleaning)
+	{
+		if (PoofTimeLeft < 0.f)
+		{
+			SetActorTickEnabled(false);
+		}
+		return;
+	}
+
+	if (CleanTimeLeft <= 0.f)
+	{
+		// 血漬已經清完，等特效播完
+		TailLeft -= DeltaSeconds;
+		if (TailLeft <= 0.f)
+		{
+			Destroy();
+		}
+		return;
+	}
 
 	CleanTimeLeft = FMath::Max(CleanTimeLeft - DeltaSeconds, 0.f);
 	const float Cleanliness = CleanTimeLeft / CleanDuration; // 1 → 0
@@ -96,11 +171,30 @@ void ABloodStain::Tick(float DeltaSeconds)
 		}
 	}
 	// 材質沒有 Cleanliness 參數時也看得出在消失：一起縮小
-	SetActorScale3D(BaseScale * FMath::Lerp(0.05f, 1.f, Cleanliness));
+	if (bShrinkWhileCleaning)
+	{
+		SetActorScale3D(BaseScale * FMath::Lerp(0.05f, 1.f, Cleanliness));
+	}
 
 	if (CleanTimeLeft <= 0.f)
 	{
-		Destroy();
+		// 血漬本身消失；有清潔特效的話等它播完再 Destroy
+		TArray<UStaticMeshComponent*> Meshes;
+		GetComponents<UStaticMeshComponent>(Meshes);
+		for (UStaticMeshComponent* Mesh : Meshes)
+		{
+			Mesh->SetVisibility(false);
+		}
+		bool bHasCleanFX = false;
+		for (UActorComponent* Comp : GetComponents())
+		{
+			bHasCleanFX |= Comp->ComponentHasTag(StainFXClean);
+		}
+		TailLeft = bHasCleanFX ? FXTailTime : 0.f;
+		if (TailLeft <= 0.f)
+		{
+			Destroy();
+		}
 	}
 }
 

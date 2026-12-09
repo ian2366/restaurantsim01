@@ -481,9 +481,28 @@ bool FNeilStainBlueprintTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Pool exists"), Pool)) return false;
 	TestFalse(TEXT("Stain does not change the NavMesh"), Pool->CanEverAffectNavigation());
 	TestTrue(TEXT("Stain blocks the pointer (Visibility)"), Pool->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block);
+
+	// rayyo 的特效：生成噴濺、延遲冒煙、清的時候閃光
+	USceneComponent* Splat = FindComp(Stain, TEXT("FX_Splat"));
+	USceneComponent* Poof = FindComp(Stain, TEXT("FX_PoofSmoke"));
+	USceneComponent* Sparkle = FindComp(Stain, TEXT("FX_Sparkle"));
+	if (!TestNotNull(TEXT("FX_Splat exists"), Splat) || !TestNotNull(TEXT("FX_PoofSmoke exists"), Poof) || !TestNotNull(TEXT("FX_Sparkle exists"), Sparkle)) return false;
+	TestTrue(TEXT("Splat plays on spawn"), Splat->IsActive());
+	TestFalse(TEXT("Poof waits"), Poof->IsActive());
+	TestFalse(TEXT("Sparkle waits for cleaning"), Sparkle->IsActive());
+	AddInfo(FString::Printf(TEXT("Stain scale %s, splat scale %s, abs %d"), *Stain->GetActorScale3D().ToString(), *Splat->GetComponentScale().ToString(), Splat->IsUsingAbsoluteScale()));
+	TestTrue(TEXT("FX ignore the stain's random scale"), Splat->GetComponentScale().Equals(FVector::OneVector, 0.01));
+	FTestWorld::TickActor(Stain, 1.9f, 19);
+	TestTrue(TEXT("Poof plays after PoofDelay"), Poof->IsActive());
+
 	IRestaurantInteractable::Execute_Interact(Stain, nullptr, E::CleaningTool);
-	FTestWorld::TickActor(Stain, 1.f);
-	TestFalse(TEXT("Cleaned stain is gone"), IsValid(Stain));
+	TestTrue(TEXT("Sparkle plays when cleaning starts"), Sparkle->IsActive());
+	FTestWorld::TickActor(Stain, 0.7f, 7);
+	TestTrue(TEXT("Stain itself is cleaned"), IsValid(Stain) && Stain->IsCleaned());
+	TestFalse(TEXT("Cleaned stain is hidden"), Pool->IsVisible());
+	TestTrue(TEXT("Actor waits for the sparkle"), IsValid(Stain));
+	FTestWorld::TickActor(Stain, 0.8f, 8);
+	TestFalse(TEXT("Cleaned stain is gone after the FX tail"), IsValid(Stain));
 	return true;
 }
 

@@ -23,7 +23,7 @@ namespace
 	/** 水滴落地壓扁多久 */
 	constexpr float SplatTime = 0.1f;
 	constexpr float SquashDuration = 0.22f;
-	constexpr float Gravity = 980.f;
+	constexpr float DebrisGravity = 980.f;
 
 	FString ItemKey(ERestaurantItem Item)
 	{
@@ -511,7 +511,7 @@ void AFoodProcessorStation::TickDebris(float DeltaSeconds)
 			Comp->SetVisibility(false);
 			continue;
 		}
-		D.Velocity.Z -= Gravity * DeltaSeconds;
+		D.Velocity.Z -= DebrisGravity * DeltaSeconds;
 		FVector Loc = Comp->GetComponentLocation() + D.Velocity * DeltaSeconds;
 		if (Loc.Z < D.FloorZ && D.Velocity.Z < 0.f)
 		{
