@@ -45,18 +45,27 @@
     - 特效不跟著血漬隨機大小變；清完血漬先消失，等 0.7 秒讓閃光播完才刪掉
     - 做法：藍圖裡的 Niagara 元件加 Tag（`FX_Spawn`／`FX_Poof`／`FX_Clean`），C++ 照 Tag 去開，不用改共用的 Build.cs
   - 自動化測試 `Restaurant.Neil.*` 14 個全過（血漬藍圖測試多驗特效時間點）
+- [x] 碗的系統刪掉（#31，achen 決定）：水槽只洗蔬菜，不收髒碗／乾淨的碗
+- [x] 換上 rayyo 的模型（#16，`/Game/Art/Kitchen/`、`/Game/Art/Props/`）
+  - 冰箱 `SM_Fridge` + 兩片門；6 顆按鈕移到 rayyo 標的位置，按鈕面用 `MI_Button_*` 圖示
+  - 咖啡機 `SM_CoffeeMachine`、杯子／咖啡液面／咖啡流換成 rayyo 的杯子模型；拿掉 "ESPRESSO OR ELSE" 字
+  - 砧板 `SM_CuttingBoard`、菜刀 `SM_Knife`
+  - 水槽 `SM_Sink`（整座水槽櫃，140 × 90 × 90）＋ `SM_Sink_FaucetHandle`（洗的時候會轉）。
+    藍圖原點還是在檯面高度（90 cm），櫃子往下 90 cm，所以擺法跟以前一樣
+  - 拖把架：`SM_MopBucket` + `SM_Mop`（拿走時整支拖把隱藏）＋旁邊放一個「小心地滑」立牌 `SM_WetFloorSign`
+  - 我的測試地圖裡，水槽位置的流理台切開讓位給水槽櫃
 
 ## 進行中
-- [ ] 等 rayyo 的模型（#16）進來後換上
+- [ ] 組裝區做好的菜換成 rayyo 的菜色模型（#31 第 5 點，現在是黃色球）
 - [ ] 揮刀切菜／刷碗的手部動作（待討論，見下）
 
 ## 遇到的問題 / 需要協助
 - #4 第 1 題（做好的菜拿在手上還是放物品欄）等 achen 決定，目前先照物品欄做
 - 食材放置區（8 格）負責人未定
 - 主地圖 `L_Restaurant` 是 alex 的：冰箱、咖啡機要請 alex 放進去（#15）；水槽、組裝區、砧板、拖把架也要
+  - 新水槽是整座櫃子，主地圖水槽那一段（140 cm）的流理台要請 alex 拿掉，不然會重疊
 - 血漬要請 ian 在 `BP_Customer` 的 `BloodStainClass` 選 `BP_BloodStain`
 - 主地圖左下角（拖把位置）完全沒有光，VR 裡會看不到拖把
-- 水槽洗好的「乾淨的碗」目前沒有用途（客人不收），會佔一格物品欄
 
 ## 更新日期
 2026-12-10
