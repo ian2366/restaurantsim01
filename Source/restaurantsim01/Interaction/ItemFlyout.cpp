@@ -8,6 +8,9 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Interaction/NeilItemVisuals.h"
+#include "Core/RestaurantInventoryComponent.h"
+#include "UI/RestaurantHUDActor.h"
+#include "UI/RestaurantHUDSubsystem.h"
 
 namespace
 {
@@ -59,15 +62,62 @@ AItemFlyout* AItemFlyout::Spawn(UObject* WorldContext, ERestaurantItem Item, con
 	Flyout->Mesh->SetRelativeLocation(-ItemMesh->GetBoundingBox().GetCenter() * Scale);
 
 	Flyout->TargetPawn = Pawn;
+	Flyout->Item = Item;
+	if (const URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr)
+	{
+		// 生成時通常物品欄還沒更新（檯面的 Interact 回傳後才放進去），先記下來，開始飛時比對哪一格變了
+		Flyout->InventoryBefore = Inventory->GetSlots();
+	}
 	Flyout->StartLocation = From;
 	Flyout->SetActorScale3D(FVector(0.01f));
 	return Flyout;
 }
 
+int32 AItemFlyout::PickTargetSlot(const TArray<ERestaurantItem>& Before, const TArray<ERestaurantItem>& Now, int32 SelectedSlot, ERestaurantItem Item)
+{
+	if (Item == ERestaurantItem::None)
+	{
+		return INDEX_NONE;
+	}
+	for (int32 Index = 0; Index < Now.Num(); ++Index)
+	{
+		if (Now[Index] == Item && (!Before.IsValidIndex(Index) || Before[Index] != Item))
+		{
+			return Index;
+		}
+	}
+	if (Now.IsValidIndex(SelectedSlot) && Now[SelectedSlot] == Item)
+	{
+		return SelectedSlot;
+	}
+	return Now.Find(Item);
+}
+
+void AItemFlyout::PickSlot()
+{
+	bSlotPicked = true;
+	const APawn* Pawn = TargetPawn.Get();
+	if (const URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr)
+	{
+		TargetSlot = PickTargetSlot(InventoryBefore, Inventory->GetSlots(), Inventory->GetSelectedSlot(), Item);
+	}
+}
+
 FVector AItemFlyout::GetTarget() const
 {
-	// 飛到玩家視線正前方偏下（物品欄的方向）
 	const APawn* Pawn = TargetPawn.Get();
+
+	// 飛進 kuoyc 的物品欄那一格（每幀重算，手腕在動也追得上）
+	if (Pawn && TargetSlot != INDEX_NONE)
+	{
+		const URestaurantHUDSubsystem* HUD = GetWorld() ? GetWorld()->GetSubsystem<URestaurantHUDSubsystem>() : nullptr;
+		if (const ARestaurantHUDActor* HUDActor = HUD ? HUD->GetHUDActor() : nullptr)
+		{
+			return HUDActor->GetInventorySlotWorldLocation(TargetSlot);
+		}
+	}
+
+	// 沒有 HUD：飛到玩家視線正前方偏下（物品欄的方向）
 	if (Pawn)
 	{
 		if (const APlayerController* PC = Cast<APlayerController>(Pawn->GetController()))
@@ -115,6 +165,11 @@ void AItemFlyout::Tick(float DeltaSeconds)
 		SetActorRotation(FRotator(0.f, 180.f + 90.f * T, 0.f));
 		FlyStart = GetActorLocation();
 		return;
+	}
+
+	if (!bSlotPicked)
+	{
+		PickSlot();
 	}
 
 	const float T = (Age - PopDuration - HoldDuration) / FlyDuration;

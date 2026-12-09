@@ -411,6 +411,27 @@ bool FNeilFlyoutTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFlyoutSlotTest, "Restaurant.Neil.FlyoutSlot", NEIL_TEST_FLAGS)
+bool FNeilFlyoutSlotTest::RunTest(const FString& Parameters)
+{
+	const TArray<E> Before = { E::Egg, E::None, E::None, E::Rice };
+
+	// 冰箱：AddItem 放進第一個空格（第 1 格），手上選的是第 0 格（也是蛋）→ 飛到新放進去的那格
+	TestEqual(TEXT("Fridge: the slot that just changed"),
+		AItemFlyout::PickTargetSlot(Before, { E::Egg, E::Egg, E::None, E::Rice }, 0, E::Egg), 1);
+	// 檯面：結果放進選取的格子
+	TestEqual(TEXT("Station: result replaces the selected slot"),
+		AItemFlyout::PickTargetSlot(Before, { E::Egg, E::None, E::None, E::ChoppedScallion }, 3, E::ChoppedScallion), 3);
+	// 飛的時候物品欄還沒變（或生成時已經變了）→ 選取的格子有這個物品就飛那格
+	TestEqual(TEXT("No change yet: selected slot holds it"),
+		AItemFlyout::PickTargetSlot(Before, Before, 3, E::Rice), 3);
+	TestEqual(TEXT("No change: first slot holding it"),
+		AItemFlyout::PickTargetSlot(Before, Before, 1, E::Rice), 3);
+	TestEqual(TEXT("Not in inventory: no slot"),
+		AItemFlyout::PickTargetSlot(Before, Before, 0, E::Coffee), INDEX_NONE);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilItemVisualsTest, "Restaurant.Neil.ItemVisuals", NEIL_TEST_FLAGS)
 bool FNeilItemVisualsTest::RunTest(const FString& Parameters)
 {
