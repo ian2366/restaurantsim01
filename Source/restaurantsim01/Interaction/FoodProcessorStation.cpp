@@ -116,9 +116,16 @@ void AFoodProcessorStation::BeginPlay()
 
 ERestaurantItem AFoodProcessorStation::GetResultFor(ERestaurantItem Item) const
 {
-	return Kind == EFoodProcessKind::Chop
-		? URestaurantRecipeLibrary::GetChoppedResult(Item)
-		: URestaurantRecipeLibrary::GetWashedResult(Item);
+	if (Kind == EFoodProcessKind::Chop)
+	{
+		return URestaurantRecipeLibrary::GetChoppedResult(Item);
+	}
+	// 碗的系統刪掉了（#31）：共用的配方表還有「髒碗 → 乾淨的碗」，水槽這邊不收
+	if (Item == ERestaurantItem::DirtyBowl || Item == ERestaurantItem::CleanBowl)
+	{
+		return ERestaurantItem::None;
+	}
+	return URestaurantRecipeLibrary::GetWashedResult(Item);
 }
 
 FText AFoodProcessorStation::GetInteractionText_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const

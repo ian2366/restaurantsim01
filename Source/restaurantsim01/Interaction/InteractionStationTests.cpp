@@ -141,7 +141,8 @@ bool FNeilSinkTest::RunTest(const FString& Parameters)
 
 	TestFalse(TEXT("Scallion is not washed"), IRestaurantInteractable::Execute_CanInteract(Sink, nullptr, E::Scallion));
 	TestEqual(TEXT("Vegetable -> washed vegetable"), Name(IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::Vegetable)), Name(E::WashedVegetable));
-	TestEqual(TEXT("Dirty bowl -> clean bowl"), Name(IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::DirtyBowl)), Name(E::CleanBowl));
+	TestFalse(TEXT("Sink does not take bowls (#31)"), IRestaurantInteractable::Execute_CanInteract(Sink, nullptr, E::DirtyBowl));
+	TestEqual(TEXT("Dirty bowl unchanged"), Name(IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::DirtyBowl)), Name(E::DirtyBowl));
 	TestEqual(TEXT("Egg unchanged"), Name(IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::Egg)), Name(E::Egg));
 	FTestWorld::TickActor(Sink, 1.5f, 90);
 	TestFalse(TEXT("Sink stops ticking after the wash animation"), Sink->IsActorTickEnabled());
@@ -249,7 +250,7 @@ bool FNeilSinkBlueprintTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("Vegetable gone when done"), Sink->ItemDisplay->IsVisible());
 
 	IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::DirtyBowl);
-	TestTrue(TEXT("Dirty bowl shows in sink"), Sink->ItemDisplay->IsVisible() && Sink->ItemDisplay->GetStaticMesh() == UNeilItemVisuals::GetItemMesh(E::DirtyBowl));
+	TestFalse(TEXT("Bowl never shows in sink"), Sink->ItemDisplay->IsVisible());
 	return true;
 }
 

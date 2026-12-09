@@ -1,8 +1,8 @@
-// 前處理站（neil 維護）：砧板切蔥、水槽洗菜／洗碗共用這個類別，差別只在 Kind。
+// 前處理站（neil 維護）：砧板切蔥、水槽洗菜共用這個類別，差別只在 Kind。
 //
 // 玩家怎麼用（接 alex 的互動系統，光線指著按扳機／電腦模式按 E）：
 //   - 砧板（Kind = Chop）：物品欄選中「蔥」，按 ActionsRequired 次（預設 3 刀）→ 那格變成「蔥末」
-//   - 水槽（Kind = Wash）：選中「菜」→「洗過的菜」；選中「髒碗」→「乾淨的碗」
+//   - 水槽（Kind = Wash）：選中「菜」→「洗過的菜」。碗的系統已經刪掉（achen 決定，#31），水槽不收碗
 //   - 中途換成別的東西，進度從頭算
 //   結果照 alex 的 URestaurantRecipeLibrary::GetChoppedResult／GetWashedResult，規則改那邊就好。
 //
