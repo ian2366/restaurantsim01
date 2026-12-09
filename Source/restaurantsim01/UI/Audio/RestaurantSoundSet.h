@@ -115,6 +115,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "3D", meta = (ClampMin = "100"))
 	float FalloffDistance = 1500.f;
 
+	/** 每位客人固定的音高偏移範圍（0.05 = 0.95～1.05）。迷因音效偏太多會聽不出原本的梗，建議不要超過 0.1 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "3D", meta = (ClampMin = "0", ClampMax = "0.3"))
+	float CustomerPitchVariation = 0.05f;
+
 	/** 客人語音同時最多幾個（多的停掉最舊的） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "3D", meta = (ClampMin = "1", ClampMax = "8"))
 	int32 MaxCustomerVoices = 2;

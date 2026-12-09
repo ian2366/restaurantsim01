@@ -27,8 +27,8 @@ namespace RestaurantSoundSet
 		case ERestaurantSoundCue::CustomerThanks:
 		case ERestaurantSoundCue::CustomerWrongItem:
 		case ERestaurantSoundCue::CustomerKnockedOut:
-			return { 1.f, 0.03f, 0.4f }; // 客人音高另外依每位客人固定偏移
-		case ERestaurantSoundCue::CustomerHurt: return { 1.f, 0.06f, 0.15f };
+			return { 1.f, 0.02f, 0.4f }; // 客人音高另外依每位客人固定偏移（CustomerPitchVariation）
+		case ERestaurantSoundCue::CustomerHurt: return { 1.f, 0.04f, 0.15f };
 		case ERestaurantSoundCue::Music:
 		case ERestaurantSoundCue::Ambience:
 		case ERestaurantSoundCue::LevelStart:
