@@ -62,17 +62,39 @@
   - Static 燈只在建置時烘焙，PICO 上沒有執行成本
 - [x] 關閉 #13（結算統計）：ian 的 getter 已經在 main，kuoyc 有缺再重開
 
+### 2026-12-09
+- [x] 主地圖放 neil 的工作台（#17，`76668e5`）：
+  - `BP_Sink` (800, 645, 90)、`BP_AssemblyStation` (970, 645, 90)、`BP_CuttingBoard` (1445, 645, 90)，Yaw 90（正面朝廚房，水龍頭在客人側）
+  - `BP_CleaningToolStand` (80, 900, 0) 左下角；刪掉這 4 個的方塊和文字標籤；重新 Build Lighting
+  - 血漬不用擺：客人被打倒時 `BP_Customer` 會自己生成 `BP_BloodStain`
+  - 電腦測試模式：砧板切蔥、水槽洗菜、組裝區做沙拉、拖把架拿和放都正常
+- [x] 凝視按鈕也能用光線＋扳機選（#30，`60a6e85`）：
+  - `URestaurantGazeButtonComponent` 實作 `IRestaurantInteractable`：扳機（電腦測試模式 E）馬上觸發，跟看滿一樣；`bAllowPointer` 可以個別關掉
+  - `URestaurantPointerComponent` 先找打到的元件再找 Actor（新增 `GetHoveredTarget()`）；暫停中也能用，但只認暫停選單（跟凝視同規則）
+  - `URestaurantGazeComponent::MarkTriggered`：按了扳機繼續盯著不會再觸發一次
+  - 開始選單、暫停選單、結算、冰箱、咖啡機都自動支援，kuoyc 和 neil 的程式不用改；PIE 測過，24 個自動化測試全過
+- [x] 打包 cook 資料夾（kuoyc 要的）：`DefaultGame.ini` 加 `/Game/UI`、`/Game/Art/Textures/Icons`
+- [x] 座位（#25 rayyo 的建議，`69ab95e`）：
+  - 座位點 Seat1～3：Z 160 → 90（客人原本浮在半空）、y 4.0 → 4.6（凳子中心離櫃台 40 cm）
+  - 白色凳子方塊換成 rayyo 的 `SM_Stool`（座高 66 cm）
+  - 坐著時腳會插進櫃台 → 開 #32 請 rayyo 調坐姿或確認吧台模型下方有放腳的空間
+- [x] Issue 整理：關閉 ian 做完的 #7、#9；開 #31 請 ian 整局試玩（回報：碗沒有用途，等 achen 決定）
+
 ## 進行中
-- [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用打包出來的 APK）
+- [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單（頭盔改 Vive，等 #19 確認型號）
 
 ## 等其他人
-- [ ] 主地圖放水槽、組裝區、砧板、拖把架（#17）：等 neil 的 `neil/counter-stations` 合進 main
 - [ ] #4 第 1 題「做好的菜怎麼拿」：等 achen 決定（影響物品欄、`RestaurantItemComponent` 的用法）
+- [ ] 碗要不要有用途（#31）：等 achen 選 A（做菜要用碗）或 B（洗好直接消失）；選 A 的話主地圖要放放碗架
+- [ ] PLAN 7.3 座位 y 改 4.6、PLAN 6.2 選單也能扣扳機：等 achen 更新（#25、#30）
+- [ ] 客人腳插進櫃台（#32）：等 rayyo 回覆；吧台模型有放腳空間的話，主地圖換成 `SM_Counter_Bar_100`
+- [ ] 換上 rayyo 的場景套件（kit-v1）：吧台部分等 #32 一起做
 
 
 ## 遇到的問題 / 需要協助
 - **給 neil：** 主地圖的互動物件（水槽、冰箱…）位置以新的 `L_Restaurant` 方塊為準。
-- 我沒有 VR 裝置，只能做一般 Play 測試。需要有 PICO 頭盔的組員幫忙做 VR 測試（移動、抓取、出拳）。
+- 我沒有 VR 裝置，只能做一般 Play 測試。需要有頭盔的組員幫忙做 VR 測試（移動、抓取、出拳、扳機選選單）。
+- **pull 之後一定要重建模組**：12/9 很多 C++ 進 main，沒重建的話會出現 `BP_BloodStain`、`ABP_Customer` load error，冰箱的 `Glow_*` 按鈕也不會出現。這時**不要存檔**，關掉 UE 重新編譯再開。
 
 ## 更新日期
-2026-12-08
+2026-12-09
