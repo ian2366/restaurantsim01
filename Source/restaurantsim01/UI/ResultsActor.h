@@ -54,6 +54,20 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "0.2"))
 	float QuitDwellTime = 2.f;
 
+	/** 星星門檻（#33 C，achen 決定）：服務完成幾位以上拿 3／2／1 星。倒閉（評分扣到 0）沒有星星 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "0"))
+	int32 ThreeStarServed = 9;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "0"))
+	int32 TwoStarServed = 6;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "0"))
+	int32 OneStarServed = 3;
+
+	/** 依服務完成人數算星星（0～3），OutServedToNext = 再服務幾位可以多一顆星（已經 3 星是 0） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Results")
+	int32 ComputeStars(int32 ServedCount, bool bCleared, int32& OutServedToNext) const;
+
 	/** 結算畫面離開視線（偏離視線中心超過 RecenterAngle 度）多久後重新擺到面前（秒） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "0.2"))
 	float RecenterDelay = 1.5f;

@@ -18,18 +18,25 @@
 namespace Results
 {
 	constexpr float Width = 820.f;
-	constexpr float Height = 670.f;
-	constexpr float RowsTop = 216.f;     // 第一行統計的中心
+	constexpr float Height = 760.f;
+	constexpr float StarsY = 142.f;      // 星星的中心
+	constexpr float StarSpacing = 96.f;
+	constexpr float StarHintY = 212.f;
+	constexpr float RatingY = 264.f;
+	constexpr float RowsTop = 324.f;     // 第一行統計的中心
 	constexpr float RowHeight = 50.f;
 	constexpr float RowsHalfWidth = 270.f;
 	constexpr float ButtonWidth = 300.f;
 	constexpr float ButtonHeight = 130.f;
 	constexpr float ButtonGap = 40.f;
-	constexpr float ButtonTop = 504.f;
+	constexpr float ButtonTop = 594.f;
 	constexpr float FillHeight = 10.f;
 
 	constexpr int32 TitleFontSize = 46;
 	constexpr int32 RatingFontSize = 36;
+	constexpr int32 StarFontSize = 72;
+	constexpr int32 StarHintFontSize = 24;
+	const FLinearColor StarOff(0.32f, 0.32f, 0.36f, 1.f); // 沒拿到的星星
 	constexpr int32 RowFontSize = 30;
 	constexpr int32 ButtonFontSize = 36;
 	constexpr int32 ButtonHintFontSize = 20;
@@ -107,7 +114,19 @@ void UResultsWidget::BuildWidgetTree()
 	};
 
 	TitleText = AddText(TitleFontSize, true, FVector2D(Width * 0.5f, 62.f), FVector2D(0.5f, 0.5f), ETextJustify::Center);
-	RatingText = AddText(RatingFontSize, true, FVector2D(Width * 0.5f, 138.f), FVector2D(0.5f, 0.5f), ETextJustify::Center);
+	RatingText = AddText(RatingFontSize, true, FVector2D(Width * 0.5f, RatingY), FVector2D(0.5f, 0.5f), ETextJustify::Center);
+
+	// 星星：3 個「★」，拿到的金色、沒拿到的灰色
+	StarTexts.Reset();
+	for (int32 Index = 0; Index < MaxStars; ++Index)
+	{
+		UTextBlock* Star = AddText(StarFontSize, true, FVector2D(Width * 0.5f + (Index - 1) * StarSpacing, StarsY), FVector2D(0.5f, 0.5f), ETextJustify::Center);
+		Star->SetText(LOCTEXT("Star", "★"));
+		Star->SetRenderTransformPivot(FVector2D(0.5f, 0.5f));
+		StarTexts.Add(Star);
+	}
+	StarHintText = AddText(StarHintFontSize, false, FVector2D(Width * 0.5f, StarHintY), FVector2D(0.5f, 0.5f), ETextJustify::Center);
+	StarHintText->SetColorAndOpacity(FSlateColor(FRestaurantUIStyle::TextDim));
 
 	// 統計：左邊名稱、右邊數字
 	const FText Labels[] = {
@@ -212,6 +231,23 @@ void UResultsWidget::ShowResults(const FRestaurantResultsData& Data)
 	RatingText->SetText(FText::Format(LOCTEXT("Rating", "最終評分 {0}"), FText::AsNumber(Data.Rating)));
 	RatingText->SetColorAndOpacity(FSlateColor(Results::RatingColor(Data.Rating)));
 
+	EarnedStars = FMath::Clamp(Data.bCleared ? Data.Stars : 0, 0, MaxStars);
+	FText StarHint;
+	if (!Data.bCleared)
+	{
+		StarHint = LOCTEXT("StarHintFailed", "餐廳倒閉，沒有星星");
+	}
+	else if (EarnedStars >= MaxStars)
+	{
+		StarHint = LOCTEXT("StarHintPerfect", "滿分營業！");
+	}
+	else if (Data.ServedToNextStar > 0)
+	{
+		StarHint = FText::Format(LOCTEXT("StarHintNext", "再服務 {0} 位就能拿到 {1} 星"),
+			FText::AsNumber(Data.ServedToNextStar), FText::AsNumber(EarnedStars + 1));
+	}
+	StarHintText->SetText(StarHint);
+
 	const float Targets[] = {
 		static_cast<float>(Data.ServedCount), static_cast<float>(Data.RanOutCount),
 		static_cast<float>(Data.WrongItemCount), static_cast<float>(Data.KilledCount), Data.ElapsedSeconds,
@@ -257,8 +293,7 @@ bool UResultsWidget::TickResults(float DeltaSeconds)
 	if (bAnimating)
 	{
 		AnimTime += DeltaSeconds;
-		const float Total = CountUpDuration + RowStagger * FMath::Max(Rows.Num() - 1, 0);
-		if (AnimTime >= Total)
+		if (AnimTime >= GetTotalAnimTime())
 		{
 			bAnimating = false;
 		}
@@ -269,8 +304,50 @@ bool UResultsWidget::TickResults(float DeltaSeconds)
 	return bRedraw;
 }
 
+float UResultsWidget::GetStarsStartTime() const
+{
+	return CountUpDuration + RowStagger * FMath::Max(Rows.Num() - 1, 0);
+}
+
+float UResultsWidget::GetTotalAnimTime() const
+{
+	constexpr float StarPopDuration = 0.35f;
+	return GetStarsStartTime() + StarStagger * FMath::Max(EarnedStars - 1, 0) + (EarnedStars > 0 ? StarPopDuration : 0.f);
+}
+
 void UResultsWidget::ApplyCountUp()
 {
+	// 星星：數字跳完後，拿到的星星一顆一顆蹦出來（放大再縮回）；沒拿到的直接顯示灰色
+	const float StarsStart = GetStarsStartTime();
+	for (int32 Index = 0; Index < StarTexts.Num(); ++Index)
+	{
+		UTextBlock* Star = StarTexts[Index];
+		const bool bEarned = Index < EarnedStars;
+		Star->SetColorAndOpacity(FSlateColor(bEarned ? FRestaurantUIStyle::Highlight : Results::StarOff));
+		float Opacity = 1.f;
+		float Scale = 1.f;
+		if (bAnimating)
+		{
+			if (bEarned)
+			{
+				const float Local = (AnimTime - StarsStart - Index * StarStagger) / 0.35f;
+				const float T = FMath::Clamp(Local, 0.f, 1.f);
+				Opacity = Local <= 0.f ? 0.f : 1.f;
+				Scale = 1.f + 0.6f * FMath::Sin(T * UE_PI) * (1.f - T * 0.5f); // 蹦一下
+			}
+			else
+			{
+				Opacity = AnimTime >= StarsStart ? 1.f : 0.f;
+			}
+		}
+		Star->SetRenderOpacity(Opacity);
+		Star->SetRenderScale(FVector2D(Scale));
+	}
+	if (StarHintText)
+	{
+		StarHintText->SetRenderOpacity(!bAnimating || AnimTime >= StarsStart ? 1.f : 0.f);
+	}
+
 	for (int32 Index = 0; Index < Rows.Num(); ++Index)
 	{
 		FRow& Row = Rows[Index];
