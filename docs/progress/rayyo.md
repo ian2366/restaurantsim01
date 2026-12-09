@@ -27,7 +27,7 @@
   - `decor-v1`（#27）：`Art/Environment/Decor/` 鍋、平底鍋、掛鍋架、時鐘、海報、相框
   - `mood-icons-v1`（#28）：`Art/Textures/Moods/` 客人情緒圖示 6 張（UserInterface2D）
   - 匯入腳本修正：UCX 碰撞的模型不再多加一個 Box；共用的臉部材質 `Art/Materials/M_Art_Face` 只有一份
-- [x] 特效材質與 Niagara（2026-12-10，#5，批次 `fx-mat-v1`，分支 `rayyo/fx-materials`），腳本 `Content/Developers/rayyo/Scripts/setup_fx_materials.py`，說明和接法在 `Content/Developers/rayyo/ArtNotes/fx-mat-v1.md`
+- [x] 特效材質與 Niagara（2026-12-10，#5，PR #38，已合進 main，批次 `fx-mat-v1`），腳本 `Content/Developers/rayyo/Scripts/setup_fx_materials.py`，說明和接法在 `Content/Developers/rayyo/ArtNotes/fx-mat-v1.md`
   - 母材質（`Art/FX/Materials/`）：`M_FX_Flipbook`（Translucent／Unlit，用粒子壽命自己播 4×4 序列圖，Niagara 不用 Sub UV）、`M_FX_Comic`（一個材質 4 張字、隨機挑一張，不做深度測試，不會插進客人身體）、`M_BloodStain`（Masked，`Cleanliness` 1→0 從邊緣斑駁消失，邊緣有一圈泡沫白）
   - 材質實例：`MI_FX_BloodSplat`、`MI_FX_Poof`、`MI_FX_CleanSparkle`、`MI_FX_Comic_EN`／`_JP`、`MI_BloodStain_1~3`；清除用噪聲 `Art/FX/Textures/T_FX_DissolveNoise`；特效貼圖改成 Effects 群組，序列圖最大 1024
   - Niagara（`Art/FX/`，手動建，都只有 1 顆粒子）：`NS_BloodSplat`（0.5 秒、100 cm、貼地）、`NS_Poof`（0.6 秒、140 cm）、`NS_CleanSparkle`（0.6 秒、90 cm）、`NS_HitComic`（0.5 秒、50 cm、英文字）
@@ -35,7 +35,7 @@
   - `check_art_batch.py <批次…>`：唯讀，照 manifest 把貼圖、材質、模型尺寸、碰撞、Socket、材質槽寫進 Output Log（`[ArtCheck]`）
   - `build_kit_demo.py`：重建示範地圖 `L_Rayyo_KitDemo`（地圖已存在就停止）
   - `check_scene_v2.py`：scene-v2 匯入後檢查（UV1／Lightmap 設定、吧台凹槽深度、示範地圖 Static 燈光烘焙＋截圖到 `Saved/Screenshots/scene_v2_check/`），不存任何資源或地圖
-- [x] #32 修正（2026-12-10，PR #37，分支 `rayyo/kit-v2-lightmap`，等 alex 審核）：`scene-v2` 批次，說明在 `Content/Developers/rayyo/ArtNotes/scene-v2.md`
+- [x] #32 修正（2026-12-10，PR #37，已合進 main）：`scene-v2` 批次，說明在 `Content/Developers/rayyo/ArtNotes/scene-v2.md`
   - Static 燈光全黑：35 個場景模型（kit、冰箱／咖啡機、水槽等、廚房裝飾）加第二組 UV `UVLightmap`，Lightmap 改用 UV1 產生（Src/Dst Lightmap Index 1/1）；`import_art_batch.py` 支援 manifest `"lightmap_uv": 1`
   - 客人腳插進櫃台：`SM_Counter_Bar_100` 客人側（-X）下方凹 32 cm，腳踏桿移進凹槽；尺寸、軸心、朝向不變
   - 驗證：`check_scene_v2.py` 0 個問題；`L_Rayyo_KitDemo` 燈全部改 Static、Build Lighting 後牆、地板、凳子正常亮（地圖沒存）
