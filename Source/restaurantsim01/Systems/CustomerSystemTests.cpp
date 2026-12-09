@@ -90,11 +90,12 @@ namespace IanTests
 		}
 
 		// Spawner：Seats 個座位（座位點就在門口，客人一生成就到了），每 Interval 秒來一位客人
-		ACustomerSpawner* Spawner(int32 Seats, float Interval, int32 MaxQueue)
+		ACustomerSpawner* Spawner(int32 Seats, float Interval, int32 MaxQueue, float FirstSpawnDelay = 0.f)
 		{
 			ACustomerSpawner* Spawner = World->SpawnActorDeferred<ACustomerSpawner>(ACustomerSpawner::StaticClass(), FTransform::Identity);
 			Spawner->CustomerClass = ACustomer::StaticClass();
 			Spawner->SpawnInterval = Interval;
+			Spawner->FirstSpawnDelay = FirstSpawnDelay; // 預設 0：馬上來第一位，其他測試比較好寫
 			Spawner->MaxQueueLength = MaxQueue;
 			for (int32 i = 0; i < Seats; ++i)
 			{
@@ -103,7 +104,7 @@ namespace IanTests
 				Seat.TablePoint = Point(FVector(50.f, 0.f, 0.f));
 				Spawner->Seats.Add(Seat);
 			}
-			Spawner->FinishSpawning(FTransform::Identity); // BeginPlay：開始一關、馬上來第一位
+			Spawner->FinishSpawning(FTransform::Identity); // BeginPlay：開始一關，FirstSpawnDelay 秒後來第一位
 			return Spawner;
 		}
 	};
@@ -372,6 +373,20 @@ bool FIanTestQueue::RunTest(const FString& Parameters)
 	W.Advance(2.f);
 	TestEqual(TEXT("排隊滿了：不會再多"), Spawner->GetQueueLength(), 2);
 	TestEqual(TEXT("排隊滿了客人不來，不扣分"), W.Rating(), 100);
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestFirstDelay, FTestBase, "Restaurant.Ian.Spawner.FirstCustomerDelay", IAN_TEST_FLAGS)
+bool FIanTestFirstDelay::RunTest(const FString& Parameters)
+{
+	// 開始選單會在第一幀暫停遊戲：第一位客人要晚一點才生成，門口才不會先站一個人
+	FTestWorld W;
+	ACustomerSpawner* Spawner = W.Spawner(/*Seats=*/1, /*Interval=*/30.f, /*MaxQueue=*/5, /*FirstSpawnDelay=*/1.f);
+	TestFalse(TEXT("開始當下還沒有客人"), IsValid(Spawner->Seats[0].Occupant));
+	W.Advance(0.5f);
+	TestFalse(TEXT("0.5 秒：還沒有客人"), IsValid(Spawner->Seats[0].Occupant));
+	W.Advance(0.6f);
+	TestTrue(TEXT("1 秒後第一位客人來了"), IsValid(Spawner->Seats[0].Occupant));
 	return true;
 }
 

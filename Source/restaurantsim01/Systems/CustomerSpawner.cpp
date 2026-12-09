@@ -53,7 +53,15 @@ void ACustomerSpawner::BeginPlay()
 
 	if (bSpawnFirstImmediately)
 	{
-		OnSpawnTimer();
+		if (FirstSpawnDelay <= 0.f)
+		{
+			OnSpawnTimer();
+		}
+		else
+		{
+			// 用計時器：遊戲暫停（開始選單）時不會走，玩家按開始後才倒數
+			GetWorldTimerManager().SetTimer(FirstSpawnTimer, this, &ACustomerSpawner::OnSpawnTimer, FirstSpawnDelay, false);
+		}
 	}
 	GetWorldTimerManager().SetTimer(SpawnTimer, this, &ACustomerSpawner::OnSpawnTimer, SpawnInterval, true);
 }
@@ -61,6 +69,7 @@ void ACustomerSpawner::BeginPlay()
 void ACustomerSpawner::StopSpawning()
 {
 	GetWorldTimerManager().ClearTimer(SpawnTimer);
+	GetWorldTimerManager().ClearTimer(FirstSpawnTimer);
 }
 
 bool ACustomerSpawner::IsLevelPlaying() const
