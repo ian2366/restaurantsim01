@@ -129,7 +129,7 @@ void UStartMenuWidget::BuildWidgetTree()
 	}
 
 	UTextBlock* Hint = AddText(HintFontSize, false, FVector2D(Width * 0.5f, 410.f), FVector2D(0.5f, 0.5f), ETextJustify::Center);
-	Hint->SetText(LOCTEXT("Hint", "看著按鈕選擇"));
+	Hint->SetText(LOCTEXT("Hint", "看著按鈕，或用光線指著按扳機"));
 	Hint->SetColorAndOpacity(FSlateColor(FRestaurantUIStyle::TextDim));
 
 	// 按鈕（跟暫停選單、結算畫面一樣的樣式）

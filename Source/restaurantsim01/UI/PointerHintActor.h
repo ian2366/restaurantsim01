@@ -7,7 +7,9 @@
 //     沒有文字（不能互動、也沒說明）→ 不顯示
 // - 一直面向玩家，遠近看起來一樣大（以 HTC Vive 初代為準，1.6 公尺外文字約 1.3°）；位置有平滑，手抖時字不會跟著抖。
 // - 前面有東西也看得到（不測深度的材質），不會擋到光線和凝視（沒有碰撞）。
-// - 暫停中不顯示（光線暫停中不會更新）。
+// - 也會顯示凝視按鈕（冰箱、咖啡機、選單按鈕，#30）的文字：光線指著按扳機會馬上觸發。
+//   按鈕不能按時（例如物品欄滿了）不顯示。
+// - 暫停中只顯示暫停選單按鈕的提示（跟光線的規則一樣，其他東西暫停中不能互動）。
 
 #pragma once
 
@@ -58,7 +60,7 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Restaurant|PointerHint")
 	TObjectPtr<UWidgetComponent> Panel;
 
-	TWeakObjectPtr<AActor> LastTarget;
+	TWeakObjectPtr<UObject> LastTarget; // Actor 或元件（凝視按鈕）
 	bool bVisible = false;
 	bool bMaterialApplied = false;
 };
