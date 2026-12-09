@@ -53,7 +53,15 @@ void ACustomerSpawner::BeginPlay()
 
 	if (bSpawnFirstImmediately)
 	{
-		OnSpawnTimer();
+		if (FirstSpawnDelay <= 0.f)
+		{
+			OnSpawnTimer();
+		}
+		else
+		{
+			// 用計時器：遊戲暫停（開始選單）時不會走，玩家按開始後才倒數
+			GetWorldTimerManager().SetTimer(FirstSpawnTimer, this, &ACustomerSpawner::OnSpawnTimer, FirstSpawnDelay, false);
+		}
 	}
 	GetWorldTimerManager().SetTimer(SpawnTimer, this, &ACustomerSpawner::OnSpawnTimer, SpawnInterval, true);
 }
@@ -61,6 +69,7 @@ void ACustomerSpawner::BeginPlay()
 void ACustomerSpawner::StopSpawning()
 {
 	GetWorldTimerManager().ClearTimer(SpawnTimer);
+	GetWorldTimerManager().ClearTimer(FirstSpawnTimer);
 }
 
 bool ACustomerSpawner::IsLevelPlaying() const
@@ -224,6 +233,10 @@ void ACustomerSpawner::HandleCustomerLeft(ACustomer* Customer, ECustomerLeaveRea
 			if (AActor* Bowl = GetWorld()->SpawnActor<AActor>(DirtyBowlClass, Seat.TablePoint->GetActorTransform()))
 			{
 				Seat.DirtyBowl = Bowl;
+				if (ADirtyBowl* DirtyBowl = Cast<ADirtyBowl>(Bowl))
+				{
+					DirtyBowl->SetWithCup(Customer->WantsCoffee()); // 有點咖啡：旁邊留一個髒咖啡杯
+				}
 				RestaurantDebug::Print(FString::Printf(TEXT("Dirty bowl on table %d, seat blocked"), i + 1));
 				Bowl->OnDestroyed.AddDynamic(this, &ACustomerSpawner::HandleBowlDestroyed);
 			}

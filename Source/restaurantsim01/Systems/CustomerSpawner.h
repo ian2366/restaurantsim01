@@ -80,6 +80,12 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
 	bool bSpawnFirstImmediately = true;
 
+	// 第一位客人在開始後幾秒才來（遊戲時間，暫停時不會走）。
+	// kuoyc 的開始選單會在第一幀把遊戲暫停；不延遲的話，第一位客人會在選單出現前就生成、被凍在門口。
+	// 0 = BeginPlay 當下就來（自動測試用）
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner", meta = (ClampMin = "0", EditCondition = "bSpawnFirstImmediately"))
+	float FirstSpawnDelay = 1.f;
+
 	// 企劃（PLAN 5.1）：排隊區 12 個位置（2 排 × 6）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
 	int32 MaxQueueLength = 12;
@@ -130,6 +136,7 @@ private:
 	void CheckClosingFinished();
 
 	FTimerHandle SpawnTimer;
+	FTimerHandle FirstSpawnTimer;
 
 	// 排隊中的客人，第 0 個是最前面
 	UPROPERTY(VisibleInstanceOnly, Category = "Restaurant|Spawner")

@@ -8,17 +8,19 @@
 
 namespace
 {
-	/** 往上找：命中的 Actor 或它的 Attach Parent 有實作互動介面就用那個 */
-	AActor* FindInteractable(AActor* Actor)
+	bool IsInteractable(const UObject* Object)
 	{
-		for (AActor* It = Actor; It; It = It->GetAttachParentActor())
+		return Object && Object->GetClass()->ImplementsInterface(URestaurantInteractable::StaticClass());
+	}
+
+	AActor* GetTargetActor(UObject* Target)
+	{
+		if (AActor* Actor = Cast<AActor>(Target))
 		{
-			if (It->GetClass()->ImplementsInterface(URestaurantInteractable::StaticClass()))
-			{
-				return It;
-			}
+			return Actor;
 		}
-		return nullptr;
+		const UActorComponent* Component = Cast<UActorComponent>(Target);
+		return Component ? Component->GetOwner() : nullptr;
 	}
 }
 
@@ -26,11 +28,62 @@ URestaurantPointerComponent::URestaurantPointerComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickGroup = TG_PostPhysics;
+	PrimaryComponentTick.bTickEvenWhenPaused = true; // 暫停選單也要能用光線＋扳機選
+}
+
+UObject* URestaurantPointerComponent::FindInteractableTarget(const FHitResult& Hit) const
+{
+	AActor* HitActor = Hit.GetActor();
+	UObject* Found = nullptr;
+
+	// 先找打到的元件（和它在同一個 Actor 裡的父元件），例如冰箱上的某一個凝視按鈕
+	for (USceneComponent* Component = Hit.GetComponent(); Component && !Found; Component = Component->GetAttachParent())
+	{
+		if (Component->GetOwner() != HitActor)
+		{
+			break;
+		}
+		if (IsInteractable(Component))
+		{
+			Found = Component;
+		}
+	}
+
+	// 再找 Actor 和它的 Attach Parent，例如客人、水槽
+	for (AActor* Actor = HitActor; Actor && !Found; Actor = Actor->GetAttachParentActor())
+	{
+		if (IsInteractable(Actor))
+		{
+			Found = Actor;
+		}
+	}
+
+	// 暫停中只認暫停選單（Actor 有勾 Tick Even When Paused）
+	if (Found && GetWorld()->IsPaused())
+	{
+		const AActor* FoundActor = GetTargetActor(Found);
+		if (!FoundActor || !FoundActor->PrimaryActorTick.bTickEvenWhenPaused)
+		{
+			Found = nullptr;
+		}
+	}
+	return Found;
+}
+
+AActor* URestaurantPointerComponent::GetHoveredTargetActor() const
+{
+	return GetTargetActor(HoveredTarget.Get());
 }
 
 void URestaurantPointerComponent::BeginPlay()
 {
 	Super::BeginPlay();
+
+	// 光線掛在手把底下：暫停中手把的位置也要更新，光線才會跟著手動
+	if (USceneComponent* Parent = GetAttachParent())
+	{
+		Parent->SetTickableWhenPaused(true);
+	}
 
 	if (bShowBeam && GetOwner())
 	{
@@ -69,7 +122,10 @@ void URestaurantPointerComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	FHitResult Hit;
 	const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Start, End, TraceChannel, Params);
 
-	AActor* NewHovered = bHit ? FindInteractable(Hit.GetActor()) : nullptr;
+	UObject* NewTarget = bHit ? FindInteractableTarget(Hit) : nullptr;
+	HoveredTarget = NewTarget;
+
+	AActor* NewHovered = Cast<AActor>(NewTarget);
 	if (NewHovered != HoveredActor.Get())
 	{
 		HoveredActor = NewHovered;
@@ -95,7 +151,7 @@ void URestaurantPointerComponent::UpdateBeam(float Length)
 
 FText URestaurantPointerComponent::GetHoveredInteractionText(ERestaurantItem HeldItem) const
 {
-	AActor* Target = HoveredActor.Get();
+	UObject* Target = HoveredTarget.Get();
 	if (!Target)
 	{
 		return FText::GetEmpty();
@@ -106,7 +162,7 @@ FText URestaurantPointerComponent::GetHoveredInteractionText(ERestaurantItem Hel
 ERestaurantItem URestaurantPointerComponent::TryInteract(APawn* InstigatorPawn, ERestaurantItem HeldItem, bool& bOutInteracted)
 {
 	bOutInteracted = false;
-	AActor* Target = HoveredActor.Get();
+	UObject* Target = HoveredTarget.Get();
 	if (!Target || !IRestaurantInteractable::Execute_CanInteract(Target, InstigatorPawn, HeldItem))
 	{
 		return HeldItem;

@@ -174,7 +174,7 @@ void URestaurantDesktopModeComponent::TickComponent(float DeltaTime, ELevelTick 
 		if (bShowHelpText && GEngine)
 		{
 			GEngine->AddOnScreenDebugMessage(HelpMessageKey, 0.f, FColor::Yellow,
-				TEXT("[電腦測試模式] 暫停中｜M 繼續｜滑鼠 轉視角（可以凝視暫停選單）"));
+				TEXT("[電腦測試模式] 暫停中｜M 繼續｜滑鼠 轉視角｜選單按鈕：盯著看或準心對準按 E"));
 		}
 		return;
 	}
@@ -298,7 +298,8 @@ void URestaurantDesktopModeComponent::DrawHud() const
 	const FVector Start = Camera->GetComponentLocation();
 	const FVector End = Start + GetViewRotation().Vector() * CrosshairDistance;
 
-	AActor* Hovered = Pointer ? Pointer->GetHoveredActor() : nullptr;
+	// 指著的可互動物件所在的 Actor（凝視按鈕是元件，顯示它的 Owner，例如冰箱）
+	AActor* Hovered = Pointer ? Pointer->GetHoveredTargetActor() : nullptr;
 
 	// 準心往前打遠一點：指到可互動的東西、但超過光線長度，就提示「太遠」
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(RestaurantDesktopCrosshair), false, GetOwner());
