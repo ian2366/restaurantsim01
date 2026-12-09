@@ -80,15 +80,24 @@ void ARestaurantPointerHintActor::Tick(float DeltaSeconds)
 
 	UWorld* World = GetWorld();
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
-	if (!World || !Pawn || UGameplayStatics::IsGamePaused(this))
+	if (!World || !Pawn)
 	{
 		HideHint();
 		return;
 	}
 	const URestaurantPointerComponent* Pointer = Pawn->FindComponentByClass<URestaurantPointerComponent>();
 	const UCameraComponent* Camera = Pawn->FindComponentByClass<UCameraComponent>();
-	AActor* Target = Pointer ? Pointer->GetHoveredActor() : nullptr;
-	if (!Pointer || !Camera || !Target)
+	// 指著的可以是 Actor（客人、水槽）或元件（凝視按鈕，#30）
+	UObject* Target = Pointer ? Pointer->GetHoveredTarget() : nullptr;
+	USceneComponent* TargetComponent = Cast<USceneComponent>(Target);
+	AActor* TargetActor = TargetComponent ? TargetComponent->GetOwner() : Cast<AActor>(Target);
+	if (!Pointer || !Camera || !Target || !TargetActor)
+	{
+		HideHint();
+		return;
+	}
+	// 暫停中光線只認暫停選單上的按鈕（URestaurantPointerComponent 的規則），其他東西不顯示
+	if (UGameplayStatics::IsGamePaused(this) && !TargetActor->PrimaryActorTick.bTickEvenWhenPaused)
 	{
 		HideHint();
 		return;
@@ -103,6 +112,12 @@ void ARestaurantPointerHintActor::Tick(float DeltaSeconds)
 		return;
 	}
 	const bool bCanInteract = IRestaurantInteractable::Execute_CanInteract(Target, Pawn, Held);
+	if (TargetComponent && !bCanInteract)
+	{
+		// 凝視按鈕沒有「不能互動的原因」說明（例如物品欄滿了），文字只是按鈕名稱，不顯示免得誤會
+		HideHint();
+		return;
+	}
 
 	// 指到的點：跟光線一樣打一條射線；打到的不是同一個物件（很少見）就用物件的中心
 	const FVector Start = Pointer->GetComponentLocation();
@@ -111,14 +126,18 @@ void ARestaurantPointerHintActor::Tick(float DeltaSeconds)
 	FHitResult Hit;
 	FVector Point;
 	if (World->LineTraceSingleByChannel(Hit, Start, End, Pointer->TraceChannel, Params)
-		&& PointerHintActor::FindInteractable(Hit.GetActor()) == Target)
+		&& (TargetComponent ? Hit.GetComponent() == TargetComponent : PointerHintActor::FindInteractable(Hit.GetActor()) == TargetActor))
 	{
 		Point = Hit.ImpactPoint;
+	}
+	else if (TargetComponent)
+	{
+		Point = TargetComponent->Bounds.Origin;
 	}
 	else
 	{
 		FVector Origin, Extent;
-		Target->GetActorBounds(/*bOnlyCollidingComponents*/ true, Origin, Extent);
+		TargetActor->GetActorBounds(/*bOnlyCollidingComponents*/ true, Origin, Extent);
 		Point = Origin;
 	}
 

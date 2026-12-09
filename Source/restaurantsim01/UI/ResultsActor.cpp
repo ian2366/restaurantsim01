@@ -78,7 +78,7 @@ void ARestaurantResultsActor::BeginPlay()
 	{
 		for (int32 Index = 0; Index < Buttons.Num(); ++Index)
 		{
-			Widget->SetButtonHint(Index, FText::Format(LOCTEXT("ButtonHint", "看 {0} 秒"),
+			Widget->SetButtonHint(Index, FText::Format(LOCTEXT("ButtonHint", "看 {0} 秒或按扳機"),
 				FText::AsNumber(Buttons[Index]->DwellTime, &FNumberFormattingOptions::DefaultNoGrouping())));
 		}
 	}
