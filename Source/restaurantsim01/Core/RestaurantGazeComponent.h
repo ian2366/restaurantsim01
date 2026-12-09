@@ -79,6 +79,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Gaze")
 	FText GetGazeText() const;
 
+	/**
+	 * Target 已經用別的方式觸發了（例如光線＋扳機按凝視按鈕）：這次凝視不會再觸發一次，
+	 * 進度維持滿的；視線移開再看才會重新計時。Target 不是目前凝視的目標時什麼都不做。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Gaze")
+	void MarkTriggered(UObject* Target);
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:

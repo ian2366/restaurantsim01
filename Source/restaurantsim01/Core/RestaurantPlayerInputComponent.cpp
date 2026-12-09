@@ -39,6 +39,7 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	PreviousSlotAction = MakeAction(TEXT("IA_Restaurant_PreviousSlot"));
 	MenuAction = MakeAction(TEXT("IA_Restaurant_Menu"));
 	MenuAction->bTriggerWhenPaused = true; // 暫停中也要能按選單鍵繼續
+	InteractAction->bTriggerWhenPaused = true; // 暫停選單的按鈕也能扳機選（光線暫停中只認暫停選單，見 URestaurantPointerComponent）
 
 	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Restaurant"));
 	for (const FKey& Key : InteractKeys)      { MappingContext->MapKey(InteractAction, Key); }

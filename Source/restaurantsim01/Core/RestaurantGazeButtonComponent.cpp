@@ -1,5 +1,6 @@
 #include "Core/RestaurantGazeButtonComponent.h"
 
+#include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "GameFramework/Pawn.h"
 
@@ -66,6 +67,32 @@ void URestaurantGazeButtonComponent::OnGazeTriggered_Implementation(APawn* Viewe
 		}
 	}
 	OnGazeTriggeredEvent.Broadcast(Viewer);
+}
+
+FText URestaurantGazeButtonComponent::GetInteractionText_Implementation(APawn* Instigator, ERestaurantItem HeldItem) const
+{
+	return IRestaurantGazeTarget::Execute_GetGazeText(this, Instigator);
+}
+
+bool URestaurantGazeButtonComponent::CanInteract_Implementation(APawn* Instigator, ERestaurantItem HeldItem) const
+{
+	return bAllowPointer && IRestaurantGazeTarget::Execute_CanGaze(this, Instigator);
+}
+
+ERestaurantItem URestaurantGazeButtonComponent::Interact_Implementation(APawn* Instigator, ERestaurantItem HeldItem)
+{
+	// 正在看著這顆按鈕的話，這次凝視就不要再觸發一次
+	if (Instigator)
+	{
+		if (URestaurantGazeComponent* Gaze = Instigator->FindComponentByClass<URestaurantGazeComponent>())
+		{
+			Gaze->MarkTriggered(this);
+		}
+	}
+	// 走跟看滿一樣的路（子類別的回饋、Give Item、On Gaze Triggered 事件都會跑）
+	IRestaurantGazeTarget::Execute_OnGazeTriggered(this, Instigator);
+	// Give Item 已經用 AddItem 放進空格了，手上選中的那格不變
+	return HeldItem;
 }
 
 #undef LOCTEXT_NAMESPACE

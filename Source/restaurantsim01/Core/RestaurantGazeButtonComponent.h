@@ -6,6 +6,10 @@
 //      或不設 Give Item，自己綁 On Gaze Triggered 事件做別的事
 //   3. 冰箱 6 種食材就加 6 個，每個設不同的 Give Item
 //
+// 光線＋扳機（#30）：右手光線指著按鈕按扳機（電腦測試模式按 E）會馬上觸發，跟看滿一樣
+//   （給 Give Item、呼叫 On Gaze Triggered）。不想讓某顆按鈕用扳機，把 Allow Pointer 關掉。
+//   暫停中只有勾了 Tick Even When Paused 的 Actor 上的按鈕能用（跟凝視一樣，給暫停選單用）。
+//
 // 碰撞：只擋 Visibility（視線、光線打得到），不擋人和東西，遊戲中看不到。
 
 #pragma once
@@ -13,13 +17,14 @@
 #include "CoreMinimal.h"
 #include "Components/BoxComponent.h"
 #include "Core/RestaurantGazeTarget.h"
+#include "Core/RestaurantInteractable.h"
 #include "Core/RestaurantTypes.h"
 #include "RestaurantGazeButtonComponent.generated.h"
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnRestaurantGazeButtonEvent, APawn*, Viewer);
 
 UCLASS(ClassGroup = (Restaurant), meta = (BlueprintSpawnableComponent))
-class RESTAURANTSIM01_API URestaurantGazeButtonComponent : public UBoxComponent, public IRestaurantGazeTarget
+class RESTAURANTSIM01_API URestaurantGazeButtonComponent : public UBoxComponent, public IRestaurantGazeTarget, public IRestaurantInteractable
 {
 	GENERATED_BODY()
 
@@ -38,9 +43,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Gaze")
 	float DwellTime = -1.f;
 
-	/** 關掉時看不到也不會觸發 */
+	/** 關掉時看不到也不會觸發（凝視和光線都不行） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Gaze")
 	bool bGazeEnabled = true;
+
+	/** 光線指著按扳機（電腦測試模式按 E）也能馬上觸發 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Gaze")
+	bool bAllowPointer = true;
 
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Gaze")
 	FOnRestaurantGazeButtonEvent OnGazeBeginEvent;
@@ -59,4 +68,9 @@ public:
 	virtual void OnGazeBegin_Implementation(APawn* Viewer) override;
 	virtual void OnGazeEnd_Implementation(APawn* Viewer) override;
 	virtual void OnGazeTriggered_Implementation(APawn* Viewer) override;
+
+	// IRestaurantInteractable：光線＋扳機
+	virtual FText GetInteractionText_Implementation(APawn* Instigator, ERestaurantItem HeldItem) const override;
+	virtual bool CanInteract_Implementation(APawn* Instigator, ERestaurantItem HeldItem) const override;
+	virtual ERestaurantItem Interact_Implementation(APawn* Instigator, ERestaurantItem HeldItem) override;
 };
