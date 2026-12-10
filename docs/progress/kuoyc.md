@@ -157,7 +157,21 @@
   - 門檻在 `RestaurantResultsActor` 的 `Villain Kills`／`Police Kills`／`Legend Kills`（**Restaurant → Results**）
   - 專屬音效：`UI_EndingVillain`／`UI_EndingPolice`／`UI_EndingLegend`，還沒有音效檔時播過關音效
 
+- [x] 物品欄等東西飛到才換（#43，2026-12-10，分支 `kuoyc/inventory-arrival`）
+  - 問題：物品欄資料一變就馬上換圖示、彈一下，但 neil 的 `AItemFlyout` 要約 0.8 秒才飛到（咖啡要先倒、砧板要等最後一刀，差更久）
+  - 新增 `ARestaurantHUDActor::ExpectItemFlyout(this, Item)`、`NotifyItemFlyoutLanded(this, Item)`（static，Blueprint 也能呼叫）：
+    Expect 之後那一格先維持原本的樣子（空格／原本的蔥），Landed 才換成新的東西並彈一下；「手上：xxx」也一起等
+  - Expect 在物品欄更新的前後同一幀呼叫都可以（冰箱：AddItem 之後；砧板：`Interact` 回傳之前）
+  - 保底：最多等 4 秒（`MaxWaitSeconds`），沒收到 Landed 也會照常顯示；暫停中不計時；等的時候那格被拿走就直接顯示現在的內容
+  - **neil 那邊加呼叫之前，行為跟以前完全一樣**
+  - 自動化測試 `Restaurant.UI.InventoryFlyout`（冰箱、砧板、保底、被拿走、過期 6 種情況）通過；neil 的 `Restaurant.Neil.Flyout`／`FlyoutSlot` 也通過
+  - 測試工具：`Debug Give Item With Flyout`（隨機物品從相機前方飛進物品欄）
+
 ## 遇到的問題 / 需要協助
+
+**給 neil（#43）：** 物品欄等飛入動畫的 API 好了，請在你的檔案加呼叫：
+- 給東西的那一刻：`ARestaurantHUDActor::ExpectItemFlyout(this, Item);`（`GlowGazeButtonComponent` 確認有拿到之後、`FoodProcessorStation::Interact` 處理好 `return Result` 之前）
+- `AItemFlyout::EndPlay`：`ARestaurantHUDActor::NotifyItemFlyoutLanded(this, Item);`
 
 **給 ian：**
 - ~~客人凝視、點單事件、血條~~：已在 #9 完成（`OnOrderExpanded`、`OnHealthChanged`；血條由我在執行時動態加 `UWidgetComponent`）。
@@ -202,6 +216,8 @@
 5. VR：戴上頭盔用 VR Preview 開，抬起左手看手腕，物品欄會在手腕上方面向你。
 6. 遮擋測試：走到桌子或牆前面（1 公尺以內），物品欄和評分條都不會被擋住。
 7. Output Log 篩選 `LogRestaurantUI`：`HUD: using /Game/UI/Materials/M_HUDWidget_NoDepth...`、`Inventory: bound to ...`、`slot 1 None -> Egg`、`selected slot 2`、`inventory panel on left wrist / camera`。
+
+8. 飛入動畫（#43）：勾 `Debug Give Item With Flyout`，東西從相機右前方飛進物品欄，那一格要等東西飛到才換、才彈一下。Log：`with flyout, lands in 0.78 s`、`slot N waits for Egg to fly in`、`slot N None -> Egg`。
 
 ## 怎麼測試凝視進度圈
 1. 打開 `L_Restaurant`，按 Play（電腦測試模式），等客人坐下。
@@ -269,4 +285,4 @@
 8. Output Log：`Audio: ready in L_Restaurant (... 23 sounds loaded)`、`Audio: bound to ...`；要看每次播放，主控台打 `log LogRestaurantUI Verbose`，會出現 `Audio: play ...`。
 
 ## 更新日期
-2026-12-09
+2026-12-10
