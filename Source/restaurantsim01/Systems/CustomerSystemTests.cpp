@@ -1,7 +1,7 @@
 ﻿// ian 的客人系統自動測試。
 // 在 UE 裡：Tools → Session Frontend → Automation，搜尋「Restaurant.Ian」，勾起來按 Start Tests。
 // 每個測試建一個空的測試世界（有 ARestaurantGameMode 管評分），直接生成客人／Spawner，用程式快轉時間，
-// 檢查企劃規則：點餐、給對 +5、給錯 -25、咖啡要給齊、耐心、打倒、血漬沒清扣分、吃完座位空出來、凳子有番茄醬不能坐、排隊、打烊、服務滿 9 位過關、失敗。
+// 檢查企劃規則：點餐、給對 +5、給錯 -25、咖啡要給齊、耐心、打倒、血漬沒清扣分、吃完座位空出來、凳子有番茄醬不能坐、排隊、打烊、服務滿 9 位過關、失敗、食材放置區。
 // 不需要打開任何地圖；模型、動畫、手感還是要在 PIE／頭盔上看。
 
 #include "Misc/AutomationTest.h"
@@ -24,6 +24,7 @@
 #include "Interaction/BloodStain.h"
 #include "Systems/Customer.h"
 #include "Systems/CustomerSpawner.h"
+#include "Systems/ItemStorageSlot.h"
 #include "Systems/BloodStainPenaltyComponent.h"
 #include "Systems/OrderSubsystem.h"
 #include "Systems/RestaurantLevelSubsystem.h"
@@ -634,6 +635,52 @@ bool FIanTestFail::RunTest(const FString& Parameters)
 
 	W.Advance(3.f);
 	TestEqual(TEXT("失敗後不再來客人"), Spawner->GetQueueLength(), 0);
+	return true;
+}
+
+// ---------------------------------------------------------------- 食材放置區
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestStorageSlot, FTestBase, "Restaurant.Ian.StorageSlot.PutAndTake", IAN_TEST_FLAGS)
+bool FIanTestStorageSlot::RunTest(const FString& Parameters)
+{
+	// PLAN：食材放置區 8 格，放置／拿取，暫放物品。一格只放 1 個
+	FTestWorld W;
+	AItemStorageSlot* Slot = W.World->SpawnActor<AItemStorageSlot>(FVector::ZeroVector, FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("放置格生成"), Slot))
+	{
+		return false;
+	}
+	TestTrue(TEXT("一開始是空的"), Slot->IsEmpty());
+	TestFalse(TEXT("空手對空格子：不能互動"), IRestaurantInteractable::Execute_CanInteract(Slot, nullptr, E::None));
+	TestTrue(TEXT("光線點得到"), Slot->HitBox->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block);
+
+	TestTrue(TEXT("拿著蛋：可以放"), IRestaurantInteractable::Execute_CanInteract(Slot, nullptr, E::Egg));
+	TestEqual(TEXT("放上去：手上空了"), IRestaurantInteractable::Execute_Interact(Slot, nullptr, E::Egg), E::None);
+	TestEqual(TEXT("格子上是蛋"), Slot->GetStoredItem(), E::Egg);
+	TestTrue(TEXT("看得到蛋的模型"), Slot->ItemDisplay->IsVisible() && Slot->ItemDisplay->GetStaticMesh() != nullptr);
+
+	TestFalse(TEXT("格子滿了又拿著咖啡：不能放"), IRestaurantInteractable::Execute_CanInteract(Slot, nullptr, E::Coffee));
+	TestEqual(TEXT("硬放：咖啡還在手上"), IRestaurantInteractable::Execute_Interact(Slot, nullptr, E::Coffee), E::Coffee);
+	TestEqual(TEXT("格子上還是蛋"), Slot->GetStoredItem(), E::Egg);
+
+	TestTrue(TEXT("空手：可以拿"), IRestaurantInteractable::Execute_CanInteract(Slot, nullptr, E::None));
+	TestEqual(TEXT("拿走：手上是蛋"), IRestaurantInteractable::Execute_Interact(Slot, nullptr, E::None), E::Egg);
+	TestTrue(TEXT("格子空了"), Slot->IsEmpty());
+	TestFalse(TEXT("模型藏起來"), Slot->ItemDisplay->IsVisible());
+
+	// 做好的菜、拖把也能放；太大的東西縮進格子裡
+	Slot->SetStoredItem(E::CleaningTool);
+	const FBoxSphereBounds Bounds = Slot->ItemDisplay->Bounds;
+	TestTrue(TEXT("拖把縮到 ItemMaxSize 以內"), Bounds.BoxExtent.GetMax() * 2.f <= Slot->ItemMaxSize + 0.5f);
+	TestTrue(TEXT("模型底部放在檯面上"), FMath::Abs(Bounds.Origin.Z - Bounds.BoxExtent.Z) < 0.5f);
+
+	// 有托盤（rayyo 的 SM_Tray 上傳後自動套用）：東西放在托盤上面。這裡用 2 cm 厚的方塊代替
+	Slot->Tray->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Slot->Tray->SetRelativeScale3D(FVector(0.3f, 0.3f, 0.02f)); // 中心在原點：頂面 1 cm
+	Slot->Tray->SetRelativeLocation(FVector(0.f, 0.f, 1.f));    // 底部貼檯面：頂面 2 cm
+	Slot->SetStoredItem(E::Egg);
+	const FBoxSphereBounds OnTray = Slot->ItemDisplay->Bounds;
+	TestTrue(TEXT("有托盤：東西放在托盤上"), FMath::Abs(OnTray.Origin.Z - OnTray.BoxExtent.Z - 2.f) < 0.5f);
 	return true;
 }
 
