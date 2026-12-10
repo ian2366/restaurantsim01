@@ -24,6 +24,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 #include "Misc/Paths.h"
 
 #define NEIL_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
@@ -137,6 +138,38 @@ bool FNeilCuttingBoardTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilAutoPickTest, "Restaurant.Neil.AutoPick", NEIL_TEST_FLAGS)
+bool FNeilAutoPickTest::RunTest(const FString& Parameters)
+{
+	// 手上選的不是蔥：砧板自己到物品欄找蔥那一格來切；沒有蔥就提示「需要蔥」
+	FTestWorld W;
+	AFoodProcessorStation* Board = W.Spawn<AFoodProcessorStation>();
+	Board->Kind = EFoodProcessKind::Chop;
+	Board->ActionsRequired = 3;
+	APawn* Pawn = W.World->SpawnActor<APawn>();
+	URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Pawn);
+	Inventory->RegisterComponent();
+
+	TestFalse(TEXT("No scallion anywhere: cannot chop"), IRestaurantInteractable::Execute_CanInteract(Board, Pawn, E::None));
+	const FString Need = IRestaurantInteractable::Execute_GetInteractionText(Board, Pawn, E::None).ToString();
+	TestTrue(TEXT("Hint says what is needed"), Need.StartsWith(TEXT("需要")) && Need.Contains(UEnum::GetDisplayValueAsText(E::Scallion).ToString()));
+
+	Inventory->AddItem(E::Egg);      // 第 0 格（選中）
+	Inventory->AddItem(E::Scallion); // 第 1 格
+	Inventory->SetSelectedSlot(0);
+	TestTrue(TEXT("Holding egg but scallion in inventory: can chop"), IRestaurantInteractable::Execute_CanInteract(Board, Pawn, E::Egg));
+	TestEqual(TEXT("Chop 1 returns the egg unchanged"), Name(IRestaurantInteractable::Execute_Interact(Board, Pawn, E::Egg)), Name(E::Egg));
+	TestEqual(TEXT("Scallion slot gets selected"), Inventory->GetSelectedSlot(), 1);
+	TestEqual(TEXT("Chopping that scallion"), Name(Board->GetInProgressItem()), Name(E::Scallion));
+	IRestaurantInteractable::Execute_Interact(Board, Pawn, E::Egg);
+	IRestaurantInteractable::Execute_Interact(Board, Pawn, E::Egg);
+	TestEqual(TEXT("Egg slot untouched"), Name(Inventory->GetItemAt(0)), Name(E::Egg));
+	TestEqual(TEXT("Scallion slot became chopped scallion"), Name(Inventory->GetItemAt(1)), Name(E::ChoppedScallion));
+	FTestWorld::TickActor(Board, 1.5f, 90);
+	TestTrue(TEXT("Holding scallion still works directly"), IRestaurantInteractable::Execute_CanInteract(Board, nullptr, E::Scallion));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilSinkTest, "Restaurant.Neil.Sink", NEIL_TEST_FLAGS)
 bool FNeilSinkTest::RunTest(const FString& Parameters)
 {
@@ -175,6 +208,13 @@ bool FNeilAssemblyTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Egg fried rice assembled"), Name(Station->GetReadyDish()), Name(E::EggFriedRice));
 	TestEqual(TEXT("Ingredients consumed"), Station->GetContents().Num(), 0);
 	TestFalse(TEXT("Cannot add while dish is waiting"), Station->CanAccept(E::Egg));
+	// 合成動畫（2 秒）播完才能拿
+	TestTrue(TEXT("Combine animation playing"), Station->IsCombining());
+	TestFalse(TEXT("Cannot take while combining"), IRestaurantInteractable::Execute_CanInteract(Station, nullptr, E::None));
+	TestEqual(TEXT("Interact while combining does nothing"), Name(IRestaurantInteractable::Execute_Interact(Station, nullptr, E::None)), Name(E::None));
+	TestEqual(TEXT("Dish still there after blocked take"), Name(Station->GetReadyDish()), Name(E::EggFriedRice));
+	FTestWorld::TickActor(Station, Station->CombineDuration + 0.1f, 40);
+	TestFalse(TEXT("Combine finished"), Station->IsCombining());
 	TestEqual(TEXT("Take the dish"), Name(IRestaurantInteractable::Execute_Interact(Station, nullptr, E::None)), Name(E::EggFriedRice));
 	TestEqual(TEXT("Dish gone after taking"), Name(Station->GetReadyDish()), Name(E::None));
 
@@ -188,8 +228,9 @@ bool FNeilAssemblyTest::RunTest(const FString& Parameters)
 	IRestaurantInteractable::Execute_Interact(Station, nullptr, E::WashedVegetable);
 	TestEqual(TEXT("Salad assembled from 2 items"), Name(Station->GetReadyDish()), Name(E::Salad));
 
-	FTestWorld::TickActor(Station, 0.5f);
-	TestFalse(TEXT("Assembly stops ticking after the pop"), Station->IsActorTickEnabled());
+	FTestWorld::TickActor(Station, Station->CombineDuration + 1.f, 60);
+	TestFalse(TEXT("Assembly stops ticking after the animation"), Station->IsActorTickEnabled());
+	TestEqual(TEXT("No sparks left"), Station->GetVisibleSparkCount(), 0);
 	return true;
 }
 
@@ -447,17 +488,29 @@ bool FNeilBoardBlueprintTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Knife exists"), Blade)) return false;
 	const float BladeZ = Blade->GetRelativeLocation().Z;
 
-	// 第 1 刀：蔥出現（rayyo 的模型），刀剁下去，旁邊出現一點蔥末
+	// 第 1 下：蔥出現（rayyo 的模型），刀連剁好幾刀、一路往前推，切下的蔥花片留在砧板上
+	const int32 N = Board->ChopsPerAction;
+	TestTrue(TEXT("Board chops in bursts (like the reference video)"), N > 1);
+	TestTrue(TEXT("Board cuts ring slices"), Board->SlicesPerChop > 0);
+	const FVector BladeStart = Blade->GetRelativeLocation();
 	IRestaurantInteractable::Execute_Interact(Board, nullptr, E::Scallion);
 	TestTrue(TEXT("Scallion on board while chopping"), Board->ItemDisplay->IsVisible());
 	TestTrue(TEXT("Scallion uses the art mesh"), Board->ItemDisplay->GetStaticMesh() == UNeilItemVisuals::GetItemMesh(E::Scallion));
 	const FVector FullScale = Board->ItemDisplay->GetRelativeScale3D();
-	FTestWorld::TickActor(Board, Board->ActionAnimDuration * 0.5f, 1);
-	TestTrue(TEXT("Knife goes down mid-chop"), Blade->GetRelativeLocation().Z < BladeZ - 3.f);
-	TestTrue(TEXT("Chopped pile appears after the first cut"), Board->ResultPile->IsVisible());
+	FTestWorld::TickActor(Board, Board->ActionAnimDuration * (Board->ImpactTime + 0.03f) / N, 4);
+	TestTrue(TEXT("Knife goes down on the first chop"), Blade->GetRelativeLocation().Z < BladeZ - 3.f);
+	TestEqual(TEXT("First chop counted"), Board->GetShownChops(), 1);
+	TestTrue(TEXT("A ring slice is cut on the first chop"), Board->GetSliceCount() >= 1);
+	TestTrue(TEXT("Impact lines on each chop"), Board->ImpactLineCount > 0 && Board->ImpactLineMaterial != nullptr);
+	FTestWorld::TickActor(Board, Board->ActionAnimDuration * 0.5f, 30);
+	TestTrue(TEXT("Several chops by mid-press"), Board->GetShownChops() >= N / 2);
 	FTestWorld::TickActor(Board, 1.5f, 90);
-	TestTrue(TEXT("Knife back up after chop"), FMath::IsNearlyEqual(Blade->GetRelativeLocation().Z, BladeZ, 0.01f));
-	TestTrue(TEXT("Scallion gets shorter"), Board->ItemDisplay->GetRelativeScale3D().Y < FullScale.Y * 0.9f);
+	TestEqual(TEXT("All chops of the press done"), Board->GetShownChops(), N);
+	TestEqual(TEXT("One slice pile per chop stays on the board"), Board->GetSliceCount(), N * Board->SlicesPerChop);
+	TestFalse(TEXT("Old pile mesh hidden (slices are the pile)"), Board->ResultPile->IsVisible());
+	TestTrue(TEXT("Knife back up after chop"), FMath::IsNearlyEqual(Blade->GetRelativeLocation().Z, BladeZ, 0.05f));
+	TestTrue(TEXT("Knife moved along the scallion"), FVector::Dist2D(Blade->GetRelativeLocation(), BladeStart) > 1.f);
+	TestTrue(TEXT("Scallion gets shorter"), Board->ItemDisplay->GetRelativeScale3D().GetMin() < FullScale.GetMin() * 0.95f);
 	TestFalse(TEXT("Board stops ticking when idle"), Board->IsActorTickEnabled());
 
 	// 第 3 刀：馬上給蔥末，但蔥要等刀落下才消失，成品飛出來
@@ -467,6 +520,7 @@ bool FNeilBoardBlueprintTest::RunTest(const FString& Parameters)
 	FTestWorld::TickActor(Board, 1.5f, 90);
 	TestFalse(TEXT("Scallion gone when done"), Board->ItemDisplay->IsVisible());
 	TestFalse(TEXT("Pile gone when done"), Board->ResultPile->IsVisible());
+	TestEqual(TEXT("Slices cleared when done"), Board->GetSliceCount(), 0);
 	int32 Flyouts = 0;
 	for (TActorIterator<AItemFlyout> It(W.World); It; ++It)
 	{
@@ -584,12 +638,39 @@ bool FNeilAssemblyBlueprintTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Egg shown in slot 0"), Station->IngredientDisplay0->IsVisible() && Station->IngredientDisplay0->GetStaticMesh() != nullptr);
 	TestFalse(TEXT("Slot 1 still empty"), Station->IngredientDisplay1->IsVisible());
 	IRestaurantInteractable::Execute_Interact(Station, nullptr, E::ChoppedScallion);
+	const FVector Slot0Start = Station->IngredientDisplay0->GetComponentLocation();
 	IRestaurantInteractable::Execute_Interact(Station, nullptr, E::Rice);
+
+	// 合成動畫：食材飄起來繞圈 → 金光爆開 → 碗和菜彈出來
+	TestNotNull(TEXT("Glow material set (M_Neil_GoldGlow)"), Station->GlowMaterial.Get());
+	TestTrue(TEXT("Combining right after the last ingredient"), Station->IsCombining());
+	TestFalse(TEXT("Dish hidden until the flash"), Station->DishDisplay->IsVisible());
+	TestTrue(TEXT("Ingredients still shown at the start"), Station->IngredientDisplay0->IsVisible() && Station->IngredientDisplay2->IsVisible());
+	TestEqual(TEXT("Ready dish already decided"), Name(Station->GetReadyDish()), Name(E::EggFriedRice));
+
+	const float D = Station->CombineDuration;
+	FTestWorld::TickActor(Station, D * 0.4f, 32);
+	const FVector Center = Station->DishDisplay->GetComponentLocation() + FVector(0, 0, Station->CombineOrbitHeight);
+	const FVector Slot0Mid = Station->IngredientDisplay0->GetComponentLocation();
+	TestTrue(TEXT("Ingredient lifted while orbiting"), Slot0Mid.Z > Slot0Start.Z + 5.f);
+	TestTrue(TEXT("Ingredient orbits near the center"), FVector::Dist2D(Slot0Mid, Center) < Station->CombineOrbitRadius + 2.f);
+	TestTrue(TEXT("Golden trail sparks"), Station->GetVisibleSparkCount() >= 6);
+	TestFalse(TEXT("No flash yet"), Station->Flash->IsVisible());
+
+	FTestWorld::TickActor(Station, D * 0.35f, 28); // 0.75 D
+	TestTrue(TEXT("Flash at the merge"), Station->Flash->IsVisible());
+	TestEqual(TEXT("Rays burst out"), Station->GetVisibleRayCount(), 8);
+
+	FTestWorld::TickActor(Station, D * 0.3f, 24); // 1.05 D
+	TestFalse(TEXT("Combine done"), Station->IsCombining());
 	TestTrue(TEXT("Dish shown"), Station->DishDisplay->IsVisible());
+	TestTrue(TEXT("Dish back to normal size"), Station->DishDisplay->GetRelativeScale3D().Equals(Station->ItemLooks[E::EggFriedRice].Scale, 0.001f));
 	// rayyo 的菜只有食物（#6），要裝在碗裡，跟客人桌上看到的一樣
 	TestTrue(TEXT("Dish sits in a bowl"), Station->DishBowl->IsVisible() && Station->DishBowl->GetStaticMesh() != nullptr);
 	TestFalse(TEXT("Ingredients hidden after assembling"), Station->IngredientDisplay0->IsVisible());
+	TestFalse(TEXT("Flash gone"), Station->Flash->IsVisible() || Station->GetVisibleRayCount() > 0);
 	FTestWorld::TickActor(Station, 1.f);
+	TestEqual(TEXT("Sparks faded"), Station->GetVisibleSparkCount(), 0);
 	TestEqual(TEXT("Taken dish"), Name(IRestaurantInteractable::Execute_Interact(Station, nullptr, E::None)), Name(E::EggFriedRice));
 	TestFalse(TEXT("Dish hidden after taking"), Station->DishDisplay->IsVisible());
 	TestFalse(TEXT("Bowl hidden after taking"), Station->DishBowl->IsVisible());
@@ -627,21 +708,86 @@ bool FNeilStainBlueprintTest::RunTest(const FString& Parameters)
 	USceneComponent* Poof = FindComp(Stain, TEXT("FX_PoofSmoke"));
 	USceneComponent* Sparkle = FindComp(Stain, TEXT("FX_Sparkle"));
 	if (!TestNotNull(TEXT("FX_Splat exists"), Splat) || !TestNotNull(TEXT("FX_PoofSmoke exists"), Poof) || !TestNotNull(TEXT("FX_Sparkle exists"), Sparkle)) return false;
-	TestTrue(TEXT("Splat plays on spawn"), Splat->IsActive());
+	// 2026-12-10 改成番茄醬：不播 NS_BloodSplat（會噴一圈小紅點），一灘用 neil 的 M_Neil_Ketchup
+	TestFalse(TEXT("No red-dot splat particles"), Splat->IsActive());
+	UMaterialInterface* PoolMat = Pool->GetMaterial(0);
+	TestTrue(TEXT("Pool uses the ketchup material"), PoolMat && PoolMat->GetMaterial() && PoolMat->GetMaterial()->GetName() == TEXT("M_Neil_Ketchup"));
+	for (UMaterialInterface* M : Stain->StainMaterials)
+	{
+		TestTrue(TEXT("Every stain shape is ketchup"), M && M->GetMaterial() && M->GetMaterial()->GetName() == TEXT("M_Neil_Ketchup"));
+	}
+
+	// 「啪」一下噴出來：剛生成很小，0.3 秒後回到原本大小
+	const FVector PoolBase(1.5f, 1.5f, 1.f);
+	TestTrue(TEXT("Ketchup starts small"), Pool->GetRelativeScale3D().X < PoolBase.X * 0.3f);
+	TestTrue(TEXT("Splatting"), Stain->IsSplatting());
+
+	// 番茄醬從身上噴出來：一坨一坨在空中，落地後併進那一灘（地上不留小點點）
+	TArray<UStaticMeshComponent*> Blobs;
+	for (int32 i = 0; i < 8; ++i)
+	{
+		if (UStaticMeshComponent* B = Cast<UStaticMeshComponent>(FindComp(Stain, *FString::Printf(TEXT("SquirtBlob%d"), i))))
+		{
+			Blobs.Add(B);
+		}
+	}
+	TestEqual(TEXT("8 squirt blobs prepared"), Blobs.Num(), 8);
+	TestTrue(TEXT("Blobs have no collision"), Blobs.Num() > 0 && Blobs[0]->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	FTestWorld::TickActor(Stain, 0.1f, 2);
+	int32 InAir = 0;
+	for (UStaticMeshComponent* B : Blobs)
+	{
+		InAir += (B->IsVisible() && B->GetRelativeLocation().Z > 20.f) ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("Blobs in the air at 0.1 s: %d"), InAir));
+	TestTrue(TEXT("Ketchup squirts through the air"), InAir >= 2);
+	TestTrue(TEXT("Puddle waits for the first blob to land"), Pool->GetRelativeScale3D().X < PoolBase.X * 0.1f);
+	FTestWorld::TickActor(Stain, 0.6f, 12);
+	TestFalse(TEXT("Splat finished"), Stain->IsSplatting());
+	AddInfo(FString::Printf(TEXT("Pool scale %s"), *Pool->GetRelativeScale3D().ToString()));
+	TestTrue(TEXT("Ketchup back to full size"), Pool->GetRelativeScale3D().Equals(PoolBase, 0.01f));
+	int32 Left = 0;
+	for (UStaticMeshComponent* B : Blobs)
+	{
+		Left += B->IsVisible() ? 1 : 0;
+	}
+	TestEqual(TEXT("No blobs left lying around (no dots)"), Left, 0);
 	TestFalse(TEXT("Poof waits"), Poof->IsActive());
 	TestFalse(TEXT("Sparkle waits for cleaning"), Sparkle->IsActive());
-	AddInfo(FString::Printf(TEXT("Stain scale %s, splat scale %s, abs %d"), *Stain->GetActorScale3D().ToString(), *Splat->GetComponentScale().ToString(), Splat->IsUsingAbsoluteScale()));
-	TestTrue(TEXT("FX ignore the stain's random scale"), Splat->GetComponentScale().Equals(FVector::OneVector, 0.01));
-	FTestWorld::TickActor(Stain, 1.9f, 19);
+	AddInfo(FString::Printf(TEXT("Stain scale %s, poof scale %s, abs %d"), *Stain->GetActorScale3D().ToString(), *Poof->GetComponentScale().ToString(), Poof->IsUsingAbsoluteScale()));
+	TestTrue(TEXT("FX ignore the stain's random scale"), Poof->GetComponentScale().Equals(FVector::OneVector, 0.01));
+	FTestWorld::TickActor(Stain, 1.3f, 13);
 	TestTrue(TEXT("Poof plays after PoofDelay"), Poof->IsActive());
 
 	IRestaurantInteractable::Execute_Interact(Stain, nullptr, E::CleaningTool);
 	TestTrue(TEXT("Sparkle plays when cleaning starts"), Sparkle->IsActive());
-	FTestWorld::TickActor(Stain, 0.7f, 7);
+
+	// 拖地動畫（參考影片 Hands_sweeping_kitchen_floor）：拖把左右來回拖 5 排，拖過的地方濕亮、冒泡泡、閃星星
+	TestTrue(TEXT("Mop mesh set (SM_Mop)"), Stain->Mop && Stain->Mop->GetStaticMesh() != nullptr);
+	TestTrue(TEXT("Wet / sparkle / bubble materials set"), Stain->WetMaterial && Stain->SparkleMaterial && Stain->BubbleMaterial);
+	TestTrue(TEXT("Mopping"), Stain->IsMopping());
+	const float StrokeEnd = Stain->MopInTime + Stain->MopStrokeTime;
+	FTestWorld::TickActor(Stain, Stain->MopInTime + Stain->MopStrokeTime * 0.5f, 20);
+	const FVector Head1 = Stain->Mop->GetComponentLocation();
+	TestTrue(TEXT("Mop visible while mopping"), Stain->Mop->IsVisible());
+	TestTrue(TEXT("Mop head on the floor"), FMath::Abs(Head1.Z - Stain->GetActorLocation().Z) < 3.f);
+	TestTrue(TEXT("Mop handle leans (not upright)"), Stain->Mop->GetUpVector().Z < 0.9f && Stain->Mop->GetUpVector().Z > 0.2f);
+	TestTrue(TEXT("Halfway through the strokes"), FMath::IsNearlyEqual(Stain->GetMopProgress(), 0.5f, 0.05f));
+	TestTrue(TEXT("Wet floor shows where mopped"), Stain->WetSheen->IsVisible());
+	TestTrue(TEXT("Ketchup still there halfway"), Pool->IsVisible() && !Stain->IsCleaned());
+	TestTrue(TEXT("Bubbles from the mop"), Stain->GetVisibleBubbleCount() >= 3);
+	TestTrue(TEXT("Sparkles on the clean part"), Stain->GetVisibleSparkleCount() >= 1);
+	FTestWorld::TickActor(Stain, 0.15f, 3);
+	TestTrue(TEXT("Mop moves side to side"), FVector::Dist(Stain->Mop->GetComponentLocation(), Head1) > 3.f);
+
+	FTestWorld::TickActor(Stain, StrokeEnd - (Stain->MopInTime + Stain->MopStrokeTime * 0.5f) - 0.15f + 0.05f, 10);
 	TestTrue(TEXT("Stain itself is cleaned"), IsValid(Stain) && Stain->IsCleaned());
 	TestFalse(TEXT("Cleaned stain is hidden"), Pool->IsVisible());
-	TestTrue(TEXT("Actor waits for the sparkle"), IsValid(Stain));
-	FTestWorld::TickActor(Stain, 0.8f, 8);
+	TestTrue(TEXT("Wet floor still shining"), Stain->WetSheen->IsVisible());
+	TestTrue(TEXT("Actor waits for the mop / wet floor / sparkle"), IsValid(Stain));
+	FTestWorld::TickActor(Stain, Stain->MopOutTime + 0.05f, 6);
+	TestFalse(TEXT("Mop put away"), Stain->Mop->IsVisible());
+	FTestWorld::TickActor(Stain, Stain->WetHoldTime + Stain->WetFadeTime + 0.8f, 30);
 	TestFalse(TEXT("Cleaned stain is gone after the FX tail"), IsValid(Stain));
 	return true;
 }
@@ -659,8 +805,8 @@ namespace NeilTests
 	}
 }
 
-// 2026-12-10 neil 的影片：客人坐著被打倒，血漬生在半空（座位高度），只看到血滴掉在地上；
-// 浮空的血漬又卡住玩家的身體，走不動。血漬要自己貼到地板（跳過凳子），而且不能擋人。
+// 2026-12-10 neil 的影片：客人坐著被打倒，血漬生在半空（座位高度），浮空的血漬又卡住玩家的身體，走不動。
+// 同一天晚上改成：坐著被打倒 → 地板一大灘＋凳面一小灘（縮到放得下、不噴周圍小醬滴）；站著 → 只有地板。都不能擋人。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilStainFloorTest, "Restaurant.Neil.Blueprint.BloodStainFloor", NEIL_TEST_FLAGS)
 bool FNeilStainFloorTest::RunTest(const FString& Parameters)
 {
@@ -670,13 +816,46 @@ bool FNeilStainFloorTest::RunTest(const FString& Parameters)
 
 	UClass* Class = LoadClass<ABloodStain>(nullptr, TEXT("/Game/Interaction/BP_BloodStain.BP_BloodStain_C"));
 	if (!TestNotNull(TEXT("BP_BloodStain loads"), Class)) return false;
-	const FVector SpawnAt(5.f, 5.f, 70.f); // 坐著的客人膠囊底部：凳子上方
+	// 坐著被打倒時 ian 給的生成點其實在地板附近（2026-12-10 log：Z 2），XY 在凳子正上方。
+	// 之前從 +30 往下找，起點在實心凳子裡 → 番茄醬被放進凳子內部、看不到（neil 影片 18-54-19）。
+	const FVector SpawnAt(5.f, 5.f, 2.f);
 	ABloodStain* Stain = W.World->SpawnActor<ABloodStain>(Class, SpawnAt, FRotator::ZeroRotator);
 	if (!TestNotNull(TEXT("Stain spawned"), Stain)) return false;
 
-	AddInfo(FString::Printf(TEXT("Floor %.0f, stool %.0f, stain Z %.1f"), FloorTop, StoolTop, Stain->GetActorLocation().Z));
-	TestTrue(TEXT("Stain lands on the floor, not on the stool or in the air"), FMath::Abs(Stain->GetActorLocation().Z - FloorTop) < 2.f);
+	AddInfo(FString::Printf(TEXT("Floor %.0f, stool %.0f, stain Z %.1f, scale %.2f"), FloorTop, StoolTop, Stain->GetActorLocation().Z, Stain->GetActorScale3D().X));
+	// 2026-12-10 晚 neil：「正常人流血應該噴的到處都是」→ 坐著也一定有地板那一大灘，凳面上再一小灘
+	TestTrue(TEXT("Seated: floor ketchup still on the floor"), Stain->IsOnSeat() && FMath::Abs(Stain->GetActorLocation().Z - FloorTop) < 2.f);
 	TestTrue(TEXT("Stain keeps its X/Y"), FVector2D(Stain->GetActorLocation()).Equals(FVector2D(SpawnAt), 0.01f));
+	UStaticMeshComponent* SeatPool = Stain->SeatPool;
+	if (!TestNotNull(TEXT("SeatPool exists"), SeatPool)) return false;
+	AddInfo(FString::Printf(TEXT("Seat pool Z %.1f, scale %s"), SeatPool->GetComponentLocation().Z, *SeatPool->GetComponentScale().ToString()));
+	TestTrue(TEXT("Seated: a second puddle on the seat"), SeatPool->IsVisible() && FMath::Abs(SeatPool->GetComponentLocation().Z - StoolTop) < 2.f);
+	// 凳子半徑 20 cm → 凳面那灘（含尖角，平面 150 cm 時約 StainRadius）要縮到差不多放得下
+	TestTrue(TEXT("Seat puddle shrunk to fit the seat"), SeatPool->GetComponentScale().X / 1.5f * Stain->StainRadius < 20.f * 1.1f * Stain->RandomScaleRange.Y + 0.5f);
+	UMaterialInstanceDynamic* SeatMID = Cast<UMaterialInstanceDynamic>(SeatPool->GetMaterial(0));
+	float Spatter = -1.f;
+	TestTrue(TEXT("Seat puddle has no spatter drops floating beside the seat"), SeatMID && SeatMID->GetScalarParameterValue(FName(TEXT("Spatter")), Spatter) && Spatter == 0.f);
+	UStaticMeshComponent* FloorPool = Cast<UStaticMeshComponent>(FindComp(Stain, TEXT("Pool")));
+	UMaterialInstanceDynamic* FloorMID = FloorPool ? Cast<UMaterialInstanceDynamic>(FloorPool->GetMaterial(0)) : nullptr;
+	TestTrue(TEXT("Floor puddle sprays everywhere (spatter on)"), FloorMID && FloorMID->GetScalarParameterValue(FName(TEXT("Spatter")), Spatter) && Spatter == 1.f);
+
+	// 站著被打倒（凳子旁邊）：貼地板、原本大小、有周圍小醬滴
+	ABloodStain* Standing = W.World->SpawnActor<ABloodStain>(Class, FVector(120.f, 0.f, 0.f), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("Standing stain spawned"), Standing)) return false;
+	TestTrue(TEXT("Standing: ketchup on the floor"), !Standing->IsOnSeat() && FMath::Abs(Standing->GetActorLocation().Z - FloorTop) < 2.f);
+	TestTrue(TEXT("Standing: full size"), Standing->GetActorScale3D().X >= Standing->RandomScaleRange.X - 0.01f);
+	TestFalse(TEXT("Standing: no seat puddle"), Standing->SeatPool->IsVisible());
+
+	// 給 ian：番茄醬沒清掉的座位不能坐；清乾淨就可以、而且會通知
+	const FVector SeatPoint(0.f, 0.f, 70.f);
+	TestTrue(TEXT("Seat with ketchup is stained"), ABloodStain::IsSeatStained(W.World, SeatPoint));
+	TestFalse(TEXT("Seat 1 m away is not stained"), ABloodStain::IsSeatStained(W.World, SeatPoint + FVector(100.f, 0.f, 0.f)));
+	IRestaurantInteractable::Execute_Interact(Stain, nullptr, E::CleaningTool);
+	FTestWorld::TickActor(Stain, Stain->MopInTime + Stain->MopStrokeTime * 0.5f, 10);
+	TestTrue(TEXT("Seat still stained while mopping"), ABloodStain::IsSeatStained(W.World, SeatPoint));
+	FTestWorld::TickActor(Stain, Stain->MopStrokeTime * 0.5f + 0.1f, 10);
+	TestTrue(TEXT("Cleaned"), IsValid(Stain) && Stain->IsCleaned());
+	TestFalse(TEXT("Cleaned seat is free again"), ABloodStain::IsSeatStained(W.World, SeatPoint));
 
 	UStaticMeshComponent* Pool = Cast<UStaticMeshComponent>(FindComp(Stain, TEXT("Pool")));
 	if (!TestNotNull(TEXT("Pool exists"), Pool)) return false;
