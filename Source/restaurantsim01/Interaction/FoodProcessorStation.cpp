@@ -8,6 +8,7 @@
 #include "Interaction/ItemFlyout.h"
 #include "Interaction/NeilItemVisuals.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
 
 #define LOCTEXT_NAMESPACE "FoodProcessorStation"
@@ -17,9 +18,10 @@ namespace
 	const FName TagActionAnim(TEXT("ActionAnim"));
 	const FName TagDuringAction(TEXT("DuringAction"));
 	const FName TagSquash(TEXT("Squash"));
+	const FName TagStreamSource(TEXT("StreamSource"));
 	const FString WhilePrefix(TEXT("While_"));
 
-	constexpr int32 MaxDebris = 24;
+	constexpr int32 MaxDebris = 64; // 碎屑＋水流的水滴共用
 	/** 水滴落地壓扁多久 */
 	constexpr float SplatTime = 0.1f;
 	constexpr float SquashDuration = 0.22f;
@@ -65,6 +67,13 @@ void AFoodProcessorStation::BeginPlay()
 	GetComponents<USceneComponent>(Components);
 	for (USceneComponent* Comp : Components)
 	{
+		if (Comp->ComponentHasTag(TagStreamSource))
+		{
+			// 只是標記水從哪裡流到哪裡，本身不顯示（以前的圓柱水柱）
+			StreamSource = Comp;
+			Comp->SetVisibility(false, true);
+			continue;
+		}
 		if (Comp->ComponentHasTag(TagActionAnim))
 		{
 			AnimComponents.Add(Comp);
@@ -84,6 +93,14 @@ void AFoodProcessorStation::BeginPlay()
 
 	ItemDisplayBase = ItemDisplay->GetRelativeTransform();
 	ResultPileBase = ResultPile->GetRelativeTransform();
+
+	// 髒污／濕亮疊在食材模型上（水槽）
+	if (ItemOverlayMaterial)
+	{
+		OverlayMID = UMaterialInstanceDynamic::Create(ItemOverlayMaterial, this);
+		ItemDisplay->SetOverlayMaterial(OverlayMID);
+	}
+	UpdateOverlayTargets(true);
 
 	// 碎屑元件先建好重複用（世界座標，不跟著站移動）
 	for (int32 i = 0; i < MaxDebris; ++i)
@@ -146,13 +163,18 @@ FText AFoodProcessorStation::GetInteractionText_Implementation(APawn* Interactin
 
 bool AFoodProcessorStation::CanInteract_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const
 {
+	// 最後一下還在做（例如菜還在洗）：等它做完、成品飛出去才能放下一個
+	if (FinishingItem != ERestaurantItem::None)
+	{
+		return false;
+	}
 	return GetResultFor(HeldItem) != ERestaurantItem::None;
 }
 
 ERestaurantItem AFoodProcessorStation::Interact_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem)
 {
 	const ERestaurantItem Result = GetResultFor(HeldItem);
-	if (Result == ERestaurantItem::None)
+	if (Result == ERestaurantItem::None || FinishingItem != ERestaurantItem::None)
 	{
 		return HeldItem;
 	}
@@ -165,6 +187,8 @@ ERestaurantItem AFoodProcessorStation::Interact_Implementation(APawn* Interactin
 		Progress = 0;
 		ShownCuts = 0;
 		FinishingItem = ERestaurantItem::None;
+		bShowWetMesh = false;
+		UpdateOverlayTargets(true); // 新的食材：髒的、乾的
 	}
 
 	++Progress;
@@ -196,6 +220,12 @@ void AFoodProcessorStation::StartAction(bool bFinal)
 	bImpactDone = false;
 	bContactDone = false;
 	bFinalAction = bFinal;
+	ActionStartDone = ActionsRequired > 0 ? static_cast<float>(bFinal ? ActionsRequired - 1 : Progress - 1) / ActionsRequired : 0.f;
+	if (StreamSource && StreamDropsPerSecond > 0.f)
+	{
+		bStreamOn = true;
+		StreamAccum = 1.f; // 一開始馬上有水
+	}
 	for (USceneComponent* Comp : DuringActionComponents)
 	{
 		if (Comp)
@@ -255,6 +285,8 @@ void AFoodProcessorStation::OnImpact()
 		ShownCuts = Progress;
 	}
 
+	UpdateOverlayTargets(false); // 沖到水：髒污開始淡掉、菜變濕
+
 	SpawnDebris(bFinalAction ? DebrisPerAction * 2 : DebrisPerAction);
 
 	if (bFinalAction)
@@ -269,6 +301,8 @@ void AFoodProcessorStation::OnImpact()
 		}
 		FinishingItem = ERestaurantItem::None;
 		ShownCuts = 0;
+		bShowWetMesh = false;
+		UpdateOverlayTargets(true);
 		RefreshWhileVisibility();
 		RefreshItemDisplay();
 		UNeilItemVisuals::PlaySound(this, CompleteSound, From, 0.04f);
@@ -305,6 +339,10 @@ void AFoodProcessorStation::Tick(float DeltaSeconds)
 			const float U = FMath::Clamp((T - ContactTime) / FMath::Max(ImpactTime - ContactTime, KINDA_SMALL_NUMBER), 0.f, 1.f);
 			CurrentSquash = 0.6f * U;
 		}
+		if (!bImpactDone)
+		{
+			UpdateOverlayDuringAction(T);
+		}
 		if (!bImpactDone && T >= ImpactTime)
 		{
 			OnImpact();
@@ -317,6 +355,20 @@ void AFoodProcessorStation::Tick(float DeltaSeconds)
 			AnimTime = -1.f;
 			ApplyAnim(0.f);
 			UpdateItemTransforms(1.f);
+			HoldLeft = DuringActionHold; // 水再流一下；0 = 馬上收（砧板）
+		}
+		else
+		{
+			bBusy = true;
+		}
+	}
+
+	if (AnimTime < 0.f && HoldLeft >= 0.f)
+	{
+		HoldLeft -= DeltaSeconds;
+		if (HoldLeft < 0.f)
+		{
+			bStreamOn = false;
 			for (USceneComponent* Comp : DuringActionComponents)
 			{
 				if (Comp)
@@ -360,6 +412,23 @@ void AFoodProcessorStation::Tick(float DeltaSeconds)
 		}
 	}
 
+	if (TickOverlay(DeltaSeconds))
+	{
+		bBusy = true;
+	}
+
+	if (bStreamOn)
+	{
+		StreamClock += DeltaSeconds;
+		StreamAccum += DeltaSeconds * StreamDropsPerSecond;
+		while (StreamAccum >= 1.f)
+		{
+			SpawnStreamDrop();
+			StreamAccum -= 1.f;
+		}
+		bBusy = true;
+	}
+
 	TickDebris(DeltaSeconds);
 	for (const FDebris& D : Debris)
 	{
@@ -399,7 +468,7 @@ void AFoodProcessorStation::UpdateItemTransforms(float T)
 	// Impact 後跳一下；整個動作期間照 ItemWobble 翻動
 	const float AfterImpact = bImpactDone && ImpactTime < 1.f ? (T - ImpactTime) / (1.f - ImpactTime) : 0.f;
 	const float Hop = bImpactDone ? ItemHop * FMath::Sin(FMath::Clamp(AfterImpact, 0.f, 1.f) * PI) : 0.f;
-	const float Wobble = FMath::Sin(T * 2.f * PI);
+	const float Wobble = FMath::Sin(T * 2.f * PI * ItemWobbleCycles);
 
 	FVector Loc = ItemDisplayBase.GetLocation();
 	FRotator Rot = ItemDisplayBase.Rotator() + ItemWobble * Wobble;
@@ -429,6 +498,49 @@ void AFoodProcessorStation::UpdateItemTransforms(float T)
 	ItemDisplay->SetRelativeScale3D(Scale);
 }
 
+void AFoodProcessorStation::UpdateOverlayTargets(bool bSnap)
+{
+	const float Done = ActionsRequired > 0 ? FMath::Clamp(static_cast<float>(ShownCuts) / ActionsRequired, 0.f, 1.f) : 0.f;
+	TargetDirt = 1.f - Done;
+	TargetWet = ShownCuts > 0 ? 1.f : 0.f;
+	if (bSnap)
+	{
+		ItemDirt = TargetDirt;
+		ItemWet = TargetWet;
+		ApplyOverlayParams();
+	}
+	else
+	{
+		SetActorTickEnabled(true);
+	}
+}
+
+bool AFoodProcessorStation::TickOverlay(float DeltaSeconds)
+{
+	if (ItemDirt == TargetDirt && ItemWet == TargetWet)
+	{
+		return false;
+	}
+	ItemDirt = FMath::FInterpConstantTo(ItemDirt, TargetDirt, DeltaSeconds, OverlayFadeSpeed);
+	ItemWet = FMath::FInterpConstantTo(ItemWet, TargetWet, DeltaSeconds, OverlayFadeSpeed * 2.f);
+	ApplyOverlayParams();
+	return ItemDirt != TargetDirt || ItemWet != TargetWet;
+}
+
+void AFoodProcessorStation::ApplyOverlayParams()
+{
+	if (OverlayMID)
+	{
+		static const FName DirtParam(TEXT("Dirt"));
+		static const FName WetParam(TEXT("Wet"));
+		OverlayMID->SetScalarParameterValue(DirtParam, ItemDirt);
+		OverlayMID->SetScalarParameterValue(WetParam, ItemWet);
+		// 沖乾淨的部分變得鮮豔有光澤（濕了才開始）
+		static const FName FreshParam(TEXT("Fresh"));
+		OverlayMID->SetScalarParameterValue(FreshParam, ItemWet * (1.f - ItemDirt));
+	}
+}
+
 void AFoodProcessorStation::RefreshItemDisplay()
 {
 	const ERestaurantItem Shown = FinishingItem != ERestaurantItem::None ? FinishingItem : InProgressItem;
@@ -440,7 +552,21 @@ void AFoodProcessorStation::RefreshItemDisplay()
 	}
 
 	ItemDisplay->SetRelativeTransform(ItemDisplayBase);
-	UNeilItemVisuals::ApplyItemMesh(ItemDisplay, Shown, ItemDisplaySize);
+	// 水槽：沖到水之後就換成帶水珠的「洗過的菜」模型
+	ERestaurantItem MeshItem = Shown;
+	if (bShowResultMeshAfterFirstAction && (ShownCuts > 0 || bShowWetMesh))
+	{
+		const ERestaurantItem Result = GetResultFor(Shown);
+		if (Result != ERestaurantItem::None)
+		{
+			MeshItem = Result;
+		}
+	}
+	UNeilItemVisuals::ApplyItemMesh(ItemDisplay, MeshItem, ItemDisplaySize);
+	if (OverlayMID)
+	{
+		ItemDisplay->SetOverlayMaterial(OverlayMID); // 站自己控制髒污／濕亮／新鮮
+	}
 	UpdateItemTransforms(AnimTime >= 0.f ? FMath::Clamp(AnimTime / ActionAnimDuration, 0.f, 1.f) : 1.f);
 
 	// 成品堆：切越多刀越大，第一刀之前不出現
@@ -495,6 +621,9 @@ void AFoodProcessorStation::SpawnDebris(int32 Count)
 		D.Scale = Scale * FMath::FRandRange(0.7f, 1.2f);
 		D.FloorZ = FloorZ;
 		D.Splat = 0.f;
+		D.Stretch = DebrisStretch;
+		D.SpeedRef = FMath::Max(DebrisSpeed, 1.f);
+		D.bStream = false;
 		Comp->SetWorldLocationAndRotation(Origin + Dir * 2.f, FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), 0.f));
 		Comp->SetWorldScale3D(D.Scale);
 		Comp->SetVisibility(true);
@@ -520,7 +649,19 @@ void AFoodProcessorStation::TickDebris(float DeltaSeconds)
 		}
 		D.Velocity.Z -= DebrisGravity * DeltaSeconds;
 		FVector Loc = Comp->GetComponentLocation() + D.Velocity * DeltaSeconds;
-		if (Loc.Z < D.FloorZ && D.Velocity.Z < 0.f)
+		if (Loc.Z < D.FloorZ && D.Velocity.Z < 0.f && D.bStream)
+		{
+			// 水流打到菜（或水槽底）：濺開成幾顆小水花
+			D.bStream = false;
+			Loc.Z = D.FloorZ;
+			const FVector Dir = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal();
+			D.Velocity = Dir * FMath::FRandRange(25.f, 55.f) + FVector(0.f, 0.f, FMath::FRandRange(30.f, 60.f));
+			D.MaxLife = FMath::FRandRange(0.15f, 0.25f);
+			D.Life = D.MaxLife;
+			D.Scale *= 0.6f;
+			D.Splat = SplatTime;
+		}
+		else if (Loc.Z < D.FloorZ && D.Velocity.Z < 0.f)
 		{
 			// 落到檯面彈一下
 			Loc.Z = D.FloorZ;
@@ -531,10 +672,10 @@ void AFoodProcessorStation::TickDebris(float DeltaSeconds)
 			D.Splat = SplatTime;
 		}
 		const float Fade = FMath::Clamp(D.Life / (D.MaxLife * 0.3f), 0.f, 1.f); // 最後 30% 縮小消失
-		if (DebrisStretch > 0.f)
+		if (D.Stretch > 0.f)
 		{
 			// 水滴：沿速度方向拉長（體積不變），落地那一下壓扁
-			float Stretch = 1.f + DebrisStretch * FMath::Min(D.Velocity.Size() / FMath::Max(DebrisSpeed, 1.f), 1.5f);
+			float Stretch = 1.f + D.Stretch * FMath::Min(D.Velocity.Size() / D.SpeedRef, 1.5f);
 			FVector Axis = D.Velocity.GetSafeNormal(UE_SMALL_NUMBER, FVector::UpVector);
 			if (D.Splat > 0.f)
 			{
@@ -551,6 +692,88 @@ void AFoodProcessorStation::TickDebris(float DeltaSeconds)
 			Comp->SetWorldLocationAndRotation(Loc, Comp->GetComponentRotation() + D.Spin * DeltaSeconds);
 			Comp->SetWorldScale3D(D.Scale * Fade);
 		}
+	}
+}
+
+void AFoodProcessorStation::SpawnStreamDrop()
+{
+	UStaticMesh* Mesh = StreamMesh ? StreamMesh.Get() : DebrisMesh.Get();
+	if (!Mesh || !StreamSource)
+	{
+		return;
+	}
+	for (int32 i = 0; i < DebrisComponents.Num(); ++i)
+	{
+		FDebris& D = Debris[i];
+		if (D.Life > 0.f)
+		{
+			continue;
+		}
+		const FBoxSphereBounds& B = StreamSource->Bounds;
+		// 水流慢慢左右晃，加一點亂數，看起來是流動的水而不是一根棍子
+		const FVector Sway(
+			StreamSway * FMath::Sin(StreamClock * 7.f) + FMath::FRandRange(-0.15f, 0.15f),
+			StreamSway * 0.6f * FMath::Cos(StreamClock * 5.3f) + FMath::FRandRange(-0.15f, 0.15f),
+			0.f);
+		const FVector Top = B.Origin + FVector(0.f, 0.f, B.BoxExtent.Z) + Sway;
+		float FloorZ = B.Origin.Z - B.BoxExtent.Z;
+		if (ItemDisplay->IsVisible())
+		{
+			// 打在菜上（菜頂往下一點，看起來是淋在菜身上）
+			FloorZ = FMath::Max(FloorZ, ItemDisplay->Bounds.Origin.Z + ItemDisplay->Bounds.BoxExtent.Z * 0.5f);
+		}
+
+		UStaticMeshComponent* Comp = DebrisComponents[i];
+		Comp->SetStaticMesh(Mesh);
+		Comp->EmptyOverrideMaterials();
+		if (UMaterialInterface* Mat = StreamMaterial ? StreamMaterial.Get() : DebrisMaterial.Get())
+		{
+			for (int32 m = 0; m < Comp->GetNumMaterials(); ++m)
+			{
+				Comp->SetMaterial(m, Mat);
+			}
+		}
+		D.Velocity = FVector(0.f, 0.f, -StreamSpeed);
+		D.Spin = FRotator::ZeroRotator;
+		D.MaxLife = 2.f; // 打到東西就會換成水花
+		D.Life = D.MaxLife;
+		D.Scale = FVector(UNeilItemVisuals::GetFitScale(Mesh, StreamDropSize) * FMath::FRandRange(0.85f, 1.15f));
+		D.FloorZ = FloorZ;
+		D.Splat = 0.f;
+		D.Stretch = StreamStretch;
+		D.SpeedRef = FMath::Max(StreamSpeed * 3.f, 1.f);
+		D.bStream = true;
+		Comp->SetWorldLocationAndRotation(Top, FRotator::ZeroRotator);
+		Comp->SetWorldScale3D(D.Scale);
+		Comp->SetVisibility(true);
+		return;
+	}
+}
+
+int32 AFoodProcessorStation::GetStreamDropCount() const
+{
+	int32 Count = 0;
+	for (const FDebris& D : Debris)
+	{
+		Count += (D.Life > 0.f && D.bStream) ? 1 : 0;
+	}
+	return Count;
+}
+
+void AFoodProcessorStation::UpdateOverlayDuringAction(float T)
+{
+	const float U = ImpactTime > 0.f ? FMath::Clamp(T / ImpactTime, 0.f, 1.f) : 1.f;
+	if (OverlayMID && ActionsRequired > 0)
+	{
+		// 髒污照動作進度慢慢沖掉，菜很快就濕
+		ItemDirt = TargetDirt = 1.f - FMath::Lerp(ActionStartDone, ActionStartDone + 1.f / ActionsRequired, U);
+		ItemWet = TargetWet = FMath::Max(ItemWet, FMath::Clamp(U * 3.f, 0.f, 1.f));
+		ApplyOverlayParams();
+	}
+	if (bShowResultMeshAfterFirstAction && !bShowWetMesh && U >= 0.5f)
+	{
+		bShowWetMesh = true; // 洗到一半：換成帶水珠的模型
+		RefreshItemDisplay();
 	}
 }
 

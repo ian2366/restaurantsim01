@@ -6,6 +6,7 @@
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Sound/SoundBase.h"
 #include "TimerManager.h"
 
@@ -22,7 +23,9 @@ namespace
 		{
 			return nullptr;
 		}
-		const FString Key = StaticEnum<ERestaurantItem>()->GetNameStringByValue(static_cast<int64>(Item));
+		// 洗過的菜：用菜的模型（rayyo 洗過的菜上的水珠像蟲），外觀差別交給 CreateItemOverlay
+		const ERestaurantItem MeshItem = Item == ERestaurantItem::WashedVegetable ? ERestaurantItem::Vegetable : Item;
+		const FString Key = StaticEnum<ERestaurantItem>()->GetNameStringByValue(static_cast<int64>(MeshItem));
 
 		TArray<FString> Candidates;
 		if (Item == ERestaurantItem::Coffee)
@@ -78,6 +81,25 @@ float UNeilItemVisuals::GetFitScale(const UStaticMesh* Mesh, float MaxSize)
 	return Longest > KINDA_SMALL_NUMBER ? MaxSize / Longest : 1.f;
 }
 
+UMaterialInterface* UNeilItemVisuals::CreateItemOverlay(ERestaurantItem Item, UObject* Outer)
+{
+	if (Item != ERestaurantItem::WashedVegetable)
+	{
+		return nullptr;
+	}
+	static const TCHAR* OverlayPath = TEXT("/Game/Environment/Materials/M_Neil_WashOverlay.M_Neil_WashOverlay");
+	UMaterialInterface* Base = LoadObject<UMaterialInterface>(nullptr, OverlayPath);
+	if (!Base)
+	{
+		return nullptr;
+	}
+	UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(Base, Outer ? Outer : GetTransientPackage());
+	MID->SetScalarParameterValue(TEXT("Dirt"), 0.f);
+	MID->SetScalarParameterValue(TEXT("Wet"), 0.5f);
+	MID->SetScalarParameterValue(TEXT("Fresh"), 1.f);
+	return MID;
+}
+
 bool UNeilItemVisuals::ApplyItemMesh(UStaticMeshComponent* Component, ERestaurantItem Item, float MaxSize)
 {
 	if (!Component)
@@ -92,6 +114,7 @@ bool UNeilItemVisuals::ApplyItemMesh(UStaticMeshComponent* Component, ERestauran
 		return false;
 	}
 	Component->SetRelativeScale3D(FVector(GetFitScale(Mesh, MaxSize)));
+	Component->SetOverlayMaterial(CreateItemOverlay(Item, Component));
 	return true;
 }
 

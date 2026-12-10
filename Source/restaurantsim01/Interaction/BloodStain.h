@@ -40,6 +40,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain")
 	bool bRandomYaw = true;
 
+	/** 生成時往下找地板貼上去（客人坐在凳子上被打倒時，生成點在半空） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain")
+	bool bSnapToFloor = true;
+
+	/** 往下找地板最多找幾公分 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (ClampMin = "0", EditCondition = "bSnapToFloor"))
+	float FloorSearchDistance = 300.f;
+
 	/** 生成時隨機大小（最小、最大） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain")
 	FVector2D RandomScaleRange = FVector2D(0.85f, 1.2f);
@@ -101,4 +109,10 @@ private:
 
 	/** 打開有這個 Tag 的元件（Niagara 等特效） */
 	void ActivateTagged(FName Tag);
+
+	/** 貼到正下方最低的靜態物件表面（地板），跳過凳子、桌子 */
+	void SnapToFloor();
+
+	/** 血漬只讓射線（Visibility）點得到，不擋玩家和客人 */
+	void SetupCollision();
 };
