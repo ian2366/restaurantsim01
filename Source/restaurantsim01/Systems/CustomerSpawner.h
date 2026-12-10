@@ -12,6 +12,7 @@
 //   - 排隊滿了：新客人直接不來，不扣分
 //   - 有好幾個空位時隨機選一個（不會永遠先坐 1 號桌）
 //   - 客人吃完就離開，座位馬上空出來（achen 12/9：刪掉碗的系統，#31）
+//   - 客人坐著被打倒、凳子上有番茄醬：清乾淨之前這個座位不安排客人，清完排隊的人馬上入座（neil #44）
 //   - 每個座位的桌面自動放一個上菜點（AServingSpot）：把菜放到桌上 = 給客人
 #pragma once
 
@@ -21,6 +22,8 @@
 #include "Systems/RestaurantLevelSubsystem.h"
 #include "Systems/ServingSpot.h"
 #include "CustomerSpawner.generated.h"
+
+class ABloodStain;
 
 USTRUCT(BlueprintType)
 struct RESTAURANTSIM01_API FCustomerSeat
@@ -111,6 +114,10 @@ private:
 
 	UFUNCTION()
 	void HandleClosingStarted();
+
+	// 凳子上的番茄醬清乾淨了：排隊的人可以入座（#44）
+	UFUNCTION()
+	void HandleSeatStainCleaned(ABloodStain* Stain);
 
 	UFUNCTION()
 	void HandleLevelEnded(ERestaurantLevelState Result);

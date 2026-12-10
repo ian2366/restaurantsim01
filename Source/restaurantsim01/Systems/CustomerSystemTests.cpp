@@ -1,7 +1,7 @@
 ﻿// ian 的客人系統自動測試。
 // 在 UE 裡：Tools → Session Frontend → Automation，搜尋「Restaurant.Ian」，勾起來按 Start Tests。
 // 每個測試建一個空的測試世界（有 ARestaurantGameMode 管評分），直接生成客人／Spawner，用程式快轉時間，
-// 檢查企劃規則：點餐、給對 +5、給錯 -25、咖啡要給齊、耐心、打倒、血漬沒清扣分、吃完座位空出來、排隊、打烊、服務滿 9 位過關、失敗。
+// 檢查企劃規則：點餐、給對 +5、給錯 -25、咖啡要給齊、耐心、打倒、血漬沒清扣分、吃完座位空出來、凳子有番茄醬不能坐、排隊、打烊、服務滿 9 位過關、失敗。
 // 不需要打開任何地圖；模型、動畫、手感還是要在 PIE／頭盔上看。
 
 #include "Misc/AutomationTest.h"
@@ -9,6 +9,10 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "EngineUtils.h"
+#include "Components/CapsuleComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 #include "Engine/TargetPoint.h"
 #include "Engine/World.h"
 #include "GameFramework/DamageType.h"
@@ -16,6 +20,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Tests/AutomationCommon.h"
 #include "Core/RestaurantGameMode.h"
+#include "Core/RestaurantInteractable.h"
+#include "Interaction/BloodStain.h"
 #include "Systems/Customer.h"
 #include "Systems/CustomerSpawner.h"
 #include "Systems/BloodStainPenaltyComponent.h"
@@ -74,6 +80,15 @@ namespace IanTests
 		ATargetPoint* Point(const FVector& Location) const
 		{
 			return World->SpawnActor<ATargetPoint>(Location, FRotator::ZeroRotator);
+		}
+
+		// 一個方塊（地板、凳子）：Scale 1 = 1 公尺。neil 的番茄醬會往下找這些表面
+		void Box(const FVector& Center, const FVector& Scale) const
+		{
+			AStaticMeshActor* Shape = World->SpawnActor<AStaticMeshActor>(Center, FRotator::ZeroRotator);
+			Shape->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+			Shape->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+			Shape->SetActorScale3D(Scale);
 		}
 
 		// 直接生成一位已經入座的客人（不經過 Spawner），等到他點好餐
@@ -459,6 +474,60 @@ bool FIanTestSeatFreed::RunTest(const FString& Parameters)
 
 	ACustomer* Next = Spawner->Seats[0].Occupant;
 	TestTrue(TEXT("吃完：排隊的人馬上入座"), IsValid(Next) && Next != First);
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestStainedSeat, FTestBase, "Restaurant.Ian.Spawner.StainedSeatWaitsForCleaning", IAN_TEST_FLAGS)
+bool FIanTestStainedSeat::RunTest(const FString& Parameters)
+{
+	// neil（#44）：客人坐著被打倒，凳子上有番茄醬 → 清乾淨之前這個座位不安排客人，清完排隊的人馬上入座。
+	// 番茄醬清乾淨的那一刻就停止「5 分鐘沒清扣分」的倒數（清潔特效還在播也不會被扣）。
+	UClass* StainClass = LoadClass<ABloodStain>(nullptr, TEXT("/Game/Interaction/BP_BloodStain.BP_BloodStain_C"));
+	if (!TestNotNull(TEXT("neil 的 BP_BloodStain 載入"), StainClass))
+	{
+		return false;
+	}
+
+	FTestWorld W;
+	ACustomerSpawner* Spawner = W.Spawner(/*Seats=*/1, /*Interval=*/1.f, /*MaxQueue=*/5);
+	ACustomer* First = Spawner->Seats[0].Occupant;
+	if (!TestNotNull(TEXT("第一位客人入座"), First))
+	{
+		return false;
+	}
+	// 座位點（客人身體中心）在原點：膠囊底部下面 10 cm 是凳面，再下面 60 cm 是地板
+	const float Bottom = -First->GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
+	W.Box(FVector(0.f, 0.f, Bottom - 80.f), FVector(10.f, 10.f, 0.2f)); // 地板，頂面 Bottom - 70
+	W.Box(FVector(0.f, 0.f, Bottom - 40.f), FVector(0.4f, 0.4f, 0.6f)); // 凳子，頂面 Bottom - 10
+	First->BloodStainClass = StainClass;
+
+	W.Advance(1.1f);
+	TestTrue(TEXT("有人在排隊"), Spawner->GetQueueLength() > 0);
+
+	Punch(First, 4);
+	ABloodStain* Stain = Cast<ABloodStain>(First->GetBloodStain());
+	if (!TestNotNull(TEXT("打倒留下番茄醬"), Stain))
+	{
+		return false;
+	}
+	TestTrue(TEXT("番茄醬噴到凳子上"), Stain->IsOnSeat());
+	TestFalse(TEXT("凳子髒了：座位不安排客人"), IsValid(Spawner->Seats[0].Occupant));
+	UBloodStainPenaltyComponent* Penalty = Stain->FindComponentByClass<UBloodStainPenaltyComponent>();
+	TestTrue(TEXT("扣分倒數在跑"), Penalty && Penalty->GetRemainingTime() > 0.f);
+
+	W.Advance(3.f);
+	TestFalse(TEXT("沒清之前：排隊的人不入座"), IsValid(Spawner->Seats[0].Occupant));
+	TestTrue(TEXT("排隊的人還在等"), Spawner->GetQueueLength() > 0);
+
+	IRestaurantInteractable::Execute_Interact(Stain, nullptr, E::CleaningTool); // 玩家拿拖把清
+	W.Advance(Stain->MopInTime + Stain->MopStrokeTime + 0.1f);
+	ACustomer* Next = Spawner->Seats[0].Occupant;
+	TestTrue(TEXT("清乾淨：排隊的人馬上入座"), IsValid(Next) && Next != First);
+	if (IsValid(Stain) && IsValid(Penalty))
+	{
+		TestEqual(TEXT("清乾淨（特效還在播）：扣分倒數停止"), Penalty->GetRemainingTime(), 0.f);
+	}
+	TestEqual(TEXT("清乾淨不扣分"), W.Level()->GetUncleanedStainCount(), 0);
 	return true;
 }
 

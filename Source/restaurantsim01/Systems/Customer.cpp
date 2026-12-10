@@ -604,7 +604,8 @@ void ACustomer::Die()
 		FVector FloorLocation = GetActorLocation();
 		FloorLocation.Z -= GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
 		AActor* Stain = GetWorld()->SpawnActor<AActor>(BloodStainClass, FloorLocation, FRotator::ZeroRotator);
-		// 企劃（#4）：血漬 BloodStainPenaltyDelay 秒沒清 → 扣分。計時器掛在血漬上，血漬清掉就一起消失。
+		BloodStain = Stain; // Spawner 在 Leave(Killed) 時讀：凳子上有番茄醬 → 清乾淨才讓下一位入座（#44）
+		// 企劃（#4）：血漬 BloodStainPenaltyDelay 秒沒清 → 扣分。計時器掛在血漬上，血漬清乾淨就停止。
 		UBloodStainPenaltyComponent::AttachTo(Stain, BloodStainPenaltyDelay, BloodStainPenalty);
 	}
 	Leave(ECustomerLeaveReason::Killed);

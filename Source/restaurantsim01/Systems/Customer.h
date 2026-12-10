@@ -185,6 +185,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	bool IsDead() const { return bDead; }
 
+	// 被打倒時生成的血漬（沒被打倒、或血漬已經清掉 Destroy 了是 nullptr）。
+	// Spawner 用它知道凳子上的番茄醬什麼時候清乾淨，清完才讓排隊的人入座（#44）。
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
+	AActor* GetBloodStain() const { return BloodStain; }
+
 	// ---- 事件（UI、Spawner 綁定）----
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Customer")
 	FOnCustomerOrdered OnOrdered;
@@ -248,7 +253,7 @@ public:
 	TSubclassOf<AActor> BloodStainClass;
 
 	// 企劃（achen 12/9，#4）：血漬放著幾秒沒清就扣餐廳評分（每灘只扣一次）。0 = 不扣。
-	// 從血漬生成開始計時；血漬被拖把清掉（neil 的 BP_BloodStain 會 Destroy）就取消。遊戲暫停時不計時。
+	// 從血漬生成開始計時；血漬被拖把清乾淨（neil 的 ABloodStain::OnCleaned）就取消。遊戲暫停時不計時。
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
 	float BloodStainPenaltyDelay = 300.f;
 
@@ -331,6 +336,10 @@ private:
 	bool bLeaving = false;
 	bool bEating = false;
 	bool bDead = false;
+
+	// 被打倒時生成的血漬（見 GetBloodStain）
+	UPROPERTY(Transient)
+	TObjectPtr<AActor> BloodStain;
 	bool bOrderExpanded = false;
 	bool bMoving = false;
 	bool bHasFinalRotation = false;
