@@ -6,6 +6,13 @@
 - [x] 血漬改成卡通番茄醬（故意搞笑，照參考影片的卡通血）：`BP_BloodStain`、材質 `M_Neil_Ketchup`／`M_Neil_ToonKetchupBlob`
   - 打倒時番茄醬從身上噴出來、畫弧線落地，地上「啪」一灘散開（中間一灘＋周圍醬塊＋小醬滴，每次形狀不同）；不再用 rayyo 的血漬貼圖和 NS_BloodSplat
   - 坐著被打倒 → 噴在凳面上（縮到放得下、不噴周圍醬滴）；站著 → 地板。修正坐著時番茄醬被放進實心凳子裡看不到
+  - 坐著被打倒時凳面一攤、地上也一攤（噴得到處都是）；地上那攤更散開（小核心＋醬塊＋周圍醬滴）
+  - 給 ian 用：`ABloodStain::IsSeatStained(座位位置)`（座位上有沒有還沒清的番茄醬）、`OnCleaned`（清乾淨時通知）→ 請 ian 讓客人不坐有番茄醬的椅子
+- [x] 組裝區合成動畫（2 秒，照參考影片）：`BP_AssemblyStation`、材質 `M_Neil_GoldGlow`
+  - 食材飄起來 → 繞著中間螺旋轉、越轉越快越靠近，後面拖金色光帶 → 縮進中間、金光爆開＋8 道光芒 → 碗和菜彈出來，周圍閃一圈亮點
+  - 播動畫時組裝區不能操作，播完才能拿菜；不用 Niagara（光點是一般元件，不必改共用的 Build.cs）
+  - 錄影用：關卡裡的組裝區填 `DemoIngredients`，開始遊戲就自動放食材播一次（正式關卡留空）
+- [x] 水槽水柱、水面在有顏色的場景裡加深、加不透明，不會淡到看不見
 - [x] #8 冰箱 `/Game/Interaction/BP_Fridge`（分支 `neil/fridge-coffee`）
   - 6 個凝視拿取鍵：上排 蛋／蔥／飯，下排 肉／醬料／蔬菜，看 1 秒拿到一份（同一顆要先移開視線才能再拿）
   - 按鈕用新的 C++ 元件 **Glow Gaze Button**（`Source/restaurantsim01/Interaction/GlowGazeButtonComponent`）：

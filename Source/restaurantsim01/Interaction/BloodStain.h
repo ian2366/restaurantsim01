@@ -25,6 +25,9 @@ class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
 
+class ABloodStain;
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBloodStainCleaned, ABloodStain*, Stain);
+
 UCLASS(Blueprintable)
 class RESTAURANTSIM01_API ABloodStain : public AActor, public IRestaurantInteractable
 {
@@ -52,7 +55,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (ClampMin = "0", EditCondition = "bSnapToFloor"))
 	float FloorSearchDistance = 300.f;
 
-	/** 坐著被打倒：番茄醬噴在椅子上（凳面），縮小到放得下、不噴周圍的小醬滴（免得浮在半空）。關掉 = 一律貼地板 */
+	/** 坐著被打倒：地板照樣一大灘，凳面上再多一小灘（SeatPool，縮到放得下、沒有周圍小醬滴）。關掉 = 只有地板 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (EditCondition = "bSnapToFloor"))
 	bool bStainOnSeat = true;
 
@@ -76,9 +79,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup")
 	FName SpatterParameterName = TEXT("Spatter");
 
-	/** 噴在椅子上了（BeginPlay 之後才知道） */
+	/** 凳面上那一小灘（坐著被打倒才顯示；跟地板那灘一起清） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup")
+	TObjectPtr<UStaticMeshComponent> SeatPool;
+
+	/** 坐著被打倒、凳面上也有番茄醬（BeginPlay 之後才知道） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain")
 	bool IsOnSeat() const { return bOnSeat; }
+
+	/**
+	 * 給 ian 的座位分配用：這個座位上有沒有還沒清掉的番茄醬（坐著被打倒留下的凳面那灘）。
+	 * SeatLocation 填座位的位置（Seats 的 SeatPoint），只比水平距離。清乾淨（IsCleaned）就不算。
+	 */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain", meta = (WorldContext = "WorldContextObject"))
+	static bool IsSeatStained(const UObject* WorldContextObject, FVector SeatLocation, float Radius = 40.f);
+
+	/** 番茄醬清乾淨的那一刻（特效可能還在播）。ian 可以接這個，讓排隊的客人馬上入座 */
+	UPROPERTY(BlueprintAssignable, Category = "Restaurant|BloodStain")
+	FOnBloodStainCleaned OnCleaned;
 
 	/** 生成時隨機大小（最小、最大） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain")
@@ -188,7 +206,8 @@ private:
 
 	FVector BaseScale = FVector::OneVector;
 	bool bOnSeat = false;
-	float SeatFit = 1.f; // 在椅子上縮小的倍數
+	float SeatFit = 1.f; // 凳面那灘縮小的倍數
+	float SeatWorldZ = 0.f;
 	float CleanTimeLeft = 0.f;
 	float TailLeft = 0.f;
 	float PoofTimeLeft = -1.f; // < 0 = 不用播或已經播了
