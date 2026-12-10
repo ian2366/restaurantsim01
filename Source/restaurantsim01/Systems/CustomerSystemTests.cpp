@@ -1,7 +1,7 @@
 ﻿// ian 的客人系統自動測試。
 // 在 UE 裡：Tools → Session Frontend → Automation，搜尋「Restaurant.Ian」，勾起來按 Start Tests。
 // 每個測試建一個空的測試世界（有 ARestaurantGameMode 管評分），直接生成客人／Spawner，用程式快轉時間，
-// 檢查企劃規則：點餐、給對 +5、給錯 -25、咖啡要給齊、耐心、打倒、髒碗佔座位、排隊、打烊、失敗。
+// 檢查企劃規則：點餐、給對 +5、給錯 -25、咖啡要給齊、耐心、打倒、血漬沒清扣分、吃完座位空出來、排隊、打烊、服務滿 9 位過關、失敗。
 // 不需要打開任何地圖；模型、動畫、手感還是要在 PIE／頭盔上看。
 
 #include "Misc/AutomationTest.h"
@@ -18,8 +18,7 @@
 #include "Core/RestaurantGameMode.h"
 #include "Systems/Customer.h"
 #include "Systems/CustomerSpawner.h"
-#include "Systems/DirtyBowl.h"
-#include "Components/StaticMeshComponent.h"
+#include "Systems/BloodStainPenaltyComponent.h"
 #include "Systems/OrderSubsystem.h"
 #include "Systems/RestaurantLevelSubsystem.h"
 
@@ -356,7 +355,58 @@ bool FIanTestStandUp::RunTest(const FString& Parameters)
 	return true;
 }
 
-// ---------------------------------------------------------------- Spawner：排隊、座位、髒碗
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestStainPenalty, FTestBase, "Restaurant.Ian.Customer.BloodStainPenalty", IAN_TEST_FLAGS)
+bool FIanTestStainPenalty::RunTest(const FString& Parameters)
+{
+	// 企劃（#4）：血漬 5 分鐘沒清 -5，每灘只扣一次；清掉就不扣
+	FTestWorld W;
+	W.Level()->StartLevel();
+
+	ACustomer* First = W.SeatedCustomer();
+	TestEqual(TEXT("預設 300 秒"), First->BloodStainPenaltyDelay, 300.f);
+	TestEqual(TEXT("預設扣 5 分"), First->BloodStainPenalty, 5);
+	First->BloodStainClass = ATargetPoint::StaticClass(); // 用 TargetPoint 代替 neil 的 BP_BloodStain
+	First->BloodStainPenaltyDelay = 10.f;                 // 測試縮短成 10 秒
+	Punch(First, 4);
+
+	TArray<ATargetPoint*> Stains;
+	for (TActorIterator<ATargetPoint> It(W.World); It; ++It)
+	{
+		Stains.Add(*It);
+	}
+	if (!TestEqual(TEXT("打倒留一灘血漬"), Stains.Num(), 1))
+	{
+		return false;
+	}
+	TestNotNull(TEXT("血漬上有扣分計時器"), Stains[0]->FindComponentByClass<UBloodStainPenaltyComponent>());
+
+	W.Advance(9.f);
+	TestEqual(TEXT("時間還沒到不扣分"), W.Rating(), 100);
+	W.Advance(1.5f);
+	TestEqual(TEXT("時間到沒清 -5"), W.Rating(), 95);
+	TestEqual(TEXT("沒清的血漬 +1"), W.Level()->GetUncleanedStainCount(), 1);
+	W.Advance(20.f);
+	TestEqual(TEXT("每灘只扣一次"), W.Rating(), 95);
+
+	// 第二灘：時間到之前清掉 → 不扣
+	ACustomer* Second = W.SeatedCustomer();
+	Second->BloodStainClass = ATargetPoint::StaticClass();
+	Second->BloodStainPenaltyDelay = 10.f;
+	Punch(Second, 4);
+	for (TActorIterator<ATargetPoint> It(W.World); It; ++It)
+	{
+		if (!Stains.Contains(*It))
+		{
+			It->Destroy(); // 玩家用拖把清掉
+		}
+	}
+	W.Advance(15.f);
+	TestEqual(TEXT("清掉的血漬不扣分"), W.Rating(), 95);
+	TestEqual(TEXT("沒清的血漬還是 1"), W.Level()->GetUncleanedStainCount(), 1);
+	return true;
+}
+
+// ---------------------------------------------------------------- Spawner：排隊、座位
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestQueue, FTestBase, "Restaurant.Ian.Spawner.SeatsAndQueue", IAN_TEST_FLAGS)
 bool FIanTestQueue::RunTest(const FString& Parameters)
@@ -390,9 +440,10 @@ bool FIanTestFirstDelay::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestDirtyBowl, FTestBase, "Restaurant.Ian.Spawner.DirtyBowlBlocksSeat", IAN_TEST_FLAGS)
-bool FIanTestDirtyBowl::RunTest(const FString& Parameters)
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestSeatFreed, FTestBase, "Restaurant.Ian.Spawner.SeatFreedAfterEating", IAN_TEST_FLAGS)
+bool FIanTestSeatFreed::RunTest(const FString& Parameters)
 {
+	// 企劃（#31）：刪掉碗的系統，客人吃完不留髒碗，排隊的人馬上入座
 	FTestWorld W;
 	ACustomerSpawner* Spawner = W.Spawner(/*Seats=*/1, /*Interval=*/1.f, /*MaxQueue=*/5);
 	ACustomer* First = Spawner->Seats[0].Occupant;
@@ -402,53 +453,49 @@ bool FIanTestDirtyBowl::RunTest(const FString& Parameters)
 	}
 	W.Advance(First->OrderDelay + 0.1f);
 	TestTrue(TEXT("桌上有上菜點"), IsValid(Spawner->Seats[0].ServingSpot));
-	const bool bHadCoffee = First->WantsCoffee();
-	ServeFullOrder(First);
-	W.Advance(First->EatDuration + 0.5f);
-
-	AActor* Bowl = Spawner->Seats[0].DirtyBowl;
-	TestTrue(TEXT("吃完桌上留髒碗"), IsValid(Bowl));
-	if (const ADirtyBowl* DirtyBowl = Cast<ADirtyBowl>(Bowl))
-	{
-		TestEqual(TEXT("有點咖啡才留髒咖啡杯"), DirtyBowl->HasCup(), bHadCoffee);
-	}
-	TestFalse(TEXT("髒碗沒拿走：座位不能坐"), IsValid(Spawner->Seats[0].Occupant));
 	TestTrue(TEXT("排隊的人在等"), Spawner->GetQueueLength() > 0);
+	ServeFullOrder(First);
+	W.Advance(First->EatDuration + 0.2f);
 
-	const int32 QueueBefore = Spawner->GetQueueLength();
-	if (Bowl)
-	{
-		Bowl->Destroy(); // 玩家拿走髒碗
-	}
-	TestTrue(TEXT("拿走髒碗：排隊的人入座"), IsValid(Spawner->Seats[0].Occupant));
-	TestEqual(TEXT("隊伍少一個人"), Spawner->GetQueueLength(), QueueBefore - 1);
-	return true;
-}
-
-IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestDirtyCup, FTestBase, "Restaurant.Ian.Spawner.DirtyCoffeeCup", IAN_TEST_FLAGS)
-bool FIanTestDirtyCup::RunTest(const FString& Parameters)
-{
-	FTestWorld W;
-	ADirtyBowl* Bowl = W.World->SpawnActor<ADirtyBowl>();
-	if (!TestNotNull(TEXT("生成髒碗"), Bowl))
-	{
-		return false;
-	}
-	TestFalse(TEXT("預設沒有杯子"), Bowl->CupMesh->IsVisible());
-	TestEqual(TEXT("沒杯子：杯子不擋光線"), Bowl->CupMesh->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
-
-	Bowl->SetWithCup(true);
-	TestTrue(TEXT("有點咖啡：顯示杯子"), Bowl->CupMesh->IsVisible());
-	TestNotEqual(TEXT("有杯子：指杯子也拿得到"), Bowl->CupMesh->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
-	TestEqual(TEXT("提示文字"), Bowl->Execute_GetInteractionText(Bowl, nullptr, E::None).ToString(), FString(TEXT("拿起髒碗和杯子")));
-
-	TestEqual(TEXT("手上有東西拿不起來"), Bowl->Execute_Interact(Bowl, nullptr, E::Salad), E::Salad);
-	TestEqual(TEXT("空手拿起：物品欄放髒碗"), Bowl->Execute_Interact(Bowl, nullptr, E::None), E::DirtyBowl);
-	TestTrue(TEXT("碗和杯子一起消失"), !IsValid(Bowl) || Bowl->IsActorBeingDestroyed());
+	ACustomer* Next = Spawner->Seats[0].Occupant;
+	TestTrue(TEXT("吃完：排隊的人馬上入座"), IsValid(Next) && Next != First);
 	return true;
 }
 
 // ---------------------------------------------------------------- 關卡結束
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestEarlyClear, FTestBase, "Restaurant.Ian.Level.ClearAfterNineServed", IAN_TEST_FLAGS)
+bool FIanTestEarlyClear::RunTest(const FString& Parameters)
+{
+	// 企劃（#36）：服務完成第 9 位客人的那一刻直接過關，不用等 10 分鐘；場上剩下的客人開心離開
+	FTestWorld W;
+	ACustomerSpawner* Spawner = W.Spawner(/*Seats=*/1, /*Interval=*/1.f, /*MaxQueue=*/5);
+	TestEqual(TEXT("預設 9 位"), W.Level()->ClearServedCount, 9);
+	W.Advance(2.1f);
+	TestTrue(TEXT("有人排隊"), Spawner->GetQueueLength() > 0);
+
+	for (int32 i = 0; i < 8; ++i)
+	{
+		ServeFullOrder(W.SeatedCustomer());
+	}
+	TestEqual(TEXT("服務 8 位"), W.Level()->GetServedCount(), 8);
+	TestTrue(TEXT("8 位還在營業"), W.Level()->IsPlaying());
+
+	ServeFullOrder(W.SeatedCustomer());
+	TestEqual(TEXT("第 9 位：過關"), W.Level()->GetLevelState(), ERestaurantLevelState::Cleared);
+	TestTrue(TEXT("是服務滿 9 位過關"), W.Level()->WasClearedByServedCount());
+	TestEqual(TEXT("排隊的人離開"), Spawner->GetQueueLength(), 0);
+	if (ACustomer* Seated = Spawner->Seats[0].Occupant)
+	{
+		TestTrue(TEXT("座位上的人離開、沒生氣"), Seated->IsLeaving() && Seated->GetMood() != ECustomerMood::Red);
+	}
+	TestEqual(TEXT("過關不扣分"), W.Rating(), 100);
+
+	W.Advance(3.f);
+	TestEqual(TEXT("過關後不再來客人"), Spawner->GetQueueLength(), 0);
+	return true;
+}
+
 
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestClosing, FTestBase, "Restaurant.Ian.Level.ClosingThenCleared", IAN_TEST_FLAGS)
 bool FIanTestClosing::RunTest(const FString& Parameters)

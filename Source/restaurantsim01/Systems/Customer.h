@@ -1,6 +1,6 @@
 ﻿// 客人（ian）：到店後開始綠→黃→紅計時（排隊時也在算）、入座點餐、收餐判定、血量。
 // 流程：到店（排隊的耐心）→ 入座，等 OrderDelay 秒 → 點餐（換成等餐的耐心，重新從綠燈開始）
-//       → 收到餐（+5）→ 吃 EatDuration 秒 → 離開，桌上留下髒碗
+//       → 收到餐（+5）→ 吃 EatDuration 秒 → 離開
 //
 // 使用方式：建立藍圖子類別 BP_Customer（設定模型、動畫、BloodStainClass），交給 ACustomerSpawner 生成。
 // 頭上的點餐氣泡（OrderBubble 元件）是 C++ 建立的：在 BP_Customer 選 OrderBubble，Widget Class 選 WBP_OrderBubble。
@@ -213,11 +213,12 @@ public:
 	TObjectPtr<UWidgetComponent> OrderBubble;
 
 	// ---- 企劃數值（docs/PLAN.md「客人」），在 BP_Customer 的 Details 可以改 ----
+	// 企劃（achen 12/9，#33）：綠燈 35 秒＋黃燈 20 秒，共 55 秒
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
-	float GreenDuration = 15.f;
+	float GreenDuration = 35.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
-	float YellowDuration = 10.f;
+	float YellowDuration = 20.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	float MaxHealth = 100.f;
@@ -230,7 +231,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	float OrderDelay = 3.f;
 
-	// 企劃：餐點都收到後，坐著吃幾秒才離開（吃完桌上才留下髒碗）。這段時間不計時、不收東西。0 = 馬上離開。
+	// 企劃：餐點都收到後，坐著吃幾秒才離開。這段時間不計時、不收東西。0 = 馬上離開。
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
 	float EatDuration = 5.f;
 
@@ -245,6 +246,15 @@ public:
 	// 被打死時在地上生成的血漬（rayyo／neil 做的藍圖）
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	TSubclassOf<AActor> BloodStainClass;
+
+	// 企劃（achen 12/9，#4）：血漬放著幾秒沒清就扣餐廳評分（每灘只扣一次）。0 = 不扣。
+	// 從血漬生成開始計時；血漬被拖把清掉（neil 的 BP_BloodStain 會 Destroy）就取消。遊戲暫停時不計時。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	float BloodStainPenaltyDelay = 300.f;
+
+	// 血漬沒清扣幾分
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	int32 BloodStainPenalty = 5;
 
 	// 被打倒後留幾秒才消失（播倒地動畫）。這段時間沒有碰撞、不會動。0 = 馬上消失。
 	// rayyo 的 A_KnockedOut 是 0.93 秒，2 秒 = 倒下後在地上躺一下。
