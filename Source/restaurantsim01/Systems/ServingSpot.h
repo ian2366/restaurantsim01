@@ -3,8 +3,8 @@
 //
 // 現在（物品欄版）：
 //   右手光線指著客人面前的桌面、按扳機（鍵盤 E）→ 物品欄目前選的那格放到桌上 = 給客人。
-//   給對 → 桌上出現那道菜（ItemMeshes 設定的模型，沒設定就用彩色圓柱），客人吃完離開後換成髒碗。給錯 → 扣分、客人離開，東西留在手上。
-//   只有「客人點好餐、還在等」的時候光線才指得到這裡，其他時候光線會穿過去（才拿得到桌上的髒碗）。
+//   給對 → 桌上出現那道菜（rayyo 的模型，見 ItemMeshes；沒有模型就用彩色圓柱），客人吃完離開後菜收掉。給錯 → 扣分、客人離開，東西留在手上。
+//   只有「客人點好餐、還在等」的時候光線才指得到這裡，其他時候光線會穿過去。
 //
 // 之後（實體食物版，等 alex 的共用物品標籤和 neil 的抓取）：
 //   玩家抓著做好的食物、在桌上放開時，呼叫這裡的 PlaceItem(那個食物是什麼)。回傳 true 就把實體食物吸附到
@@ -50,8 +50,9 @@ public:
 	FVector GetPlaceLocation() const;
 
 	// ---- 桌上顯示的模型（rayyo 的模型，#6）----
-	// 做法：建一個藍圖子類別 BP_ServingSpot（放 Content/Systems/），在這裡設定模型，
-	//       再把 CustomerSpawner 的 Serving Spot Class 改成 BP_ServingSpot。
+	// 預設已經填好 Content/Art/Props/ 的 4 道菜、SM_CoffeeCup、SM_CleanBowl（C++ 建構子），場景不用另外設定。
+	// 想換模型：建一個藍圖子類別（例如 BP_ServingSpot，放 Content/Systems/）改這兩個欄位，
+	//           再把 CustomerSpawner 的 Serving Spot Class 改成它。
 	// 模型的軸心要在「碗底中心 = 桌面高度」（菜和碗放同一個位置就剛好裝在碗裡），用模型自己的材質、原本的大小。
 	// 沒設定的物品維持彩色圓柱替代品。
 

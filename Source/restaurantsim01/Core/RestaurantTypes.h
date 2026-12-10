@@ -33,9 +33,9 @@ enum class ERestaurantItem : uint8
 	Salad             UMETA(DisplayName = "生菜沙拉"),
 
 	// 其他
-	DirtyBowl         UMETA(DisplayName = "髒碗"),     // 客人離開後要拿到水槽
+	DirtyBowl         UMETA(DisplayName = "髒碗"),     // 已不使用（#31 刪掉碗的系統）；留著是因為不能刪中間的值
 	CleaningTool      UMETA(DisplayName = "打掃用具"),
-	CleanBowl         UMETA(DisplayName = "乾淨的碗"), // 水槽：髒碗 → 乾淨的碗
+	CleanBowl         UMETA(DisplayName = "乾淨的碗"), // 已不使用（#31 刪掉碗的系統）；留著是因為不能刪中間的值
 
 	// 新的物品一律加在最後面，不要插在中間（已存檔的資源是用數字記錄的）
 };

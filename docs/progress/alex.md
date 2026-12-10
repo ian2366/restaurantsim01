@@ -1,6 +1,6 @@
 # alex 的進度
 
-**負責項目：** 技術組長 — 共用區塊、C++ 模組與建置設定、共用介面、VR Pawn、GameMode、輸入設定、主地圖整合、Vive（PC VR）建置
+**負責項目：** 技術組長 — 共用區塊、C++ 模組與建置設定、共用介面、VR Pawn、GameMode、輸入設定、主地圖整合、PICO 打包
 
 ## 本週完成
 - [x] 建立 C++ 模組 `restaurantsim01`，把 `Source/` 子資料夾分給 ian、neil、kuoyc
@@ -18,7 +18,7 @@
 - [x] Unreal MCP + EditorToolset（Claude 可以直接操作開著的 UE）
 - [x] VR 輸入：右手光線 + 扳機互動、揮拳傷害、物品欄切換格子（C++ 元件，已掛到 `BP_RestaurantPawn`）
 
-- [x] PICO（Android）打包：第一個 APK 打包成功（arm64、Android 10 以上、OpenXR、`pvr.app.type=vr`）（已改用 Vive，不再打包 Android）
+- [x] PICO（Android）打包：第一個 APK 打包成功（arm64、Android 10 以上、OpenXR、`pvr.app.type=vr`）
 - [x] 修 hook：組員可以改自己 `Source/` 底下的資料夾；新增 `CleanBowl`；評分上限 100（ian 的需求）
 
 - [x] `BP_RestaurantGameMode` 的 Default Pawn Class 改成 `BP_RestaurantPawn`（原本是引擎的 DefaultPawn）
@@ -33,7 +33,7 @@
 - [x] 電腦測試模式 `Core/RestaurantDesktopModeComponent`：沒有頭盔時自動開啟（`RestaurantPlayerInputComponent` 加上去）
   - 滑鼠轉視角、WASD 走路（Shift 快跑）、準心 + E 互動、左鍵出拳、1～5 / Tab / Q 物品欄
   - 光線改從畫面中央射出、加長到 10m；指到東西但太遠會提示
-  - 有頭盔（VR Preview、Vive）時完全不啟動
+  - 有頭盔（VR Preview、PICO）時完全不啟動
 - [x] Gaze 核心元件（PLAN 第 2、6.2 節，課程必用）：
   - `IRestaurantGazeTarget` 介面：Actor 或元件都能實作；看滿停留時間（預設 1 秒）觸發一次，移開再看才會再觸發
   - `URestaurantGazeButtonComponent`：現成凝視按鈕，`Give Item` 看滿就放進物品欄（滿了不觸發）
@@ -45,7 +45,7 @@
   - 不含門外；廚房走道、排隊區都可以瞬移
   - 客人移動不用 NavMesh，不受影響
 - [x] 暫停（PLAN 6.1 選單鍵）：`ARestaurantGameMode` 加 `TogglePause` / `SetRestaurantPaused` / `OnPauseChanged`
-  - 選單鍵：Vive 左手 Menu、鍵盤 M；暫停中也能按
+  - 選單鍵：PICO 左手 Menu、鍵盤 M；暫停中也能按
   - 暫停中凝視只對勾了 Tick Even When Paused 的 Actor（暫停選單）有效；電腦測試模式只能轉視角
   - 暫停選單畫面由 kuoyc 做（綁 `OnPauseChanged`）
 - [x] 共用物品標籤 `Core/RestaurantItemComponent`（#3 第 3 點、#4）：實體物件標記是哪種 `ERestaurantItem`
@@ -59,20 +59,56 @@
   - 原因：燈光資料是重新排版前建置的，一直沒重建；室內也沒有任何燈
   - 新增 6 盞 Static 暖色點光源（`Lighting & Nav/Interior`）：廚房 2 盞 15 cd，座位、用餐區、排隊區、打掃用具區各 10 cd
   - 太陽 10 → 5 lux，白色方塊比較有明暗；重新 Build Lighting
-  - Static 燈只在建置時烘焙，執行時沒有執行成本
+  - Static 燈只在建置時烘焙，PICO 上沒有執行成本
 - [x] 關閉 #13（結算統計）：ian 的 getter 已經在 main，kuoyc 有缺再重開
 
+### 2026-12-09
+- [x] 主地圖放 neil 的工作台（#17，`76668e5`）：
+  - `BP_Sink` (800, 645, 90)、`BP_AssemblyStation` (970, 645, 90)、`BP_CuttingBoard` (1445, 645, 90)，Yaw 90（正面朝廚房，水龍頭在客人側）
+  - `BP_CleaningToolStand` (80, 900, 0) 左下角；刪掉這 4 個的方塊和文字標籤；重新 Build Lighting
+  - 血漬不用擺：客人被打倒時 `BP_Customer` 會自己生成 `BP_BloodStain`
+  - 電腦測試模式：砧板切蔥、水槽洗菜、組裝區做沙拉、拖把架拿和放都正常
+- [x] 凝視按鈕也能用光線＋扳機選（#30，`60a6e85`）：
+  - `URestaurantGazeButtonComponent` 實作 `IRestaurantInteractable`：扳機（電腦測試模式 E）馬上觸發，跟看滿一樣；`bAllowPointer` 可以個別關掉
+  - `URestaurantPointerComponent` 先找打到的元件再找 Actor（新增 `GetHoveredTarget()`）；暫停中也能用，但只認暫停選單（跟凝視同規則）
+  - `URestaurantGazeComponent::MarkTriggered`：按了扳機繼續盯著不會再觸發一次
+  - 開始選單、暫停選單、結算、冰箱、咖啡機都自動支援，kuoyc 和 neil 的程式不用改；PIE 測過，24 個自動化測試全過
+- [x] 打包 cook 資料夾（kuoyc 要的）：`DefaultGame.ini` 加 `/Game/UI`、`/Game/Art/Textures/Icons`
+- [x] 座位（#25 rayyo 的建議，`69ab95e`）：
+  - 座位點 Seat1～3：Z 160 → 90（客人原本浮在半空）、y 4.0 → 4.6（凳子中心離櫃台 40 cm）
+  - 白色凳子方塊換成 rayyo 的 `SM_Stool`（座高 66 cm）
+  - 坐著時腳會插進櫃台 → 開 #32 請 rayyo 調坐姿或確認吧台模型下方有放腳的空間
+- [x] Issue 整理：關閉 ian 做完的 #7、#9；開 #31 請 ian 整局試玩（回報：碗沒有用途，等 achen 決定）
+- [x] 主地圖換上 rayyo 的場景套件 kit-v1（`f0628c3`）：地板、天花板、牆、門窗、柱子、吊燈、菜單板、層架、盆栽、排隊欄杆
+
+### 2026-12-10
+- [x] 吧台（#32）：`櫃台_橫` 白色方塊換成 9 個 `SM_Counter_Bar_100`（x 630～1430、y 595、Yaw 90，`Kit/Counter`），客人側下方凹 32 cm 放腳
+- [x] 門口空氣牆（#31 第三輪第 1 點）：`EntranceBlocker`（x 1060～1260、y -20～0，InvisibleWall、遊戲中隱藏）；客人在 y 60 生成／離開，不會碰到
+- [x] 有光沒燈具（#31 第三輪第 2 點）：6 盞天花板燈都加上 `SM_PendantLamp`（`Kit/Lights`），燈降到 z 222（跟吧台吊燈一樣）
+- [x] 燈光調整：
+  - 試過改回 Static（rayyo 修好 Lightmap UV）→ **不採用**：neil 的互動物件（水槽、砧板、組裝區、咖啡機）是 Movable，Static 燈照不到；吧台 Lightmap 解析度低，陰影一塊一塊。室內燈維持 Movable
+  - 廚房（西、東、工具區）改偏黃 RGB 255/200/120，亮度 50→30、40→25 cd
+  - 吧台 3 盞吊燈照射範圍 800→250，只照吧台，不讓廚房檯面泛白；用餐區不變
+- [x] 水龍頭改金屬色的建議補在 #45（rayyo 的模型）
+- [x] 水槽和吧台重疊（#43）：拿掉 `Counter_Bar_730`、`830`，改成只有客人側的吧台（深度 ×0.52，y 500～600）＋水槽兩側補 `SM_Counter_100`（x 680～729、870～880）；`BP_Sink` 沒動。座位 1 的放腳凹槽變 16.6 cm（其他 32 cm）
+- [x] `ERestaurantItem` 的 `DirtyBowl`、`CleanBowl` 決定**保留**，只在 `RestaurantTypes.h`、`RestaurantRecipeLibrary.cpp` 標註「已不使用（#31）」：enum 不能刪中間的值（已存檔的資源用數字記錄），neil、ian 的程式和測試也還有用到
+- [x] 審核並合併 achen 的 PR #35（PLAN.md，`6939537`）：對照程式碼，耐心、來客、血漬、過關、星星、結局的數字都一致
+- [x] Issue 整理：關閉已完成的 #4、#5、#6、#8、#16、#33、#36；#19 提醒 ian 回覆 Vive 型號
+
 ## 進行中
-- [ ] VR 實機測試：光線方向、揮拳速度門檻（要借頭盔，用 Vive 跑 VR Preview）
+- [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單（頭盔改 Vive，等 #19 確認型號）
 
 ## 等其他人
-- [ ] 主地圖放水槽、組裝區、砧板、拖把架（#17）：等 neil 的 `neil/counter-stations` 合進 main
 - [ ] #4 第 1 題「做好的菜怎麼拿」：等 achen 決定（影響物品欄、`RestaurantItemComponent` 的用法）
+- [ ] Vive 具體型號（#19）：等 ian 回覆（12/10 已提醒），#20 PLAN 的型號也在等這個
+- [ ] 水槽太亮、水龍頭改金屬色（#45）：等 rayyo
+- [ ] 打客人躲扣分、要不要做垃圾桶（#31 第三輪第 3、4 點）：等 achen 決定；垃圾桶會動到物品欄（Core）
 
 
 ## 遇到的問題 / 需要協助
 - **給 neil：** 主地圖的互動物件（水槽、冰箱…）位置以新的 `L_Restaurant` 方塊為準。
-- 我沒有 VR 裝置，只能做一般 Play 測試。需要有 Vive 頭盔的組員幫忙做 VR 測試（移動、抓取、出拳）。
+- 我沒有 VR 裝置，只能做一般 Play 測試。需要有頭盔的組員幫忙做 VR 測試（移動、抓取、出拳、扳機選選單）。
+- **pull 之後一定要重建模組**：12/9 很多 C++ 進 main，沒重建的話會出現 `BP_BloodStain`、`ABP_Customer` load error，冰箱的 `Glow_*` 按鈕也不會出現。這時**不要存檔**，關掉 UE 重新編譯再開。
 
 ## 更新日期
-2026-12-08
+2026-12-10

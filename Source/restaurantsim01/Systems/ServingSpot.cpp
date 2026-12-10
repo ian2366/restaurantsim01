@@ -32,6 +32,32 @@ AServingSpot::AServingSpot()
 		PlaceholderMesh = Cylinder.Object;
 	}
 
+	// rayyo 的模型（#6，Content/Art/Props/）：預設就填好，主地圖不用另外設定。找不到的維持彩色圓柱。
+	using FMeshFinder = ConstructorHelpers::FObjectFinderOptional<UStaticMesh>;
+	static FMeshFinder EggFriedRice(TEXT("/Game/Art/Props/SM_EggFriedRice.SM_EggFriedRice"));
+	static FMeshFinder BeefBrisketRice(TEXT("/Game/Art/Props/SM_BeefBrisketRice.SM_BeefBrisketRice"));
+	static FMeshFinder SauceStirFryMeat(TEXT("/Game/Art/Props/SM_SauceStirFryMeat.SM_SauceStirFryMeat"));
+	static FMeshFinder Salad(TEXT("/Game/Art/Props/SM_Salad.SM_Salad"));
+	static FMeshFinder CoffeeCup(TEXT("/Game/Art/Props/SM_CoffeeCup.SM_CoffeeCup"));
+	static FMeshFinder CleanBowl(TEXT("/Game/Art/Props/SM_CleanBowl.SM_CleanBowl"));
+
+	auto AddModel = [this](ERestaurantItem Item, FMeshFinder& Finder)
+	{
+		if (Finder.Succeeded())
+		{
+			ItemMeshes.Add(Item, Finder.Get());
+		}
+	};
+	AddModel(ERestaurantItem::EggFriedRice, EggFriedRice);
+	AddModel(ERestaurantItem::BeefBrisketRice, BeefBrisketRice);
+	AddModel(ERestaurantItem::SauceStirFryMeat, SauceStirFryMeat);
+	AddModel(ERestaurantItem::Salad, Salad);
+	AddModel(ERestaurantItem::Coffee, CoffeeCup);
+	if (CleanBowl.Succeeded())
+	{
+		BowlMesh = CleanBowl.Get();
+	}
+
 	// 菜（位置、大小在 ShowItem 依「模型／替代品」設定）
 	DishMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("DishMesh"));
 	DishMesh->SetupAttachment(RootComponent);
@@ -147,7 +173,7 @@ void AServingSpot::HandleCustomerLeft(ACustomer* InCustomer, ECustomerLeaveReaso
 	{
 		return;
 	}
-	SetCustomer(nullptr); // 菜收掉；吃完的話 Spawner 會在同一個位置放髒碗
+	SetCustomer(nullptr); // 吃完離開：菜收掉
 }
 
 void AServingSpot::ClearTable()
@@ -159,7 +185,7 @@ void AServingSpot::ClearTable()
 
 void AServingSpot::UpdatePointerCollision()
 {
-	// 只有客人在等餐時光線才指得到；其他時候讓光線穿過去，才拿得到桌上的髒碗
+	// 只有客人在等餐時光線才指得到；其他時候讓光線穿過去，不擋到後面的東西
 	const bool bWaitingForFood = IsValid(Customer) && Customer->IsWaitingForFood();
 	Area->SetCollisionResponseToChannel(ECC_Visibility, bWaitingForFood ? ECR_Block : ECR_Ignore);
 }

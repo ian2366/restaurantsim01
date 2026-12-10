@@ -1,6 +1,6 @@
 ﻿// 客人（ian）：到店後開始綠→黃→紅計時（排隊時也在算）、入座點餐、收餐判定、血量。
 // 流程：到店（排隊的耐心）→ 入座，等 OrderDelay 秒 → 點餐（換成等餐的耐心，重新從綠燈開始）
-//       → 收到餐（+5）→ 吃 EatDuration 秒 → 離開，桌上留下髒碗
+//       → 收到餐（+5）→ 吃 EatDuration 秒 → 離開
 //
 // 使用方式：建立藍圖子類別 BP_Customer（設定模型、動畫、BloodStainClass），交給 ACustomerSpawner 生成。
 // 頭上的點餐氣泡（OrderBubble 元件）是 C++ 建立的：在 BP_Customer 選 OrderBubble，Widget Class 選 WBP_OrderBubble。
@@ -26,6 +26,7 @@
 #include "Customer.generated.h"
 
 class ACustomer;
+class UMaterialInterface;
 class UWidgetComponent;
 
 UENUM(BlueprintType)
@@ -92,7 +93,7 @@ public:
 	virtual float TakeDamage(float DamageAmount, struct FDamageEvent const& DamageEvent, AController* EventInstigator, AActor* DamageCauser) override;
 
 	// 移動到某個位置（排隊往前、入座）。預設用 WalkSpeed 滑過去（不會被東西擋住），到了再轉向 Spot 的方向。
-	// 之後有走路動畫時，動畫藍圖讀 IsMoving() 決定要不要播走路。
+	// 動畫藍圖（ABP_Customer）讀 IsMoving() 決定要不要播走路。
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "Restaurant|Customer")
 	void MoveToSpot(AActor* Spot);
 
@@ -212,11 +213,12 @@ public:
 	TObjectPtr<UWidgetComponent> OrderBubble;
 
 	// ---- 企劃數值（docs/PLAN.md「客人」），在 BP_Customer 的 Details 可以改 ----
+	// 企劃（achen 12/9，#33）：綠燈 35 秒＋黃燈 20 秒，共 55 秒
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
-	float GreenDuration = 15.f;
+	float GreenDuration = 35.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
-	float YellowDuration = 10.f;
+	float YellowDuration = 20.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	float MaxHealth = 100.f;
@@ -229,7 +231,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	float OrderDelay = 3.f;
 
-	// 企劃：餐點都收到後，坐著吃幾秒才離開（吃完桌上才留下髒碗）。這段時間不計時、不收東西。0 = 馬上離開。
+	// 企劃：餐點都收到後，坐著吃幾秒才離開。這段時間不計時、不收東西。0 = 馬上離開。
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
 	float EatDuration = 5.f;
 
@@ -245,9 +247,29 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	TSubclassOf<AActor> BloodStainClass;
 
-	// 被打倒後留幾秒才消失（播倒地動畫）。這段時間沒有碰撞、不會動。0 = 馬上消失。
+	// 企劃（achen 12/9，#4）：血漬放著幾秒沒清就扣餐廳評分（每灘只扣一次）。0 = 不扣。
+	// 從血漬生成開始計時；血漬被拖把清掉（neil 的 BP_BloodStain 會 Destroy）就取消。遊戲暫停時不計時。
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
-	float DeathDelay = 1.f;
+	float BloodStainPenaltyDelay = 300.f;
+
+	// 血漬沒清扣幾分
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	int32 BloodStainPenalty = 5;
+
+	// 被打倒後留幾秒才消失（播倒地動畫）。這段時間沒有碰撞、不會動。0 = 馬上消失。
+	// rayyo 的 A_KnockedOut 是 0.93 秒，2 秒 = 倒下後在地上躺一下。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	float DeathDelay = 2.f;
+
+	// 坐著的客人離開時，先在原地站起來幾秒再開始走（rayyo 的 A_StandUp 是 0.67 秒）。0 = 馬上走。
+	// 這段時間 IsMoving() 已經是 true（動畫藍圖會播站起來），只是位置不動。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
+	float StandUpDelay = 0.67f;
+
+	// 身體顏色：生成時從這裡隨機挑一個，套在 Mesh 的第 0 個材質槽（rayyo 的 MI_Customer_A～D）。
+	// 空的就用模型預設的材質。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	TArray<TObjectPtr<UMaterialInterface>> BodyMaterials;
 
 protected:
 	virtual void BeginPlay() override;
@@ -314,6 +336,7 @@ private:
 	bool bHasFinalRotation = false;
 	bool bOrderWhenArrived = false;   // 走到座位才開始算點餐延遲
 	bool bDestroyWhenArrived = false; // 離開：走到門口才消失
+	float MoveHoldTime = 0.f;         // 開始走之前先停在原地幾秒（從座位站起來）
 	FVector MoveTarget = FVector::ZeroVector;
 	FRotator MoveFinalRotation = FRotator::ZeroRotator;
 	FVector ExitLocation = FVector::ZeroVector; // 進門的位置，離開時走回去

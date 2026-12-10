@@ -135,6 +135,14 @@ UObject* URestaurantGazeComponent::FindGazeTarget(const FHitResult& Hit) const
 	return nullptr;
 }
 
+void URestaurantGazeComponent::MarkTriggered(UObject* Target)
+{
+	if (Target && CurrentTarget.Get() == Target)
+	{
+		bTriggered = true;
+	}
+}
+
 void URestaurantGazeComponent::SetTarget(UObject* NewTarget)
 {
 	UObject* OldTarget = CurrentTarget.Get();

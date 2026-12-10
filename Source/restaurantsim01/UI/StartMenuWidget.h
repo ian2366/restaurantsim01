@@ -1,0 +1,83 @@
+﻿// kuoyc：開始選單（PLAN 第 8 節、6.2「開始選單的按鈕可用凝視選擇」）。由 ARestaurantStartMenuActor 的 WidgetComponent 顯示。
+//
+// 版面（像素，DesignSize）：
+//   瘋狂廚房
+//   營業 10 分鐘・評分扣到 0 就倒閉
+//   看著客人 1 秒   查看點單和耐心
+//   光線＋扳機      拿取、放入、出餐
+//   揮動手把        打客人（不扣分）
+//   選單鍵          暫停遊戲
+//   看著按鈕選擇
+//   [ 開始營業 ]   [ 離開遊戲 ]
+//
+// - 操作說明只寫 HTC Vive 和 PICO 都有的按鍵（扳機、選單鍵）；按鍵還在從 PICO 換成 Vive（#19），所以不寫 A/X 這類按鍵。
+// - 按鈕只是畫面；真正被凝視的是 Actor 上的 URestaurantGazeButtonComponent（放在 GetButtonCenter() 的位置）。
+// - 字的大小以 HTC Vive 初代（每度約 10 像素）為準：1.6 公尺外說明文字約 1.25°、按鈕約 1.7°。
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Blueprint/UserWidget.h"
+#include "StartMenuWidget.generated.h"
+
+class UBorder;
+class UCanvasPanel;
+class USizeBox;
+class UTextBlock;
+
+UCLASS()
+class RESTAURANTSIM01_API UStartMenuWidget : public UUserWidget
+{
+	GENERATED_BODY()
+
+public:
+	static constexpr int32 ButtonCount = 2; // 0 = 開始營業、1 = 離開遊戲
+
+	/** 一關幾秒（顯示「營業 N 分鐘」） */
+	void SetLevelDuration(float Seconds);
+
+	void SetButtonHint(int32 Index, const FText& Hint);
+
+	/** 正在看哪個按鈕（INDEX_NONE = 都沒看）和進度（0～1） */
+	void SetGazeState(int32 HoveredIndex, float Progress);
+
+	/** 打開的動畫（淡入 + 放大） */
+	void PlayOpen();
+
+	/** 每幀呼叫。回傳 true = 畫面有變，需要重繪 */
+	bool TickMenu(float DeltaSeconds);
+
+	static FVector2D GetButtonCenter(int32 Index);
+	static const FVector2D ButtonSize;
+	static const FVector2D DesignSize;
+
+protected:
+	virtual TSharedRef<SWidget> RebuildWidget() override;
+
+private:
+	void BuildWidgetTree();
+	void ApplyButtonStyles();
+
+	UPROPERTY(Transient)
+	TObjectPtr<UCanvasPanel> RootCanvas;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> SubtitleText;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> ButtonFrames;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UTextBlock>> ButtonHints;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<USizeBox>> ButtonFills;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UBorder>> ButtonFillBars;
+
+	float OpenRemaining = 0.f;
+	int32 HoveredIndex = INDEX_NONE;
+	float HoverProgress = 0.f;
+	bool bNeedsRedraw = true;
+};

@@ -1,0 +1,198 @@
+﻿// kuoyc：VR 用的 3D HUD。由 URestaurantHUDSubsystem 在遊戲開始時自動生成，不用放進地圖。
+//
+// - 評分條：掛在玩家相機上（跟著視線移動），前方 1.5 公尺偏左上。
+// - 物品欄：
+//     VR（有頭盔）→ 掛在 BP_RestaurantPawn 的左手 Motion Controller（Grip）上，在手腕上方、永遠面向玩家。
+//     電腦測試模式 → 相機前方偏下，距離 1.5 公尺以上。
+//   只讀取 Pawn 的元件來掛上去，不修改 Pawn。Pawn 晚生成、被換掉都會自動重新掛。
+// - 凝視進度圈（#10）：畫面正中央，放在正在看的東西的距離（0.5～5 公尺），畫面上的大小固定。
+//   資料讀 alex 的 URestaurantGazeComponent；開始後把它的暫用準心（bShowReticle）關掉。
+// - 所有 WidgetComponent 都是 World Space、沒有碰撞：凝視射線、右手光線、桌面準心都會直接穿過。
+// - 材質用 /Game/UI/Materials/M_HUDWidget_NoDepth（不做深度測試）：HUD 永遠畫在最上面，不會被桌子、牆擋住。
+// - 效能：WidgetComponent 都是手動重繪，只在資料變動或動畫播放中才重畫。
+// - 暫停中照常更新（Tick Even When Paused），動畫不會卡住，手腕上的物品欄也會跟著手。
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "Core/RestaurantTypes.h"
+#include "RestaurantHUDActor.generated.h"
+
+class APawn;
+class UCameraComponent;
+class UGazeRingWidget;
+class UInventoryBarWidget;
+class URestaurantGazeComponent;
+class URatingBarWidget;
+class UWidgetComponent;
+
+UCLASS(NotPlaceable, Transient)
+class RESTAURANTSIM01_API ARestaurantHUDActor : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ARestaurantHUDActor();
+
+	virtual void Tick(float DeltaSeconds) override;
+
+	// ---- 評分條 ----
+
+	/** 評分條相對於相機的位置（cm）：X 前方、Y 右方、Z 上方。距離至少 1.5 公尺 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
+	FVector RatingPanelOffset = FVector(150.f, -56.f, 38.f);
+
+	/** 評分條在世界中的寬度（cm）。48 cm：HTC Vive 上標題約 1.1°、分數約 1.6°，看得清楚 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "1"))
+	float RatingPanelWorldWidth = 48.f;
+
+	// ---- 物品欄 ----
+
+	/** VR：物品欄相對於左手 Motion Controller（Grip）的位置（cm）。X 往手指方向、Z 往手背上方。預設在手腕上方 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
+	FVector InventoryWristOffset = FVector(-10.f, 0.f, 9.f);
+
+	/** VR：物品欄在世界中的寬度（cm）。26 cm：抬起手腕（約 50 cm 外）時物品名稱約 1.1°，HTC Vive 看得清楚 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "1"))
+	float InventoryWristWorldWidth = 26.f;
+
+	/** 電腦測試模式：物品欄相對於相機的位置（cm）。距離至少 1.5 公尺 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
+	FVector InventoryDesktopOffset = FVector(150.f, 0.f, -55.f);
+
+	/** 電腦測試模式：物品欄在世界中的寬度（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "1"))
+	float InventoryDesktopWorldWidth = 64.f;
+
+	// ---- 凝視進度圈 ----
+
+	/** 從 1.5 公尺外看，進度圈的直徑（cm）。距離改變時會等比例縮放，所以畫面上看起來一樣大 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "0.5"))
+	float GazeRingDiameter = 12.f;
+
+	/** 進度圈離眼睛的距離範圍（cm）：放在正在看的東西上，但不會比 Min 近、比 Max 遠 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "10"))
+	float GazeRingMinDistance = 50.f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "10"))
+	float GazeRingMaxDistance = 500.f;
+
+	/** 沒看到任何東西時，進度圈放多遠（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "10"))
+	float GazeRingDefaultDistance = 150.f;
+
+	/** 開始後把 alex 的暫用準心（URestaurantGazeComponent::bShowReticle）關掉，改用這裡的進度圈 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
+	bool bHideCoreReticle = true;
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
+	UWidgetComponent* GetGazePanel() const { return GazePanel; }
+
+	/**
+	 * 物品欄第 SlotIndex 格（從 0 開始）中心的世界座標。例如 neil 做「食材飛進物品欄」的動畫時，飛到這個位置。
+	 * 物品欄還沒準備好時回傳 HUD 的位置。
+	 */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
+	FVector GetInventorySlotWorldLocation(int32 SlotIndex) const;
+
+	/** 物品欄現在是不是掛在左手腕上（false = 電腦測試模式，在相機前方） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
+	bool IsInventoryOnWrist() const { return bInventoryOnWrist; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
+	UWidgetComponent* GetRatingPanel() const { return RatingPanel; }
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
+	UWidgetComponent* GetInventoryPanel() const { return InventoryPanel; }
+
+	/** 目前掛著的相機（還沒找到時是 nullptr） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
+	UCameraComponent* GetAttachedCamera() const { return AttachedCamera.Get(); }
+
+	// ---- 測試用（只在編輯器 / Development 版作用，Shipping 版沒有效果） ----
+	// 不用 console 也能測：PIE 時在 Outliner 選 RestaurantHUDActor_0，在 Details 的 Restaurant → Debug 操作。
+	// 「Debug ...」的勾選框當按鈕用：勾一下，下一個 Tick 執行，然後自動取消勾選。
+	// （不用 CallInEditor 按鈕：分類是 Restaurant|Debug 時，引擎會把按鈕放到別的地方，很難找）
+
+	/** 填入非 0 的數字（例如 5 或 -25），下一個 Tick 會呼叫 ARestaurantGameMode::AddRating，然後自動歸零 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug")
+	int32 DebugRatingDelta = 0;
+
+	/** 選一個物品，下一個 Tick 會放進玩家物品欄的第一個空格（URestaurantInventoryComponent::AddItem），然後自動變回「無」 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug")
+	ERestaurantItem DebugGiveItem = ERestaurantItem::None;
+
+	/** 打勾後下一個 Tick 會把每一格的世界座標印到 Output Log，然後自動取消 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug")
+	bool bDebugLogSlotLocations = false;
+
+	/** 勾一下：把目前凝視的目標、進度、進度圈距離印到 Output Log */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Log Gaze"))
+	bool bDebugLogGaze = false;
+
+	/** 勾一下：分數 +5（滿分 100 時不會變，請先扣分） */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Add Five"))
+	bool bDebugAddFive = false;
+
+	/** 勾一下：分數 -25 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Subtract Twenty Five"))
+	bool bDebugSubtractTwentyFive = false;
+
+	/** 勾一下：隨機放一個物品進物品欄 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Give Random Item"))
+	bool bDebugGiveRandomItem = false;
+
+	/** 勾一下：清空目前選的格子 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Clear Selected Slot"))
+	bool bDebugClearSelectedSlot = false;
+
+	/** 勾一下：選下一格 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Select Next Slot"))
+	bool bDebugSelectNextSlot = false;
+
+	/** 勾一下：離相機最近、可以凝視的客人展開／收起完整點單（走 ian 的凝視介面 OnGazeTriggered／OnGazeEnd） */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Toggle Nearest Order"))
+	bool bDebugToggleNearestOrder = false;
+
+	/** 勾一下：離相機最近的客人受到 25 點傷害（UGameplayStatics::ApplyDamage，跟出拳一樣），血條會出現 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Damage Nearest Customer"))
+	bool bDebugDamageNearestCustomer = false;
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	void TryAttachToPlayerCamera();
+	void UpdateInventoryPlacement();
+	void UpdateGazePanel(float DeltaSeconds);
+	URestaurantGazeComponent* GetPlayerGaze() const;
+	UGazeRingWidget* GetGazeWidget() const;
+	void UpdateWidgets(float DeltaSeconds);
+	void ApplyDebugActions();
+	void ApplyPanelTransform(UWidgetComponent* Panel, const FVector& Offset, float WorldWidth);
+	USceneComponent* FindLeftHandController(APawn* Pawn) const;
+	URatingBarWidget* GetRatingWidget() const;
+	UInventoryBarWidget* GetInventoryWidget() const;
+	class URestaurantInventoryComponent* GetPlayerInventory() const;
+	class ACustomer* FindNearestCustomer(bool bMustBeGazeable) const;
+
+	UPROPERTY(VisibleAnywhere, Category = "Restaurant|HUD")
+	TObjectPtr<USceneComponent> Root;
+
+	UPROPERTY(VisibleAnywhere, Category = "Restaurant|HUD")
+	TObjectPtr<UWidgetComponent> RatingPanel;
+
+	UPROPERTY(VisibleAnywhere, Category = "Restaurant|HUD")
+	TObjectPtr<UWidgetComponent> InventoryPanel;
+
+	UPROPERTY(VisibleAnywhere, Category = "Restaurant|HUD")
+	TObjectPtr<UWidgetComponent> GazePanel;
+
+	TWeakObjectPtr<APawn> AttachedPawn;
+	TWeakObjectPtr<UCameraComponent> AttachedCamera;
+	TWeakObjectPtr<USceneComponent> InventoryAttachParent;
+	bool bInventoryOnWrist = false;
+	TWeakObjectPtr<URestaurantGazeComponent> ReticleHiddenOn; // 已經關掉暫用準心的凝視元件
+	float GazeRingDistance = 150.f;
+};
