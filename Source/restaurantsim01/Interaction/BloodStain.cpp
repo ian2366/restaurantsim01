@@ -3,6 +3,8 @@
 #include "Components/StaticMeshComponent.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
+#include "Engine/StaticMesh.h"
+#include "UObject/ConstructorHelpers.h"
 
 #define LOCTEXT_NAMESPACE "BloodStain"
 
@@ -11,6 +13,9 @@ namespace
 	const FName StainFXSpawn(TEXT("FX_Spawn"));
 	const FName StainFXPoof(TEXT("FX_Poof"));
 	const FName StainFXClean(TEXT("FX_Clean"));
+	const FName SquirtColorParam(TEXT("Color"));
+	const int32 MaxSquirtBlobs = 8;
+	const float SquirtSquashTime = 0.08f; // 一坨落地壓扁再併進那一灘
 }
 
 ABloodStain::ABloodStain()
@@ -20,6 +25,27 @@ ABloodStain::ABloodStain()
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
+
+	// 噴出來的番茄醬：先建好 MaxSquirtBlobs 顆球，BeginPlay 用到幾顆就開幾顆
+	static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+	for (int32 i = 0; i < MaxSquirtBlobs; ++i)
+	{
+		UStaticMeshComponent* Blob = CreateDefaultSubobject<UStaticMeshComponent>(*FString::Printf(TEXT("SquirtBlob%d"), i));
+		Blob->SetupAttachment(Root);
+		Blob->SetStaticMesh(Sphere.Object);
+		Blob->SetCollisionEnabled(ECollisionEnabled::NoCollision); // 只有一灘本身讓光線點得到
+		Blob->SetCanEverAffectNavigation(false);
+		Blob->SetCastShadow(false);
+		Blob->SetVisibility(false);
+		SquirtBlobs.Add(Blob);
+	}
+}
+
+bool ABloodStain::IsSplatting() const
+{
+	const float GrowStart = Squirts.Num() > 0 ? SquirtFlightTime : 0.f;
+	const float SquirtEnd = Squirts.Num() > 0 ? Squirts.Last().Launch + SquirtFlightTime + SquirtSquashTime : 0.f;
+	return SplatTime < FMath::Max(GrowStart + SplatGrowTime, SquirtEnd);
 }
 
 void ABloodStain::BeginPlay()
@@ -37,15 +63,22 @@ void ABloodStain::BeginPlay()
 		SetActorRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
 	}
 	const float Scale = FMath::FRandRange(RandomScaleRange.X, FMath::Max(RandomScaleRange.X, RandomScaleRange.Y));
-	BaseScale = GetActorScale3D() * Scale;
+	BaseScale = GetActorScale3D() * Scale * (bOnSeat ? SeatFit : 1.f);
 	SetActorScale3D(BaseScale);
 
 	UMaterialInterface* Chosen = StainMaterials.Num() > 0 ? StainMaterials[FMath::RandRange(0, StainMaterials.Num() - 1)].Get() : nullptr;
 
+	const float Seed = FMath::FRandRange(0.f, 100.f); // 每一灘形狀不一樣
 	TArray<UStaticMeshComponent*> Meshes;
 	GetComponents<UStaticMeshComponent>(Meshes);
 	for (UStaticMeshComponent* Mesh : Meshes)
 	{
+		if (IsSquirtBlob(Mesh))
+		{
+			continue;
+		}
+		StainMeshes.Add(Mesh);
+		StainMeshBaseScales.Add(Mesh->GetRelativeScale3D());
 		for (int32 Index = 0; Index < Mesh->GetNumMaterials(); ++Index)
 		{
 			if (Chosen)
@@ -55,10 +88,38 @@ void ABloodStain::BeginPlay()
 			if (UMaterialInstanceDynamic* MID = Mesh->CreateAndSetMaterialInstanceDynamic(Index))
 			{
 				MID->SetScalarParameterValue(CleanlinessParameterName, 1.f);
+				MID->SetScalarParameterValue(SeedParameterName, Seed);
+				MID->SetScalarParameterValue(SpatterParameterName, bOnSeat ? 0.f : 1.f);
 				StainMIDs.Add(MID);
 			}
 		}
 	}
+
+	// 噴出來的番茄醬：從身體高度噴出，陸續落在那一灘裡面
+	Squirts.Reset();
+	const int32 Count = FMath::Min(SquirtBlobCount, SquirtBlobs.Num());
+	for (int32 i = 0; i < Count; ++i)
+	{
+		FSquirt Sq;
+		Sq.Start = FVector(FMath::FRandRange(-6.f, 6.f), FMath::FRandRange(-6.f, 6.f), SquirtHeight);
+		const float Angle = FMath::FRandRange(0.f, 2.f * PI);
+		const float Dist = SquirtLandRadius * FMath::Sqrt(FMath::FRand());
+		Sq.End = FVector(FMath::Cos(Angle) * Dist, FMath::Sin(Angle) * Dist, 1.f);
+		Sq.Launch = Count > 1 ? SquirtSpread * i / (Count - 1) : 0.f;
+		Sq.Size = FMath::FRandRange(SquirtBlobSize.X, FMath::Max(SquirtBlobSize.X, SquirtBlobSize.Y));
+		Squirts.Add(Sq);
+		if (SquirtMaterial)
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(SquirtMaterial, this);
+			MID->SetVectorParameterValue(SquirtColorParam, SquirtColor);
+			SquirtBlobs[i]->SetMaterial(0, MID);
+		}
+	}
+
+	// 噴出來、落地、一灘「啪」一下長出來
+	SplatTime = 0.f;
+	UpdateSplat();
+	SetActorTickEnabled(true);
 
 	// 特效不跟著血漬的隨機大小、清的時候的縮小一起變
 	bool bHasPoof = false;
@@ -84,31 +145,100 @@ void ABloodStain::BeginPlay()
 	OnStainSpawned();
 }
 
+void ABloodStain::UpdateSplat()
+{
+	// 一灘：第一坨落地才開始長；前 70% 的時間從 0 長到 1 + Overshoot（先快後慢），剩下 30% 彈回 1
+	const float GrowStart = Squirts.Num() > 0 ? SquirtFlightTime : 0.f;
+	const float G = FMath::Clamp((SplatTime - GrowStart) / SplatGrowTime, 0.f, 1.f);
+	const float Peak = 1.f + SplatOvershoot;
+	const float S = G < 0.7f
+		? Peak * FMath::InterpEaseOut(0.f, 1.f, G / 0.7f, 2.5f)
+		: FMath::Lerp(Peak, 1.f, FMath::SmoothStep(0.f, 1.f, (G - 0.7f) / 0.3f));
+	for (int32 i = 0; i < StainMeshes.Num(); ++i)
+	{
+		if (StainMeshes[i])
+		{
+			StainMeshes[i]->SetRelativeScale3D(StainMeshBaseScales[i] * FMath::Max(S, 0.01f));
+		}
+	}
+
+	// 每一坨：沒噴出前藏著 → 畫弧線飛（沿著飛的方向拉長）→ 落地壓扁 → 藏起來（已經併進那一灘）
+	for (int32 i = 0; i < Squirts.Num(); ++i)
+	{
+		UStaticMeshComponent* Blob = SquirtBlobs[i];
+		const FSquirt& Sq = Squirts[i];
+		const float T = SplatTime - Sq.Launch;
+		const float D = Sq.Size / 100.f; // 引擎的球直徑 100 cm
+		if (T < 0.f || T >= SquirtFlightTime + SquirtSquashTime)
+		{
+			Blob->SetVisibility(false);
+			continue;
+		}
+		Blob->SetVisibility(true);
+		if (T < SquirtFlightTime)
+		{
+			const float U = T / SquirtFlightTime;
+			const FVector Pos = FMath::Lerp(Sq.Start, Sq.End, U) + FVector(0.f, 0.f, SquirtArc * 4.f * U * (1.f - U));
+			const FVector Vel = (Sq.End - Sq.Start) + FVector(0.f, 0.f, SquirtArc * 4.f * (1.f - 2.f * U));
+			Blob->SetRelativeLocationAndRotation(Pos, FRotationMatrix::MakeFromZ(Vel.GetSafeNormal()).Rotator());
+			Blob->SetRelativeScale3D(FVector(D, D, D * 1.8f));
+		}
+		else
+		{
+			const float K = (T - SquirtFlightTime) / SquirtSquashTime;
+			Blob->SetRelativeLocationAndRotation(Sq.End - FVector(0.f, 0.f, 0.5f), FRotator::ZeroRotator);
+			Blob->SetRelativeScale3D(FMath::Lerp(FVector(D, D, D * 1.8f), FVector(D * 1.6f, D * 1.6f, D * 0.2f), K));
+		}
+	}
+}
+
 void ABloodStain::SnapToFloor()
 {
-	// ian 的客人倒地時把血漬生在「膠囊底部」；客人坐在凳子上時那裡是半空。
-	// 往下打一條只找靜態物件（WorldStatic）的線：這種查詢會回傳沿途所有表面，取最低、朝上的那個就是地板，凳子和桌面會被跳過。
+	// ian 的客人倒地時把血漬生在「膠囊底部」：站著是地板；坐著被打倒時實際上也在地板附近（2026-12-10 log：Z 2），
+	// 但 XY 在凳子正上方。所以從生成點上方 SeatSearchHeight 往下找，起點就在物體裡面的命中不算（不然會放進實心凳子裡，看不到）。
+	// 往下打一條只找靜態物件（WorldStatic）的線：這種查詢會回傳沿途所有表面。
+	//   最低、朝上的 = 地板；最高、朝上的 = 正下方第一個表面（坐著時就是凳面）。
+	// 坐著（最高的比地板高 SeatMinHeight 以上）→ 番茄醬噴在椅子上，縮到椅面放得下；否則貼地板。
 	const FVector Location = GetActorLocation();
-	const FVector Start = Location + FVector(0.f, 0.f, 5.f); // 生成點剛好在地板裡一點點也找得到
+	const FVector Start = Location + FVector(0.f, 0.f, SeatSearchHeight);
 	const FVector End = Location - FVector(0.f, 0.f, FloorSearchDistance);
 	FCollisionQueryParams Params(SCENE_QUERY_STAT(BloodStainFloor), /*bTraceComplex*/ false, this);
 	TArray<FHitResult> Hits;
 	GetWorld()->LineTraceMultiByObjectType(Hits, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
 
 	const FHitResult* Floor = nullptr;
+	const FHitResult* Top = nullptr;
 	for (const FHitResult& Hit : Hits)
 	{
-		if (Hit.ImpactNormal.Z > 0.7f && (!Floor || Hit.ImpactPoint.Z < Floor->ImpactPoint.Z))
+		if (Hit.bStartPenetrating || Hit.ImpactNormal.Z <= 0.7f)
+		{
+			continue; // 起點在物體裡面、或不是朝上的表面
+		}
+		if (!Floor || Hit.ImpactPoint.Z < Floor->ImpactPoint.Z)
 		{
 			Floor = &Hit;
 		}
+		if (!Top || Hit.ImpactPoint.Z > Top->ImpactPoint.Z)
+		{
+			Top = &Hit;
+		}
 	}
-	if (Floor)
+
+	bOnSeat = bStainOnSeat && Floor && Top && Top->ImpactPoint.Z > Floor->ImpactPoint.Z + SeatMinHeight;
+	const FHitResult* Surface = bOnSeat ? Top : Floor;
+	if (bOnSeat)
 	{
-		SetActorLocation(FVector(Location.X, Location.Y, Floor->ImpactPoint.Z));
+		// 椅面大小：用那張椅子的邊界框（凳子的 XY 大約就是椅面）
+		const FVector Extent = Top->GetComponent() ? Top->GetComponent()->Bounds.BoxExtent : FVector(20.f);
+		SeatFit = FMath::Clamp(FMath::Min(Extent.X, Extent.Y) * 1.1f / StainRadius, 0.25f, 1.f);
 	}
-	UE_LOG(LogTemp, Log, TEXT("[Neil] %s: spawned at Z %.0f, floor %s"), *GetActorNameOrLabel(), Location.Z,
-		Floor ? *FString::Printf(TEXT("Z %.0f"), Floor->ImpactPoint.Z) : TEXT("not found"));
+	if (Surface)
+	{
+		SetActorLocation(FVector(Location.X, Location.Y, Surface->ImpactPoint.Z + SurfaceLift)); // 微微浮起，縮小時不會和表面打架閃爍
+	}
+	UE_LOG(LogTemp, Log, TEXT("[Neil] %s: spawned at Z %.0f, floor %s, %s"), *GetActorNameOrLabel(), Location.Z,
+		Floor ? *FString::Printf(TEXT("Z %.0f"), Floor->ImpactPoint.Z) : TEXT("not found"),
+		bOnSeat ? *FString::Printf(TEXT("on seat %s Z %.0f (fit %.2f)"), *GetNameSafe(Top->GetActor()), Top->ImpactPoint.Z, SeatFit) : TEXT("on floor"));
 }
 
 void ABloodStain::SetupCollision()
@@ -152,7 +282,7 @@ FText ABloodStain::GetInteractionText_Implementation(APawn* InteractingPawn, ERe
 		return FText::GetEmpty();
 	}
 	return HeldItem == ERestaurantItem::CleaningTool
-		? LOCTEXT("Clean", "清理血漬")
+		? LOCTEXT("Clean", "清理番茄醬")
 		: LOCTEXT("NeedTool", "要拿打掃用具才能清");
 }
 
@@ -182,6 +312,12 @@ void ABloodStain::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 
+	if (IsSplatting() && !IsCleaned())
+	{
+		SplatTime += DeltaSeconds;
+		UpdateSplat();
+	}
+
 	if (PoofTimeLeft >= 0.f)
 	{
 		PoofTimeLeft -= DeltaSeconds;
@@ -192,7 +328,7 @@ void ABloodStain::Tick(float DeltaSeconds)
 	}
 	if (!bCleaning)
 	{
-		if (PoofTimeLeft < 0.f)
+		if (PoofTimeLeft < 0.f && !IsSplatting())
 		{
 			SetActorTickEnabled(false);
 		}

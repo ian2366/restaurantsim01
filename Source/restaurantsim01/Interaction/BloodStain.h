@@ -10,6 +10,9 @@
 //       FX_Spawn（生成時播）、FX_Poof（生成後 PoofDelay 秒播，蓋住客人消失那一刻）、FX_Clean（開始清的時候播）
 //     C++ 用一般元件的 Activate 去開，不直接用 Niagara，免得要改共用的 Build.cs。
 //     特效不跟著血漬縮放；清完血漬先消失，等 FXTailTime 秒讓特效播完才 Destroy。
+//
+// 2026-12-10 改成番茄醬（故意搞笑）：BP 的 StainMaterials 換成 neil 的 M_Neil_Ketchup（每一灘用隨機 Seed 、程式算形狀，沒有周圍的小紅點），
+//   生成時番茄醬一坨一坨從身上噴出來、畫弧線落地，落地的地方一灘「啪」一下長出來；不播 NS_BloodSplat（會噴紅點）。
 
 #pragma once
 
@@ -20,6 +23,7 @@
 
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
+class UStaticMeshComponent;
 
 UCLASS(Blueprintable)
 class RESTAURANTSIM01_API ABloodStain : public AActor, public IRestaurantInteractable
@@ -40,13 +44,41 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain")
 	bool bRandomYaw = true;
 
-	/** 生成時往下找地板貼上去（客人坐在凳子上被打倒時，生成點在半空） */
+	/** 生成時往下找表面貼上去：站著被打倒 → 地板；坐著被打倒 → 凳面（見 bStainOnSeat） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain")
 	bool bSnapToFloor = true;
 
 	/** 往下找地板最多找幾公分 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (ClampMin = "0", EditCondition = "bSnapToFloor"))
 	float FloorSearchDistance = 300.f;
+
+	/** 坐著被打倒：番茄醬噴在椅子上（凳面），縮小到放得下、不噴周圍的小醬滴（免得浮在半空）。關掉 = 一律貼地板 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (EditCondition = "bSnapToFloor"))
+	bool bStainOnSeat = true;
+
+	/** 從生成點上方多高開始往下找表面（cm）：要高過椅面（坐著被打倒時生成點在地板附近） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (ClampMin = "0", EditCondition = "bSnapToFloor"))
+	float SeatSearchHeight = 90.f;
+
+	/** 貼上表面後再浮起多少（cm，世界單位） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (ClampMin = "0"))
+	float SurfaceLift = 0.3f;
+
+	/** 比地板高多少（cm）以上的表面才算椅子 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (ClampMin = "1", EditCondition = "bSnapToFloor"))
+	float SeatMinHeight = 20.f;
+
+	/** 一灘（含尖角）原本大約多大的半徑（cm）；在椅子上會縮到椅面放得下 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain", meta = (ClampMin = "1"))
+	float StainRadius = 45.f;
+
+	/** 材質上周圍小醬滴的開關參數（M_Neil_Ketchup：1 = 有、0 = 沒有） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup")
+	FName SpatterParameterName = TEXT("Spatter");
+
+	/** 噴在椅子上了（BeginPlay 之後才知道） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain")
+	bool IsOnSeat() const { return bOnSeat; }
 
 	/** 生成時隨機大小（最小、最大） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain")
@@ -71,6 +103,59 @@ public:
 	/** 清完之後等幾秒才 Destroy，讓 FX_Clean 播完 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|FX", meta = (ClampMin = "0"))
 	float FXTailTime = 0.7f;
+
+	// ---- 番茄醬（2026-12-10 neil：血漬改成真的番茄醬，故意搞笑） ----
+
+	/** 材質上的隨機形狀參數（M_Neil_Ketchup 用 Seed 擺出不同形狀的一灘） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup")
+	FName SeedParameterName = TEXT("Seed");
+
+	/** 一灘「啪」一下噴出來要幾秒（從 0 長到稍微超過、再彈回原本大小） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup", meta = (ClampMin = "0.01"))
+	float SplatGrowTime = 0.25f;
+
+	/** 噴出來時多長出去多少再彈回來（0.15 = 15%） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup", meta = (ClampMin = "0"))
+	float SplatOvershoot = 0.15f;
+
+	/** 噴出來的番茄醬有幾坨（從身上噴出、畫弧線落進那一灘，落地就併進去，地上不留點點） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup", meta = (ClampMin = "0", ClampMax = "8"))
+	int32 SquirtBlobCount = 7;
+
+	/** 從離地多高噴出來（cm，大約客人身體被打到的高度） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup", meta = (ClampMin = "0"))
+	float SquirtHeight = 70.f;
+
+	/** 弧線往上多拱多少（cm） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup", meta = (ClampMin = "0"))
+	float SquirtArc = 30.f;
+
+	/** 每一坨飛多久（秒）；一灘等第一坨落地才開始長 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup", meta = (ClampMin = "0.01"))
+	float SquirtFlightTime = 0.28f;
+
+	/** 幾坨在多少秒內陸續噴完（一股一股的感覺） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup", meta = (ClampMin = "0"))
+	float SquirtSpread = 0.2f;
+
+	/** 每一坨大小（直徑 cm，最小、最大） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup")
+	FVector2D SquirtBlobSize = FVector2D(5.f, 9.f);
+
+	/** 落點離中間最遠多少（cm），要落在那一灘裡面 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup", meta = (ClampMin = "0"))
+	float SquirtLandRadius = 40.f;
+
+	/** 噴出來那幾坨的材質，要有 Color 參數：M_Neil_ToonKetchupBlob（卡通平塗） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup")
+	TObjectPtr<UMaterialInterface> SquirtMaterial;
+
+	/** 噴出來那幾坨的顏色（跟 M_Neil_Ketchup 一樣的卡通番茄紅） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup")
+	FLinearColor SquirtColor = FLinearColor(0.3f, 0.003f, 0.005f);
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain|Ketchup")
+	bool IsSplatting() const;
 
 	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain")
 	bool IsBeingCleaned() const { return bCleaning; }
@@ -102,10 +187,34 @@ private:
 	TArray<TObjectPtr<UMaterialInstanceDynamic>> StainMIDs;
 
 	FVector BaseScale = FVector::OneVector;
+	bool bOnSeat = false;
+	float SeatFit = 1.f; // 在椅子上縮小的倍數
 	float CleanTimeLeft = 0.f;
 	float TailLeft = 0.f;
 	float PoofTimeLeft = -1.f; // < 0 = 不用播或已經播了
 	bool bCleaning = false;
+
+	/** 噴出來的那幾坨（建構時先建好 8 個，用不到的藏起來；沒有碰撞，不套一灘的材質） */
+	UPROPERTY()
+	TArray<TObjectPtr<UStaticMeshComponent>> SquirtBlobs;
+
+	/** 一灘本身的模型（BP 的 Pool）和它原本的大小，噴出來的動畫用 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> StainMeshes;
+	TArray<FVector> StainMeshBaseScales;
+
+	float SplatTime = 1000.f; // 生成後經過幾秒（大數字 = 不在噴的動畫裡）
+	struct FSquirt
+	{
+		FVector Start;
+		FVector End;
+		float Launch = 0.f; // 第幾秒噴出
+		float Size = 6.f;   // 直徑 cm
+	};
+	TArray<FSquirt> Squirts;
+
+	bool IsSquirtBlob(const UActorComponent* Comp) const { return SquirtBlobs.Contains(Comp); }
+	void UpdateSplat();
 
 	/** 打開有這個 Tag 的元件（Niagara 等特效） */
 	void ActivateTagged(FName Tag);

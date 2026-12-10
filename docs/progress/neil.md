@@ -3,6 +3,9 @@
 **負責項目：** 場景互動：冰箱、咖啡機、水槽、砧板、組裝區、血漬與打掃用具、場景擺設
 
 ## 本週完成
+- [x] 血漬改成卡通番茄醬（故意搞笑，照參考影片的卡通血）：`BP_BloodStain`、材質 `M_Neil_Ketchup`／`M_Neil_ToonKetchupBlob`
+  - 打倒時番茄醬從身上噴出來、畫弧線落地，地上「啪」一灘散開（中間一灘＋周圍醬塊＋小醬滴，每次形狀不同）；不再用 rayyo 的血漬貼圖和 NS_BloodSplat
+  - 坐著被打倒 → 噴在凳面上（縮到放得下、不噴周圍醬滴）；站著 → 地板。修正坐著時番茄醬被放進實心凳子裡看不到
 - [x] #8 冰箱 `/Game/Interaction/BP_Fridge`（分支 `neil/fridge-coffee`）
   - 6 個凝視拿取鍵：上排 蛋／蔥／飯，下排 肉／醬料／蔬菜，看 1 秒拿到一份（同一顆要先移開視線才能再拿）
   - 按鈕用新的 C++ 元件 **Glow Gaze Button**（`Source/restaurantsim01/Interaction/GlowGazeButtonComponent`）：

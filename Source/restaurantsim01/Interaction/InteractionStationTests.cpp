@@ -24,6 +24,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/Material.h"
 #include "Misc/Paths.h"
 
 #define NEIL_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
@@ -627,12 +628,55 @@ bool FNeilStainBlueprintTest::RunTest(const FString& Parameters)
 	USceneComponent* Poof = FindComp(Stain, TEXT("FX_PoofSmoke"));
 	USceneComponent* Sparkle = FindComp(Stain, TEXT("FX_Sparkle"));
 	if (!TestNotNull(TEXT("FX_Splat exists"), Splat) || !TestNotNull(TEXT("FX_PoofSmoke exists"), Poof) || !TestNotNull(TEXT("FX_Sparkle exists"), Sparkle)) return false;
-	TestTrue(TEXT("Splat plays on spawn"), Splat->IsActive());
+	// 2026-12-10 改成番茄醬：不播 NS_BloodSplat（會噴一圈小紅點），一灘用 neil 的 M_Neil_Ketchup
+	TestFalse(TEXT("No red-dot splat particles"), Splat->IsActive());
+	UMaterialInterface* PoolMat = Pool->GetMaterial(0);
+	TestTrue(TEXT("Pool uses the ketchup material"), PoolMat && PoolMat->GetMaterial() && PoolMat->GetMaterial()->GetName() == TEXT("M_Neil_Ketchup"));
+	for (UMaterialInterface* M : Stain->StainMaterials)
+	{
+		TestTrue(TEXT("Every stain shape is ketchup"), M && M->GetMaterial() && M->GetMaterial()->GetName() == TEXT("M_Neil_Ketchup"));
+	}
+
+	// 「啪」一下噴出來：剛生成很小，0.3 秒後回到原本大小
+	const FVector PoolBase(1.5f, 1.5f, 1.f);
+	TestTrue(TEXT("Ketchup starts small"), Pool->GetRelativeScale3D().X < PoolBase.X * 0.3f);
+	TestTrue(TEXT("Splatting"), Stain->IsSplatting());
+
+	// 番茄醬從身上噴出來：一坨一坨在空中，落地後併進那一灘（地上不留小點點）
+	TArray<UStaticMeshComponent*> Blobs;
+	for (int32 i = 0; i < 8; ++i)
+	{
+		if (UStaticMeshComponent* B = Cast<UStaticMeshComponent>(FindComp(Stain, *FString::Printf(TEXT("SquirtBlob%d"), i))))
+		{
+			Blobs.Add(B);
+		}
+	}
+	TestEqual(TEXT("8 squirt blobs prepared"), Blobs.Num(), 8);
+	TestTrue(TEXT("Blobs have no collision"), Blobs.Num() > 0 && Blobs[0]->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+	FTestWorld::TickActor(Stain, 0.1f, 2);
+	int32 InAir = 0;
+	for (UStaticMeshComponent* B : Blobs)
+	{
+		InAir += (B->IsVisible() && B->GetRelativeLocation().Z > 20.f) ? 1 : 0;
+	}
+	AddInfo(FString::Printf(TEXT("Blobs in the air at 0.1 s: %d"), InAir));
+	TestTrue(TEXT("Ketchup squirts through the air"), InAir >= 2);
+	TestTrue(TEXT("Puddle waits for the first blob to land"), Pool->GetRelativeScale3D().X < PoolBase.X * 0.1f);
+	FTestWorld::TickActor(Stain, 0.6f, 12);
+	TestFalse(TEXT("Splat finished"), Stain->IsSplatting());
+	AddInfo(FString::Printf(TEXT("Pool scale %s"), *Pool->GetRelativeScale3D().ToString()));
+	TestTrue(TEXT("Ketchup back to full size"), Pool->GetRelativeScale3D().Equals(PoolBase, 0.01f));
+	int32 Left = 0;
+	for (UStaticMeshComponent* B : Blobs)
+	{
+		Left += B->IsVisible() ? 1 : 0;
+	}
+	TestEqual(TEXT("No blobs left lying around (no dots)"), Left, 0);
 	TestFalse(TEXT("Poof waits"), Poof->IsActive());
 	TestFalse(TEXT("Sparkle waits for cleaning"), Sparkle->IsActive());
-	AddInfo(FString::Printf(TEXT("Stain scale %s, splat scale %s, abs %d"), *Stain->GetActorScale3D().ToString(), *Splat->GetComponentScale().ToString(), Splat->IsUsingAbsoluteScale()));
-	TestTrue(TEXT("FX ignore the stain's random scale"), Splat->GetComponentScale().Equals(FVector::OneVector, 0.01));
-	FTestWorld::TickActor(Stain, 1.9f, 19);
+	AddInfo(FString::Printf(TEXT("Stain scale %s, poof scale %s, abs %d"), *Stain->GetActorScale3D().ToString(), *Poof->GetComponentScale().ToString(), Poof->IsUsingAbsoluteScale()));
+	TestTrue(TEXT("FX ignore the stain's random scale"), Poof->GetComponentScale().Equals(FVector::OneVector, 0.01));
+	FTestWorld::TickActor(Stain, 1.3f, 13);
 	TestTrue(TEXT("Poof plays after PoofDelay"), Poof->IsActive());
 
 	IRestaurantInteractable::Execute_Interact(Stain, nullptr, E::CleaningTool);
@@ -659,8 +703,8 @@ namespace NeilTests
 	}
 }
 
-// 2026-12-10 neil 的影片：客人坐著被打倒，血漬生在半空（座位高度），只看到血滴掉在地上；
-// 浮空的血漬又卡住玩家的身體，走不動。血漬要自己貼到地板（跳過凳子），而且不能擋人。
+// 2026-12-10 neil 的影片：客人坐著被打倒，血漬生在半空（座位高度），浮空的血漬又卡住玩家的身體，走不動。
+// 同一天晚上改成：坐著被打倒 → 番茄醬噴在椅子上（貼凳面、縮到放得下、不噴周圍小醬滴）；站著 → 貼地板。都不能擋人。
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilStainFloorTest, "Restaurant.Neil.Blueprint.BloodStainFloor", NEIL_TEST_FLAGS)
 bool FNeilStainFloorTest::RunTest(const FString& Parameters)
 {
@@ -670,13 +714,27 @@ bool FNeilStainFloorTest::RunTest(const FString& Parameters)
 
 	UClass* Class = LoadClass<ABloodStain>(nullptr, TEXT("/Game/Interaction/BP_BloodStain.BP_BloodStain_C"));
 	if (!TestNotNull(TEXT("BP_BloodStain loads"), Class)) return false;
-	const FVector SpawnAt(5.f, 5.f, 70.f); // 坐著的客人膠囊底部：凳子上方
+	// 坐著被打倒時 ian 給的生成點其實在地板附近（2026-12-10 log：Z 2），XY 在凳子正上方。
+	// 之前從 +30 往下找，起點在實心凳子裡 → 番茄醬被放進凳子內部、看不到（neil 影片 18-54-19）。
+	const FVector SpawnAt(5.f, 5.f, 2.f);
 	ABloodStain* Stain = W.World->SpawnActor<ABloodStain>(Class, SpawnAt, FRotator::ZeroRotator);
 	if (!TestNotNull(TEXT("Stain spawned"), Stain)) return false;
 
-	AddInfo(FString::Printf(TEXT("Floor %.0f, stool %.0f, stain Z %.1f"), FloorTop, StoolTop, Stain->GetActorLocation().Z));
-	TestTrue(TEXT("Stain lands on the floor, not on the stool or in the air"), FMath::Abs(Stain->GetActorLocation().Z - FloorTop) < 2.f);
+	AddInfo(FString::Printf(TEXT("Floor %.0f, stool %.0f, stain Z %.1f, scale %.2f"), FloorTop, StoolTop, Stain->GetActorLocation().Z, Stain->GetActorScale3D().X));
+	TestTrue(TEXT("Seated: ketchup lands on the seat"), Stain->IsOnSeat() && FMath::Abs(Stain->GetActorLocation().Z - StoolTop) < 2.f);
 	TestTrue(TEXT("Stain keeps its X/Y"), FVector2D(Stain->GetActorLocation()).Equals(FVector2D(SpawnAt), 0.01f));
+	// 凳子半徑 20 cm → 一灘（含尖角）要縮到差不多放得下
+	TestTrue(TEXT("Seat ketchup shrunk to fit the seat"), Stain->GetActorScale3D().X * Stain->StainRadius < 20.f * 1.1f * Stain->RandomScaleRange.Y + 0.5f);
+	UStaticMeshComponent* SeatPool = Cast<UStaticMeshComponent>(FindComp(Stain, TEXT("Pool")));
+	UMaterialInstanceDynamic* SeatMID = SeatPool ? Cast<UMaterialInstanceDynamic>(SeatPool->GetMaterial(0)) : nullptr;
+	float Spatter = -1.f;
+	TestTrue(TEXT("Seat ketchup has no spatter drops floating beside the seat"), SeatMID && SeatMID->GetScalarParameterValue(FName(TEXT("Spatter")), Spatter) && Spatter == 0.f);
+
+	// 站著被打倒（凳子旁邊）：貼地板、原本大小、有周圍小醬滴
+	ABloodStain* Standing = W.World->SpawnActor<ABloodStain>(Class, FVector(120.f, 0.f, 0.f), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("Standing stain spawned"), Standing)) return false;
+	TestTrue(TEXT("Standing: ketchup on the floor"), !Standing->IsOnSeat() && FMath::Abs(Standing->GetActorLocation().Z - FloorTop) < 2.f);
+	TestTrue(TEXT("Standing: full size"), Standing->GetActorScale3D().X >= Standing->RandomScaleRange.X - 0.01f);
 
 	UStaticMeshComponent* Pool = Cast<UStaticMeshComponent>(FindComp(Stain, TEXT("Pool")));
 	if (!TestNotNull(TEXT("Pool exists"), Pool)) return false;
