@@ -82,7 +82,7 @@ ERestaurantItem URestaurantRecipeLibrary::GetWashedResult(ERestaurantItem Item)
 	switch (Item)
 	{
 	case ERestaurantItem::Vegetable: return ERestaurantItem::WashedVegetable;
-	case ERestaurantItem::DirtyBowl: return ERestaurantItem::CleanBowl;
+	case ERestaurantItem::DirtyBowl: return ERestaurantItem::CleanBowl; // 已不使用（#31）：水槽不收碗，neil 的 FoodProcessorStation 會先擋掉
 	default:                         return ERestaurantItem::None;
 	}
 }
