@@ -26,6 +26,12 @@ void ABloodStain::BeginPlay()
 {
 	Super::BeginPlay();
 
+	if (bSnapToFloor)
+	{
+		SnapToFloor();
+	}
+	SetupCollision();
+
 	if (bRandomYaw)
 	{
 		SetActorRotation(FRotator(0.f, FMath::FRandRange(0.f, 360.f), 0.f));
@@ -76,6 +82,49 @@ void ABloodStain::BeginPlay()
 	}
 
 	OnStainSpawned();
+}
+
+void ABloodStain::SnapToFloor()
+{
+	// ian 的客人倒地時把血漬生在「膠囊底部」；客人坐在凳子上時那裡是半空。
+	// 往下打一條只找靜態物件（WorldStatic）的線：這種查詢會回傳沿途所有表面，取最低、朝上的那個就是地板，凳子和桌面會被跳過。
+	const FVector Location = GetActorLocation();
+	const FVector Start = Location + FVector(0.f, 0.f, 5.f); // 生成點剛好在地板裡一點點也找得到
+	const FVector End = Location - FVector(0.f, 0.f, FloorSearchDistance);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(BloodStainFloor), /*bTraceComplex*/ false, this);
+	TArray<FHitResult> Hits;
+	GetWorld()->LineTraceMultiByObjectType(Hits, Start, End, FCollisionObjectQueryParams(ECC_WorldStatic), Params);
+
+	const FHitResult* Floor = nullptr;
+	for (const FHitResult& Hit : Hits)
+	{
+		if (Hit.ImpactNormal.Z > 0.7f && (!Floor || Hit.ImpactPoint.Z < Floor->ImpactPoint.Z))
+		{
+			Floor = &Hit;
+		}
+	}
+	if (Floor)
+	{
+		SetActorLocation(FVector(Location.X, Location.Y, Floor->ImpactPoint.Z));
+	}
+	UE_LOG(LogTemp, Log, TEXT("[Neil] %s: spawned at Z %.0f, floor %s"), *GetActorNameOrLabel(), Location.Z,
+		Floor ? *FString::Printf(TEXT("Z %.0f"), Floor->ImpactPoint.Z) : TEXT("not found"));
+}
+
+void ABloodStain::SetupCollision()
+{
+	TArray<UPrimitiveComponent*> Prims;
+	GetComponents<UPrimitiveComponent>(Prims);
+	for (UPrimitiveComponent* Prim : Prims)
+	{
+		if (Prim->GetCollisionEnabled() == ECollisionEnabled::NoCollision)
+		{
+			continue; // 特效等本來就沒碰撞的不動
+		}
+		Prim->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Prim->SetCollisionResponseToAllChannels(ECR_Ignore);
+		Prim->SetCollisionResponseToChannel(ECC_Visibility, ECR_Block); // alex 的手把射線用 Visibility
+	}
 }
 
 void ABloodStain::ActivateTagged(FName Tag)

@@ -11,6 +11,8 @@
 //   - 剁下去的那一刻（Impact）：Tag「Squash」的元件（砧板）被壓扁再彈回、食材跳一下、
 //     碎屑噴出來（Debris）、手把震動
 //   - ItemDisplay 顯示正在處理的食材（rayyo 的模型）；切的時候會越切越短，旁邊的 ResultPile（蔥末）越堆越多
+//   - 水槽：洗一下但洗比較久；水一直流在菜上，菜在水裡翻動、髒污慢慢沖掉、變濕亮並換成帶水珠的模型（ItemOverlayMaterial）
+//     洗的時候不能再放下一個（CanInteract = false），洗完成品才飛出去
 //   - 處理好：成品從站上彈出來飛向玩家（AItemFlyout）
 //
 // 藍圖外觀怎麼接（不用寫藍圖節點，元件加 Tag 就好）：
@@ -18,6 +20,8 @@
 //   - Tag「DuringAction」：只有動作進行的那一下才看得到，例如水柱
 //   - Tag「Squash」：剁下去時壓扁一下，例如砧板
 //   - Tag「While_<物品>」：正在處理那個物品時才看得到（ItemDisplay 之外的額外裝飾）
+//   - Tag「StreamSource」：水流的位置（元件頂端出水、底端是水槽底）。bStreamColumn 時它本身就是水柱（伸縮到菜頂），
+//     否則不顯示、水是一顆顆落下的水滴（StreamDropsPerSecond）
 
 #pragma once
 
@@ -57,6 +61,15 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
 	TObjectPtr<UStaticMeshComponent> ResultPile;
 
+	/** 水柱打在菜頂上的那一層水罩（水槽）。在藍圖給模型和水的材質；沒模型就不顯示 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
+	TObjectPtr<UStaticMeshComponent> WaterCrown;
+
+	/** 水槽底的淺水（有漣漪）。在藍圖給模型、材質、位置；水在流的時候才出現。
+	 *  材質有 Scalar 參數 RippleU／RippleV 的話，會自動設成水柱落下的位置（漣漪從那裡擴散） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
+	TObjectPtr<UStaticMeshComponent> PoolSurface;
+
 	/** 砧板還是水槽 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
 	EFoodProcessKind Kind = EFoodProcessKind::Chop;
@@ -70,6 +83,10 @@ public:
 	/** 「ActionAnim」元件每按一下動多久（秒） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0.01"))
 	float ActionAnimDuration = 0.25f;
+
+	/** 動作播完後，「DuringAction」元件（水柱、泡泡）再留幾秒才收起來；連續按的話會一直留著（水槽的水不會一閃就沒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0"))
+	float DuringActionHold = 0.f;
 
 	/** 「ActionAnim」元件動作最大的那一刻的位移（相對原位置） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
@@ -108,9 +125,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "0.95"))
 	float ShrinkAmount = 0.7f;
 
+	/** 勾：第一下之後食材就顯示成成品的模型（水槽：沖到水就換成 rayyo 帶水珠的「洗過的菜」，水附著在菜上） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	bool bShowResultMeshAfterFirstAction = false;
+
+	/** 疊在食材上的材質（Overlay，不改 rayyo 的材質）。要有 Scalar 參數「Dirt」（髒污，0~1）和「Wet」（濕亮，0~1）：
+	 *  沒處理時 Dirt = 1、Wet = 0；每下 Dirt 少一截，第一下之後 Wet = 1。空的就不疊（砧板） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	TObjectPtr<UMaterialInterface> ItemOverlayMaterial;
+
+	/** 髒污／濕亮每秒最多變多少（1.2 = 洗掉一半髒污約 0.4 秒，看得到髒污被沖掉） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0.1"))
+	float OverlayFadeSpeed = 1.2f;
+
 	/** 每按一下食材晃動的角度（洗的時候在水裡翻動） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
 	FRotator ItemWobble = FRotator::ZeroRotator;
+
+	/** 一次動作裡食材來回翻動幾次（洗久一點時要多翻幾次才像在搓洗） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "1"))
+	int32 ItemWobbleCycles = 1;
 
 	/** Impact 時食材往上跳幾公分 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
@@ -158,6 +192,56 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
 	TObjectPtr<UMaterialInterface> DebrisMaterial;
 
+	// ---- 水流（水槽）----
+
+	/** 水流每秒落下幾顆水滴；0 = 沒有水流（砧板）。水從 Tag「StreamSource」元件的頂端流到食材上（沒食材就流到元件底部），動作期間＋DuringActionHold 一直流 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream", meta = (ClampMin = "0", ClampMax = "120"))
+	float StreamDropsPerSecond = 0.f;
+
+	/** 水滴大小（公分） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	float StreamDropSize = 1.4f;
+
+	/** 水滴流出的初速（公分/秒，往下） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	float StreamSpeed = 60.f;
+
+	/** 水滴越掉越快時拉長的程度（連起來像一條會晃的水流） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream", meta = (ClampMin = "0", ClampMax = "6"))
+	float StreamStretch = 3.f;
+
+	/** 水流左右晃動的幅度（公分） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	float StreamSway = 0.6f;
+
+	/** 勾：「StreamSource」元件本身就是一條連續的水柱（伸縮到菜頂、會晃），水滴改成從打到菜的地方往外甩的水花 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	bool bStreamColumn = false;
+
+	/** 水柱粗細晃動的幅度（0.1 = ±10%） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream", meta = (ClampMin = "0", ClampMax = "0.5"))
+	float StreamColumnWobble = 0.1f;
+
+	/** 水花甩出去的速度（公分/秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	float SplashSpeed = 90.f;
+
+	/** 最後一下打到之前，食材往上升幾公分（洗好的菜從水裡被拿起來）；0 = 不升 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	float ItemLiftHeight = 0.f;
+
+	/** 上升花幾秒 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0.05"))
+	float ItemLiftDuration = 0.4f;
+
+	/** 水滴材質；空的就用 DebrisMaterial */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	TObjectPtr<UMaterialInterface> StreamMaterial;
+
+	/** 水滴模型；空的就用 DebrisMesh */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	TObjectPtr<UStaticMesh> StreamMesh;
+
 	/** 手把震動強度（0~1） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "1"))
 	float ImpactRumble = 0.5f;
@@ -195,6 +279,15 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Station")
 	int32 GetProgress() const { return Progress; }
 
+	/** 站上食材目前的髒污程度（0~1，畫面上的值，會慢慢變） */
+	float GetItemDirt() const { return ItemDirt; }
+
+	/** 站上食材目前的濕亮程度（0~1） */
+	float GetItemWet() const { return ItemWet; }
+
+	/** 畫面上正在流的水滴數（測試用） */
+	int32 GetStreamDropCount() const;
+
 	/** 每按一下（還沒處理好）時呼叫 */
 	UFUNCTION(BlueprintImplementableEvent, Category = "Restaurant|Station")
 	void OnActionPerformed(ERestaurantItem Item, int32 NewProgress, int32 Required);
@@ -224,6 +317,10 @@ private:
 		FVector Scale = FVector::OneVector;
 		float FloorZ = 0.f;
 		float Splat = 0.f; // 落地壓扁剩下的秒數
+		float Stretch = 0.f;   // 沿速度拉長的程度
+		float SpeedRef = 1.f;  // 拉長用的參考速度
+		bool bStream = false;  // 水流的水滴（打到東西會濺開）
+		bool bSplash = false;  // 水花／滴水（落到水面就消失）
 	};
 
 	void StartAction(bool bFinal);
@@ -234,7 +331,45 @@ private:
 	void RefreshItemDisplay();
 	void SpawnDebris(int32 Count);
 	void TickDebris(float DeltaSeconds);
+	void SpawnStreamDrop();
+	/** 水花（從水柱打到的地方往外甩）或滴水（Down = true，從菜底往下滴） */
+	void SpawnSplashDrop(const FVector& From, bool bDown);
+	/** 水柱伸縮到菜頂、晃動；水罩、淺水跟著顯示。bOn = false 時全部收起來 */
+	void UpdateStreamColumn(bool bOn);
+	/** 水柱打到的高度（菜頂，沒菜就水面／水槽底） */
+	float GetStreamContactZ() const;
+	/** 食材往上升了幾公分（最後被拿起來） */
+	float GetItemLift(float T) const;
+	/** 動作進行中（0~1）：髒污照進度慢慢沖掉、菜變濕、過一半換成帶水珠的模型 */
+	void UpdateOverlayDuringAction(float T);
 	float GetAnimAlpha(float T) const;
+	/** 依進度算出髒污／濕亮的目標值；bSnap = 直接跳到（換新食材時） */
+	void UpdateOverlayTargets(bool bSnap);
+	/** 髒污／濕亮往目標移動；回傳 true = 還在變 */
+	bool TickOverlay(float DeltaSeconds);
+	void ApplyOverlayParams();
+
+	UPROPERTY(Transient)
+	TObjectPtr<class UMaterialInstanceDynamic> OverlayMID;
+	float ItemDirt = 1.f;
+	float ItemWet = 0.f;
+	float TargetDirt = 1.f;
+	float TargetWet = 0.f;
+	/** 這次動作開始時已經做了幾成（髒污從這裡沖到下一格） */
+	float ActionStartDone = 0.f;
+	/** 動作做到一半就顯示帶水珠的模型 */
+	bool bShowWetMesh = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USceneComponent> StreamSource;
+	bool bStreamOn = false;
+	FVector StreamBaseRel = FVector::ZeroVector;    // 水柱元件原本的相對位置
+	FVector StreamBaseScale = FVector::OneVector;
+	float StreamBaseHalfLen = 0.f;                   // 水柱原本長度的一半（世界單位）
+	FVector CrownBaseScale = FVector::OneVector;
+	float DripAccum = 0.f;
+	float StreamAccum = 0.f;
+	float StreamClock = 0.f;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> AnimComponents;
@@ -263,6 +398,7 @@ private:
 	/** 畫面上已經切了幾刀（Impact 時才更新，動作跟畫面同步） */
 	int32 ShownCuts = 0;
 	float AnimTime = -1.f;     // < 0：沒在播
+	float HoldLeft = 0.f;      // 動作播完後「DuringAction」元件還要留幾秒
 	bool bImpactDone = false;
 	bool bContactDone = false;
 	bool bFinalAction = false;

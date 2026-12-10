@@ -1,4 +1,5 @@
 #include "Interaction/AssemblyStation.h"
+#include "Interaction/NeilItemVisuals.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "Core/RestaurantRecipeLibrary.h"
@@ -193,7 +194,10 @@ void AAssemblyStation::ShowItem(UStaticMeshComponent* Display, ERestaurantItem I
 		Display->SetVisibility(false, /*bPropagateToChildren*/ true);
 		return;
 	}
-	Display->SetStaticMesh(Look->Mesh);
+	// 洗過的菜不用 rayyo 帶水珠的模型（像蟲），改用菜的模型＋鮮豔光澤的 Overlay
+	UMaterialInterface* Overlay = UNeilItemVisuals::CreateItemOverlay(Item, Display);
+	Display->SetStaticMesh(Overlay ? UNeilItemVisuals::GetItemMesh(Item) : Look->Mesh.Get());
+	Display->SetOverlayMaterial(Overlay);
 	Display->SetRelativeLocation(BaseLocation + Look->Offset);
 	Display->SetRelativeScale3D(Look->Scale);
 	// 換模型時先清掉上一個物品的材質，再套這個物品的

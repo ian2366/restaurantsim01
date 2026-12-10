@@ -58,6 +58,7 @@ AItemFlyout* AItemFlyout::Spawn(UObject* WorldContext, ERestaurantItem Item, con
 	// 模型置中在 Actor 原點，旋轉時才會繞著自己轉
 	const float Scale = UNeilItemVisuals::GetFitScale(ItemMesh, Size);
 	Flyout->Mesh->SetStaticMesh(ItemMesh);
+	Flyout->Mesh->SetOverlayMaterial(UNeilItemVisuals::CreateItemOverlay(Item, Flyout->Mesh)); // 洗過的菜：鮮豔有光澤
 	Flyout->Mesh->SetRelativeScale3D(FVector(Scale));
 	Flyout->Mesh->SetRelativeLocation(-ItemMesh->GetBoundingBox().GetCenter() * Scale);
 

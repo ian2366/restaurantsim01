@@ -14,10 +14,16 @@
 #include "Interaction/FoodProcessorStation.h"
 #include "Interaction/ItemFlyout.h"
 #include "Interaction/DispenseFeedbackComponent.h"
+#include "Interaction/GlowGazeButtonComponent.h"
+#include "Core/RestaurantGazeTarget.h"
+#include "Core/RestaurantInventoryComponent.h"
+#include "GameFramework/Pawn.h"
 #include "Interaction/NeilItemVisuals.h"
 #include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/Paths.h"
 
 #define NEIL_TEST_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
@@ -232,25 +238,66 @@ bool FNeilCleaningToolStandTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilSinkBlueprintTest, "Restaurant.Neil.Blueprint.Sink", NEIL_TEST_FLAGS)
 bool FNeilSinkBlueprintTest::RunTest(const FString& Parameters)
 {
+	// 2026-12-10 neil：洗一下就好，但一次要洗久一點；水是一直流下來的水滴（不是圓柱）；洗的時候菜要看得到
 	FTestWorld W;
 	AFoodProcessorStation* Sink = SpawnBlueprint<AFoodProcessorStation>(W, TEXT("/Game/Interaction/BP_Sink"));
 	if (!TestNotNull(TEXT("BP_Sink loads"), Sink)) return false;
 	TestTrue(TEXT("Kind is Wash"), Sink->Kind == EFoodProcessKind::Wash);
+	TestEqual(TEXT("One scrub washes the vegetable"), Sink->ActionsRequired, 1);
+	TestTrue(TEXT("One wash takes a while (>= 2.5 s)"), Sink->ActionAnimDuration * Sink->ImpactTime >= 2.5f);
 	TestFalse(TEXT("Nothing in sink at start"), Sink->ItemDisplay->IsVisible());
-	TestFalse(TEXT("Water stream off at start"), Visible(Sink, TEXT("WaterStream")));
+	TestEqual(TEXT("No water at start"), Sink->GetStreamDropCount(), 0);
 
-	TestEqual(TEXT("Scrub 1 keeps vegetable"), Name(IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::Vegetable)), Name(E::Vegetable));
-	TestTrue(TEXT("Vegetable shows in sink"), Sink->ItemDisplay->IsVisible());
+	TestEqual(TEXT("Wash -> washed vegetable"), Name(IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::Vegetable)), Name(E::WashedVegetable));
+	TestTrue(TEXT("Vegetable shows in sink while washing"), Sink->ItemDisplay->IsVisible());
 	TestTrue(TEXT("Vegetable uses the art mesh"), Sink->ItemDisplay->GetStaticMesh() == UNeilItemVisuals::GetItemMesh(E::Vegetable));
-	TestTrue(TEXT("Water runs during action"), Visible(Sink, TEXT("WaterStream")));
-	FTestWorld::TickActor(Sink, 1.5f, 90);
-	TestFalse(TEXT("Water stops after action"), Visible(Sink, TEXT("WaterStream")));
-	TestEqual(TEXT("Scrub 2 -> washed"), Name(IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::Vegetable)), Name(E::WashedVegetable));
-	FTestWorld::TickActor(Sink, 1.5f, 90);
+	TestFalse(TEXT("Can't start another wash until this one is done"), IRestaurantInteractable::Execute_CanInteract(Sink, nullptr, E::Vegetable));
+	// 菜要在水槽邊緣上方看得到（站在檯子前面也看得到）
+	const float RimZ = Sink->GetActorLocation().Z;
+	TestTrue(TEXT("Vegetable top pokes above the sink rim"), Sink->ItemDisplay->Bounds.Origin.Z + Sink->ItemDisplay->Bounds.BoxExtent.Z > RimZ);
+
+	UMaterialInstanceDynamic* Overlay = Cast<UMaterialInstanceDynamic>(Sink->ItemDisplay->GetOverlayMaterial());
+	if (!TestNotNull(TEXT("Vegetable has the dirt/wet overlay"), Overlay)) return false;
+	auto Param = [Overlay](const TCHAR* P) { float V = -1.f; Overlay->GetScalarParameterValue(FName(P), V); return V; };
+	TestTrue(TEXT("Unwashed vegetable looks dirty, dry, dull"), Param(TEXT("Dirt")) > 0.95f && Param(TEXT("Wet")) < 0.05f && Param(TEXT("Fresh")) < 0.05f);
+
+	// 洗到一半：水一直在流、髒污掉一部分、菜已經濕了而且有水珠
+	const float Wash = Sink->ActionAnimDuration * Sink->ImpactTime;
+	FTestWorld::TickActor(Sink, Wash * 0.6f, 120);
+	// 2026-12-10 neil：照卡通參考影片——連續的淡藍水柱打在菜上、水花往外甩、水槽底有淺水
+	TestTrue(TEXT("Continuous water column runs mid-wash"), Visible(Sink, TEXT("WaterStream")));
+	const float VegTop = Sink->ItemDisplay->Bounds.Origin.Z + Sink->ItemDisplay->Bounds.BoxExtent.Z;
+	const FBoxSphereBounds Column = FindComp(Sink, TEXT("WaterStream"))->Bounds;
+	TestTrue(TEXT("Water column ends on the vegetable"), FMath::Abs((Column.Origin.Z - Column.BoxExtent.Z) - VegTop) < 4.f);
+	TestTrue(TEXT("Water splashes off the vegetable"), Sink->GetStreamDropCount() >= 4);
+	TestTrue(TEXT("Water wraps the top of the vegetable"), Sink->WaterCrown->IsVisible());
+	TestTrue(TEXT("Shallow water in the basin"), Sink->PoolSurface->IsVisible());
+	TestTrue(TEXT("Vegetable only sways, no tumbling"), Sink->ItemWobble.GetManhattanDistance(FRotator::ZeroRotator) <= 15.f);
+	const float RestZ = Sink->ItemDisplay->Bounds.Origin.Z;
+	TestTrue(TEXT("Dirt is washing off gradually"), Param(TEXT("Dirt")) > 0.2f && Param(TEXT("Dirt")) < 0.8f);
+	TestTrue(TEXT("Vegetable is wet mid-wash"), Param(TEXT("Wet")) > 0.9f);
+	TestTrue(TEXT("Vegetable turns fresh and glossy as it is washed"), Param(TEXT("Fresh")) > 0.5f);
+	TestTrue(TEXT("Station keeps its own overlay on the vegetable"), Sink->ItemDisplay->GetOverlayMaterial() == Overlay);
+	TestTrue(TEXT("Still washing (vegetable not gone yet)"), Sink->ItemDisplay->IsVisible());
+	// 最後被拿起來：飛走前先從水裡升起
+	FTestWorld::TickActor(Sink, Wash * 0.37f, 60);
+	TestTrue(TEXT("Vegetable lifts out of the water before flying off"), Sink->ItemDisplay->IsVisible() && Sink->ItemDisplay->Bounds.Origin.Z > RestZ + 5.f);
+
+	// 洗完：菜飛走、水停
+	FTestWorld::TickActor(Sink, Sink->ActionAnimDuration + Sink->DuringActionHold + 1.5f, 240);
 	TestFalse(TEXT("Vegetable gone when done"), Sink->ItemDisplay->IsVisible());
+	TestEqual(TEXT("Water stops after the wash"), Sink->GetStreamDropCount(), 0);
+	TestFalse(TEXT("Water column off after the wash"), Visible(Sink, TEXT("WaterStream")));
+	TestFalse(TEXT("Basin water gone after the wash"), Sink->PoolSurface->IsVisible() || Sink->WaterCrown->IsVisible());
+	TestFalse(TEXT("Sink stops ticking"), Sink->IsActorTickEnabled());
+	TestTrue(TEXT("Can wash the next one"), IRestaurantInteractable::Execute_CanInteract(Sink, nullptr, E::Vegetable));
 
 	IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::DirtyBowl);
 	TestFalse(TEXT("Bowl never shows in sink"), Sink->ItemDisplay->IsVisible());
+	IRestaurantInteractable::Execute_Interact(Sink, nullptr, E::Vegetable);
+	TestTrue(TEXT("Next vegetable starts dirty, dry, no droplets"), Param(TEXT("Dirt")) > 0.95f && Param(TEXT("Wet")) < 0.05f
+		&& Sink->ItemDisplay->GetStaticMesh() == UNeilItemVisuals::GetItemMesh(E::Vegetable));
+	FTestWorld::TickActor(Sink, Sink->ActionAnimDuration + Sink->DuringActionHold + 1.5f, 240);
 	return true;
 }
 
@@ -341,6 +388,51 @@ bool FNeilFridgeDispenseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 物品欄滿了：凝視冰箱按鍵不能演「拿到了」（不出蛋、不飛），要改成按鍵左右抖一下；空出一格再看就正常拿到
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilGazeFullInventoryTest, "Restaurant.Neil.Blueprint.GazeFullInventory", NEIL_TEST_FLAGS)
+bool FNeilGazeFullInventoryTest::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	AActor* Fridge = SpawnBlueprint<AActor>(W, TEXT("/Game/Interaction/BP_Fridge"));
+	if (!TestNotNull(TEXT("BP_Fridge loads"), Fridge)) return false;
+	UDispenseFeedbackComponent* Dispenser = Fridge->FindComponentByClass<UDispenseFeedbackComponent>();
+	UGlowGazeButtonComponent* EggButton = Cast<UGlowGazeButtonComponent>(FindComp(Fridge, TEXT("Glow_Egg")));
+	if (!TestNotNull(TEXT("Fridge has Dispense Feedback"), Dispenser) || !TestNotNull(TEXT("Egg button is a Glow Gaze Button"), EggButton)) return false;
+
+	// 測試用玩家：只有物品欄，塞滿飯
+	APawn* Pawn = W.World->SpawnActor<APawn>();
+	URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Pawn);
+	Inventory->RegisterComponent();
+	int32 Guard = 0;
+	while (Inventory->AddItem(E::Rice) && ++Guard < 32) {}
+	if (!TestTrue(TEXT("Inventory is full"), Inventory->IsFull())) return false;
+	const TArray<E> FullSlots = Inventory->GetSlots();
+	const FVector ButtonLoc = EggButton->GetRelativeLocation();
+
+	IRestaurantGazeTarget::Execute_OnGazeTriggered(EggButton, Pawn);
+	TestEqual(TEXT("Full: inventory unchanged"), Inventory->GetSlots(), FullSlots);
+	TestFalse(TEXT("Full: fridge does not dispense"), Dispenser->IsBusy());
+	TestEqual(TEXT("Full: no egg flies"), CountFlyouts(W.World), 0);
+	TestTrue(TEXT("Full: button says no"), EggButton->IsDenying());
+	float MaxOffset = 0.f;
+	for (int32 i = 0; i < 30 && EggButton->IsComponentTickEnabled(); ++i)
+	{
+		EggButton->TickComponent(0.02f, LEVELTICK_All, nullptr);
+		MaxOffset = FMath::Max(MaxOffset, (EggButton->GetRelativeLocation() - ButtonLoc).Size());
+	}
+	TestTrue(TEXT("Full: button shakes"), MaxOffset > 0.3f);
+	TestFalse(TEXT("Full: shake ends"), EggButton->IsDenying());
+	TestTrue(TEXT("Full: button back in place"), EggButton->GetRelativeLocation().Equals(ButtonLoc, 0.001f));
+
+	// 空出一格：正常拿到蛋，也正常演出
+	Inventory->SetItemAt(0, E::None);
+	IRestaurantGazeTarget::Execute_OnGazeTriggered(EggButton, Pawn);
+	TestTrue(TEXT("Free slot: egg added"), Inventory->HasItem(E::Egg));
+	TestTrue(TEXT("Free slot: fridge dispenses"), Dispenser->IsBusy());
+	TestFalse(TEXT("Free slot: no shake"), EggButton->IsDenying());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilBoardBlueprintTest, "Restaurant.Neil.Blueprint.CuttingBoard", NEIL_TEST_FLAGS)
 bool FNeilBoardBlueprintTest::RunTest(const FString& Parameters)
 {
@@ -391,6 +483,12 @@ bool FNeilFlyoutTest::RunTest(const FString& Parameters)
 	const FVector From(0.f, 0.f, 100.f);
 	AItemFlyout* Flyout = AItemFlyout::Spawn(W.World, E::Egg, From, nullptr);
 	if (!TestNotNull(TEXT("Flyout spawns"), Flyout)) return false;
+	TestNull(TEXT("Egg flyout has no overlay"), Flyout->Mesh->GetOverlayMaterial());
+	if (AItemFlyout* Washed = AItemFlyout::Spawn(W.World, E::WashedVegetable, From, nullptr))
+	{
+		TestNotNull(TEXT("Washed vegetable flies out fresh and glossy"), Washed->Mesh->GetOverlayMaterial());
+		Washed->Destroy();
+	}
 	TWeakObjectPtr<AItemFlyout> Weak(Flyout);
 
 	auto TickFor = [&](float Seconds)
@@ -446,6 +544,23 @@ bool FNeilItemVisualsTest::RunTest(const FString& Parameters)
 		}
 		TestNotNull(*FString::Printf(TEXT("%s has an art mesh"), *Name(Item)), UNeilItemVisuals::GetItemMesh(Item));
 	}
+
+	// 2026-12-10 neil：rayyo 洗過的菜上的水珠看起來像蟲 → 用菜的模型，疊一層更鮮豔、有光澤的材質
+	TestTrue(TEXT("Washed vegetable uses the plain vegetable mesh (no bug-like droplets)"),
+		UNeilItemVisuals::GetItemMesh(E::WashedVegetable) == UNeilItemVisuals::GetItemMesh(E::Vegetable));
+	UMaterialInstanceDynamic* Fresh = Cast<UMaterialInstanceDynamic>(UNeilItemVisuals::CreateItemOverlay(E::WashedVegetable, GetTransientPackage()));
+	if (TestNotNull(TEXT("Washed vegetable has a fresh/glossy overlay"), Fresh))
+	{
+		float V = 0.f;
+		Fresh->GetScalarParameterValue(FName(TEXT("Fresh")), V);
+		TestTrue(TEXT("Overlay is fully fresh"), V > 0.95f);
+	}
+	TestNull(TEXT("Raw vegetable has no overlay"), UNeilItemVisuals::CreateItemOverlay(E::Vegetable, GetTransientPackage()));
+	UStaticMeshComponent* Comp = NewObject<UStaticMeshComponent>(GetTransientPackage());
+	UNeilItemVisuals::ApplyItemMesh(Comp, E::WashedVegetable, 20.f);
+	TestNotNull(TEXT("ApplyItemMesh puts the fresh overlay on washed vegetable"), Comp->GetOverlayMaterial());
+	UNeilItemVisuals::ApplyItemMesh(Comp, E::Egg, 20.f);
+	TestNull(TEXT("ApplyItemMesh clears the overlay for other items"), Comp->GetOverlayMaterial());
 	return true;
 }
 
@@ -528,6 +643,52 @@ bool FNeilStainBlueprintTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Actor waits for the sparkle"), IsValid(Stain));
 	FTestWorld::TickActor(Stain, 0.8f, 8);
 	TestFalse(TEXT("Cleaned stain is gone after the FX tail"), IsValid(Stain));
+	return true;
+}
+
+namespace NeilTests
+{
+	/** 測試世界裡放一個方塊（地板、凳子），回傳頂面高度 */
+	float SpawnBox(FTestWorld& W, const FVector& Center, const FVector& Scale)
+	{
+		AStaticMeshActor* Box = W.World->SpawnActor<AStaticMeshActor>(Center, FRotator::ZeroRotator);
+		Box->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+		Box->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Box->SetActorScale3D(Scale);
+		return Center.Z + 50.f * Scale.Z;
+	}
+}
+
+// 2026-12-10 neil 的影片：客人坐著被打倒，血漬生在半空（座位高度），只看到血滴掉在地上；
+// 浮空的血漬又卡住玩家的身體，走不動。血漬要自己貼到地板（跳過凳子），而且不能擋人。
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilStainFloorTest, "Restaurant.Neil.Blueprint.BloodStainFloor", NEIL_TEST_FLAGS)
+bool FNeilStainFloorTest::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	const float FloorTop = SpawnBox(W, FVector(0.f, 0.f, -10.f), FVector(10.f, 10.f, 0.2f));      // 地板頂面 0
+	const float StoolTop = SpawnBox(W, FVector(0.f, 0.f, 33.f), FVector(0.4f, 0.4f, 0.66f));      // 凳子頂面 66
+
+	UClass* Class = LoadClass<ABloodStain>(nullptr, TEXT("/Game/Interaction/BP_BloodStain.BP_BloodStain_C"));
+	if (!TestNotNull(TEXT("BP_BloodStain loads"), Class)) return false;
+	const FVector SpawnAt(5.f, 5.f, 70.f); // 坐著的客人膠囊底部：凳子上方
+	ABloodStain* Stain = W.World->SpawnActor<ABloodStain>(Class, SpawnAt, FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("Stain spawned"), Stain)) return false;
+
+	AddInfo(FString::Printf(TEXT("Floor %.0f, stool %.0f, stain Z %.1f"), FloorTop, StoolTop, Stain->GetActorLocation().Z));
+	TestTrue(TEXT("Stain lands on the floor, not on the stool or in the air"), FMath::Abs(Stain->GetActorLocation().Z - FloorTop) < 2.f);
+	TestTrue(TEXT("Stain keeps its X/Y"), FVector2D(Stain->GetActorLocation()).Equals(FVector2D(SpawnAt), 0.01f));
+
+	UStaticMeshComponent* Pool = Cast<UStaticMeshComponent>(FindComp(Stain, TEXT("Pool")));
+	if (!TestNotNull(TEXT("Pool exists"), Pool)) return false;
+	TestTrue(TEXT("Pointer can still hit the stain"), Pool->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block);
+	TestTrue(TEXT("Stain does not block the player"), Pool->GetCollisionResponseToChannel(ECC_Pawn) != ECR_Block);
+
+	// 和 alex 桌面模式移動一樣：玩家身體膠囊（離地 10～100 cm）從血漬中間走過去
+	FHitResult Hit;
+	const FVector Body(-80.f, 5.f, 55.f);
+	const bool bBlocked = W.World->SweepSingleByChannel(Hit, Body, Body + FVector(160.f, 0.f, 0.f), FQuat::Identity, ECC_Pawn,
+		FCollisionShape::MakeCapsule(20.f, 45.f), FCollisionQueryParams(SCENE_QUERY_STAT(NeilStainTest), false));
+	TestFalse(TEXT("Player can walk through the stain"), bBlocked && Hit.GetActor() == Stain);
 	return true;
 }
 

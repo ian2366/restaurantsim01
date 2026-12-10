@@ -51,9 +51,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Gaze Feedback", meta = (ClampMin = "0.01"))
 	float PulseDuration = 0.25f;
 
+	/** 拿不到東西（例如物品欄滿了）時，按鈕左右抖動的距離（公分） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Gaze Feedback", meta = (ClampMin = "0"))
+	float DenyShakeDistance = 1.2f;
+
+	/** 拿不到東西時抖幾秒 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Gaze Feedback", meta = (ClampMin = "0.01"))
+	float DenyDuration = 0.35f;
+
 	/** 目前的發光強度（測試和除錯用） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Gaze Feedback")
 	float GetCurrentGlow() const { return CurrentGlow; }
+
+	/** 是不是正在「拿不到」的抖動中（測試和除錯用） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Gaze Feedback")
+	bool IsDenying() const { return DenyTimeLeft > 0.f; }
 
 	virtual void OnGazeBegin_Implementation(APawn* Viewer) override;
 	virtual void OnGazeEnd_Implementation(APawn* Viewer) override;
@@ -78,4 +90,8 @@ private:
 	float CurrentGlow = 0.f;
 	float PulseTimeLeft = 0.f;
 	bool bGazed = false;
+
+	/** 「拿不到」抖動剩下的秒數，和抖動前的位置 */
+	float DenyTimeLeft = 0.f;
+	FVector DenyBaseLocation = FVector::ZeroVector;
 };

@@ -2,6 +2,7 @@
 
 #include "Components/StaticMeshComponent.h"
 #include "Core/RestaurantGazeComponent.h"
+#include "Core/RestaurantInventoryComponent.h"
 #include "Interaction/DispenseFeedbackComponent.h"
 #include "Interaction/ItemFlyout.h"
 #include "Interaction/NeilItemVisuals.h"
@@ -60,7 +61,33 @@ void UGlowGazeButtonComponent::OnGazeEnd_Implementation(APawn* Viewer)
 
 void UGlowGazeButtonComponent::OnGazeTriggered_Implementation(APawn* Viewer)
 {
+	// alex 的版本會呼叫 AddItem，但不會把「有沒有放進去」傳出來（例如物品欄滿了就放不進去）。
+	// 所以前後各記一次物品欄，比較這樣東西有沒有真的多一個，不靠 IsFull() 猜。
+	URestaurantInventoryComponent* Inventory = Viewer ? Viewer->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
+	const TArray<ERestaurantItem> SlotsBefore = Inventory ? Inventory->GetSlots() : TArray<ERestaurantItem>();
+
 	Super::OnGazeTriggered_Implementation(Viewer);
+
+	if (GiveItem != ERestaurantItem::None)
+	{
+		const auto CountGiven = [this](const TArray<ERestaurantItem>& Slots)
+		{
+			return Slots.FilterByPredicate([this](ERestaurantItem Item) { return Item == GiveItem; }).Num();
+		};
+		const bool bGiven = Inventory && CountGiven(Inventory->GetSlots()) > CountGiven(SlotsBefore);
+		if (!bGiven)
+		{
+			// 沒拿到：不演「拿到了」（不出東西、不飛、不亮），改成按鈕左右抖一下＋輕輕震一下
+			if (DenyTimeLeft <= 0.f)
+			{
+				DenyBaseLocation = GetRelativeLocation();
+			}
+			DenyTimeLeft = DenyDuration;
+			UNeilItemVisuals::Rumble(Viewer, 0.15f, 0.06f);
+			SetComponentTickEnabled(true);
+			return;
+		}
+	}
 
 	// 拿到東西的動畫：Actor 上有 Dispense Feedback 就交給它演（咖啡要先倒），沒有就直接從按鈕飛出去
 	if (GiveItem != ERestaurantItem::None)
@@ -107,7 +134,18 @@ void UGlowGazeButtonComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 
 	ApplyFeedback(Glow, ScaleMultiplier);
 
-	if (!bGazed && PulseTimeLeft <= 0.f)
+	// 「拿不到」：沿按鈕的左右方向抖，越抖越小，結束時回到原位
+	if (DenyTimeLeft > 0.f)
+	{
+		DenyTimeLeft = FMath::Max(DenyTimeLeft - DeltaTime, 0.f);
+		const float Elapsed = DenyDuration - DenyTimeLeft;
+		const float Offset = DenyTimeLeft > 0.f
+			? DenyShakeDistance * FMath::Sin(Elapsed * 2.f * PI * 12.f) * (DenyTimeLeft / DenyDuration)
+			: 0.f;
+		SetRelativeLocation(DenyBaseLocation + GetRelativeRotation().RotateVector(FVector::RightVector) * Offset);
+	}
+
+	if (!bGazed && PulseTimeLeft <= 0.f && DenyTimeLeft <= 0.f)
 	{
 		ApplyFeedback(0.f, 1.f);
 		SetComponentTickEnabled(false);
