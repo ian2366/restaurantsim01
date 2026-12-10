@@ -4,6 +4,7 @@
 //   - 砧板（Kind = Chop）：物品欄選中「蔥」，按 ActionsRequired 次（預設 3 刀）→ 那格變成「蔥末」
 //   - 水槽（Kind = Wash）：選中「菜」→「洗過的菜」。碗的系統已經刪掉（achen 決定，#31），水槽不收碗
 //   - 中途換成別的東西，進度從頭算
+//   - 手上選的不是蔥／菜也可以按：自動到物品欄找那一格、選起來處理；物品欄都沒有就提示「需要蔥」
 //   結果照 alex 的 URestaurantRecipeLibrary::GetChoppedResult／GetWashedResult，規則改那邊就好。
 //
 // 手感（每按一下）：
@@ -146,6 +147,14 @@ public:
 	/** 蔥花片黏在刀面上被帶起來的機率（0~1） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop", meta = (ClampMin = "0", ClampMax = "1"))
 	float SliceStickChance = 0.35f;
+
+	/** 每一刀剁到時從刀口往外射的卡通速度線條數（0 = 不要） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop", meta = (ClampMin = "0", ClampMax = "8"))
+	int32 ImpactLineCount = 0;
+
+	/** 速度線材質（不受光；場景偏白，用深色才看得到）；模型用 SliceMesh（圓柱） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop")
+	TObjectPtr<UMaterialInterface> ImpactLineMaterial;
 
 	// ---- 食材顯示 ----
 
@@ -364,12 +373,18 @@ private:
 		bool bSplash = false;  // 水花／滴水（落到水面就消失）
 		bool bSlice = false;   // 蔥花片：黏刀 → 掉下 → 平躺在砧板上不消失
 		bool bResting = false; // 蔥花片已經躺平（不用再 Tick）
+		bool bLine = false;    // 速度線：從 Origin 沿 Velocity 方向射出去、縮掉
 		float StickLeft = 0.f; // 還要黏在刀上幾秒
 		FTransform StickLocal; // 黏在刀上時相對刀的位置
 		FQuat RestRot = FQuat::Identity;
 		float RestZ = 0.f;
 	};
 
+	/** 要處理哪一個：手上選的能處理就用它；不行就到玩家物品欄找（優先找正在處理的那種）。
+	 *  OutSlot = 物品欄的格子（用手上的就是 INDEX_NONE）；都沒有回傳 None */
+	ERestaurantItem ResolveItem(APawn* Pawn, ERestaurantItem HeldItem, int32& OutSlot) const;
+	/** 這個站收什麼（提示「需要蔥」用） */
+	ERestaurantItem GetAcceptedItem() const;
 	void StartAction(bool bFinal);
 	/** 連剁模式：每一刀打到時（最後一刀再呼叫 OnImpact） */
 	void OnSubChop();
@@ -378,6 +393,7 @@ private:
 	/** 切了 Chops 刀之後切口的世界座標（食材中心線上）；Axis 回傳食材長軸（往還沒切的那邊） */
 	bool GetCutFront(int32 Chops, FVector& OutFront, FVector& OutAxis) const;
 	void SpawnSlices(int32 Count);
+	void SpawnImpactLines();
 	void ClearSlices();
 	/** 連剁時刀要沿食材移動多少（世界座標） */
 	FVector GetKnifeTravelTarget() const;

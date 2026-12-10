@@ -138,6 +138,38 @@ bool FNeilCuttingBoardTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilAutoPickTest, "Restaurant.Neil.AutoPick", NEIL_TEST_FLAGS)
+bool FNeilAutoPickTest::RunTest(const FString& Parameters)
+{
+	// 手上選的不是蔥：砧板自己到物品欄找蔥那一格來切；沒有蔥就提示「需要蔥」
+	FTestWorld W;
+	AFoodProcessorStation* Board = W.Spawn<AFoodProcessorStation>();
+	Board->Kind = EFoodProcessKind::Chop;
+	Board->ActionsRequired = 3;
+	APawn* Pawn = W.World->SpawnActor<APawn>();
+	URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Pawn);
+	Inventory->RegisterComponent();
+
+	TestFalse(TEXT("No scallion anywhere: cannot chop"), IRestaurantInteractable::Execute_CanInteract(Board, Pawn, E::None));
+	const FString Need = IRestaurantInteractable::Execute_GetInteractionText(Board, Pawn, E::None).ToString();
+	TestTrue(TEXT("Hint says what is needed"), Need.StartsWith(TEXT("需要")) && Need.Contains(UEnum::GetDisplayValueAsText(E::Scallion).ToString()));
+
+	Inventory->AddItem(E::Egg);      // 第 0 格（選中）
+	Inventory->AddItem(E::Scallion); // 第 1 格
+	Inventory->SetSelectedSlot(0);
+	TestTrue(TEXT("Holding egg but scallion in inventory: can chop"), IRestaurantInteractable::Execute_CanInteract(Board, Pawn, E::Egg));
+	TestEqual(TEXT("Chop 1 returns the egg unchanged"), Name(IRestaurantInteractable::Execute_Interact(Board, Pawn, E::Egg)), Name(E::Egg));
+	TestEqual(TEXT("Scallion slot gets selected"), Inventory->GetSelectedSlot(), 1);
+	TestEqual(TEXT("Chopping that scallion"), Name(Board->GetInProgressItem()), Name(E::Scallion));
+	IRestaurantInteractable::Execute_Interact(Board, Pawn, E::Egg);
+	IRestaurantInteractable::Execute_Interact(Board, Pawn, E::Egg);
+	TestEqual(TEXT("Egg slot untouched"), Name(Inventory->GetItemAt(0)), Name(E::Egg));
+	TestEqual(TEXT("Scallion slot became chopped scallion"), Name(Inventory->GetItemAt(1)), Name(E::ChoppedScallion));
+	FTestWorld::TickActor(Board, 1.5f, 90);
+	TestTrue(TEXT("Holding scallion still works directly"), IRestaurantInteractable::Execute_CanInteract(Board, nullptr, E::Scallion));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilSinkTest, "Restaurant.Neil.Sink", NEIL_TEST_FLAGS)
 bool FNeilSinkTest::RunTest(const FString& Parameters)
 {
@@ -469,6 +501,7 @@ bool FNeilBoardBlueprintTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Knife goes down on the first chop"), Blade->GetRelativeLocation().Z < BladeZ - 3.f);
 	TestEqual(TEXT("First chop counted"), Board->GetShownChops(), 1);
 	TestTrue(TEXT("A ring slice is cut on the first chop"), Board->GetSliceCount() >= 1);
+	TestTrue(TEXT("Impact lines on each chop"), Board->ImpactLineCount > 0 && Board->ImpactLineMaterial != nullptr);
 	FTestWorld::TickActor(Board, Board->ActionAnimDuration * 0.5f, 30);
 	TestTrue(TEXT("Several chops by mid-press"), Board->GetShownChops() >= N / 2);
 	FTestWorld::TickActor(Board, 1.5f, 90);

@@ -2,6 +2,7 @@
 
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantRecipeLibrary.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Pawn.h"
@@ -179,12 +180,62 @@ ERestaurantItem AFoodProcessorStation::GetResultFor(ERestaurantItem Item) const
 	return URestaurantRecipeLibrary::GetWashedResult(Item);
 }
 
+ERestaurantItem AFoodProcessorStation::GetAcceptedItem() const
+{
+	const UEnum* Enum = StaticEnum<ERestaurantItem>();
+	for (int32 i = 0; i < Enum->NumEnums() - 1; ++i)
+	{
+		const ERestaurantItem Item = static_cast<ERestaurantItem>(Enum->GetValueByIndex(i));
+		if (Item != ERestaurantItem::None && GetResultFor(Item) != ERestaurantItem::None)
+		{
+			return Item;
+		}
+	}
+	return ERestaurantItem::None;
+}
+
+ERestaurantItem AFoodProcessorStation::ResolveItem(APawn* Pawn, ERestaurantItem HeldItem, int32& OutSlot) const
+{
+	OutSlot = INDEX_NONE;
+	if (GetResultFor(HeldItem) != ERestaurantItem::None)
+	{
+		return HeldItem;
+	}
+	const URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
+	if (!Inventory)
+	{
+		return ERestaurantItem::None;
+	}
+	// 先找正在切／洗的那種（接著做下去），沒有再找第一個能處理的
+	const TArray<ERestaurantItem> Slots = Inventory->GetSlots();
+	int32 Found = InProgressItem != ERestaurantItem::None ? Slots.Find(InProgressItem) : INDEX_NONE;
+	for (int32 i = 0; Found == INDEX_NONE && i < Slots.Num(); ++i)
+	{
+		if (GetResultFor(Slots[i]) != ERestaurantItem::None)
+		{
+			Found = i;
+		}
+	}
+	if (Found == INDEX_NONE)
+	{
+		return ERestaurantItem::None;
+	}
+	OutSlot = Found;
+	return Slots[Found];
+}
+
 FText AFoodProcessorStation::GetInteractionText_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const
 {
-	if (GetResultFor(HeldItem) == ERestaurantItem::None)
+	int32 Slot = INDEX_NONE;
+	const ERestaurantItem Item = ResolveItem(InteractingPawn, HeldItem, Slot);
+	if (Item == ERestaurantItem::None)
 	{
-		return FText::GetEmpty();
+		// 物品欄裡沒有能處理的東西：說明要什麼
+		const ERestaurantItem Needed = GetAcceptedItem();
+		return Needed == ERestaurantItem::None ? FText::GetEmpty()
+			: FText::Format(LOCTEXT("Need", "需要{0}"), UEnum::GetDisplayValueAsText(Needed));
 	}
+	HeldItem = Item;
 	const FText ItemName = UEnum::GetDisplayValueAsText(HeldItem);
 	const FText Verb = Kind == EFoodProcessKind::Chop ? LOCTEXT("Chop", "切") : LOCTEXT("Wash", "洗");
 	if (ActionsRequired <= 1)
@@ -202,16 +253,36 @@ bool AFoodProcessorStation::CanInteract_Implementation(APawn* InteractingPawn, E
 	{
 		return false;
 	}
-	return GetResultFor(HeldItem) != ERestaurantItem::None;
+	int32 Slot = INDEX_NONE;
+	return ResolveItem(InteractingPawn, HeldItem, Slot) != ERestaurantItem::None;
 }
 
 ERestaurantItem AFoodProcessorStation::Interact_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem)
 {
-	const ERestaurantItem Result = GetResultFor(HeldItem);
-	if (Result == ERestaurantItem::None || FinishingItem != ERestaurantItem::None)
+	if (FinishingItem != ERestaurantItem::None)
 	{
 		return HeldItem;
 	}
+	int32 Slot = INDEX_NONE;
+	const ERestaurantItem Item = ResolveItem(InteractingPawn, HeldItem, Slot);
+	if (Item == ERestaurantItem::None)
+	{
+		return HeldItem;
+	}
+	if (Slot != INDEX_NONE)
+	{
+		// 手上選的不是蔥／菜：自動選到物品欄裡那一格來處理。
+		// 呼叫的人會把回傳值放回「原本選的那格」，所以這裡回傳原本的東西、自己改那一格
+		URestaurantInventoryComponent* Inventory = InteractingPawn->FindComponentByClass<URestaurantInventoryComponent>();
+		Inventory->SetSelectedSlot(Slot);
+		const ERestaurantItem Out = Interact_Implementation(InteractingPawn, Item);
+		if (Out != Item)
+		{
+			Inventory->SetItemAt(Slot, Out);
+		}
+		return HeldItem;
+	}
+	const ERestaurantItem Result = GetResultFor(HeldItem);
 	LastPawn = InteractingPawn;
 
 	// 換了別的東西：進度從頭算
@@ -389,6 +460,7 @@ void AFoodProcessorStation::OnSubChop()
 	++ShownChops;
 	SquashTime = 0.f;
 	SpawnSlices(SlicesPerChop);
+	SpawnImpactLines();
 	UNeilItemVisuals::PlaySound(this, ActionSound, ItemDisplay->GetComponentLocation(), 0.12f);
 	UNeilItemVisuals::Rumble(LastPawn.Get(), ImpactRumble * 0.5f, 0.04f);
 }
@@ -515,6 +587,56 @@ void AFoodProcessorStation::SpawnSlices(int32 Count)
 			D.Spin = FRotator(FMath::FRandRange(-540.f, 540.f), FMath::FRandRange(-200.f, 200.f), FMath::FRandRange(-540.f, 540.f));
 		}
 		Comp->SetWorldTransform(World);
+		Comp->SetVisibility(true);
+		++Spawned;
+	}
+}
+
+void AFoodProcessorStation::SpawnImpactLines()
+{
+	UStaticMesh* Mesh = SliceMesh ? SliceMesh.Get() : DebrisMesh.Get();
+	FVector Front, Axis;
+	if (!Mesh || !ImpactLineMaterial || ImpactLineCount <= 0 || !GetCutFront(ShownChops, Front, Axis))
+	{
+		return;
+	}
+	// 刀口在食材頂上
+	const FVector Hit(Front.X, Front.Y, ItemDisplay->Bounds.Origin.Z + ItemDisplay->Bounds.BoxExtent.Z * 0.3f);
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Axis).GetSafeNormal();
+	const FVector MeshSize = Mesh->GetBoundingBox().GetSize();
+	int32 Spawned = 0;
+	for (int32 i = 0; i < DebrisComponents.Num() && Spawned < ImpactLineCount; ++i)
+	{
+		FDebris& D = Debris[i];
+		if (D.Life > 0.f)
+		{
+			continue;
+		}
+		D = FDebris();
+		// 往切掉的那一側（刀不會擋到）放射：左右散開、往上翹
+		const float Sign = (Spawned % 2 == 0) ? 1.f : -1.f;
+		const float Spread = (Spawned / 2 + FMath::FRandRange(0.2f, 0.8f)) / FMath::Max((ImpactLineCount + 1) / 2, 1);
+		const float Yaw = FMath::DegreesToRadians(Sign * FMath::Lerp(25.f, 80.f, Spread));
+		const float Pitch = FMath::DegreesToRadians(FMath::FRandRange(15.f, 45.f));
+		const FVector Flat = -Axis * FMath::Cos(Yaw) + Side * FMath::Sin(Yaw);
+		const FVector Dir = (Flat * FMath::Cos(Pitch) + FVector::UpVector * FMath::Sin(Pitch)).GetSafeNormal();
+		D.bLine = true;
+		D.MaxLife = FMath::FRandRange(0.12f, 0.16f);
+		D.Life = D.MaxLife;
+		D.Velocity = Dir;
+		D.FloorZ = 0.f;
+		D.RestZ = 0.f;
+		D.StickLocal = FTransform(Hit); // 射出的起點
+		D.Scale = FVector(0.6f / FMath::Max(MeshSize.X, 0.01f), 0.6f / FMath::Max(MeshSize.Y, 0.01f), 6.f / FMath::Max(MeshSize.Z, 0.01f));
+		UStaticMeshComponent* Comp = DebrisComponents[i];
+		Comp->SetStaticMesh(Mesh);
+		Comp->EmptyOverrideMaterials();
+		for (int32 m = 0; m < Comp->GetNumMaterials(); ++m)
+		{
+			Comp->SetMaterial(m, ImpactLineMaterial);
+		}
+		Comp->SetWorldLocationAndRotation(Hit + Dir * 5.f, FRotationMatrix::MakeFromZ(Dir).Rotator());
+		Comp->SetWorldScale3D(D.Scale);
 		Comp->SetVisibility(true);
 		++Spawned;
 	}
@@ -972,6 +1094,22 @@ void AFoodProcessorStation::TickDebris(float DeltaSeconds)
 		if (D.bSlice)
 		{
 			TickSlice(D, Comp, DeltaSeconds);
+			continue;
+		}
+		if (D.bLine)
+		{
+			// 速度線：往外射、越來越細短
+			D.Life -= DeltaSeconds;
+			if (D.Life <= 0.f)
+			{
+				Comp->SetVisibility(false);
+				D = FDebris();
+				continue;
+			}
+			const float U = 1.f - D.Life / D.MaxLife;
+			const float Ease = 1.f - (1.f - U) * (1.f - U);
+			Comp->SetWorldLocation(D.StickLocal.GetLocation() + D.Velocity * (5.f + 7.f * Ease));
+			Comp->SetWorldScale3D(D.Scale * FVector(1.f - 0.5f * U, 1.f - 0.5f * U, 1.f - 0.8f * U));
 			continue;
 		}
 		D.Life -= DeltaSeconds;
