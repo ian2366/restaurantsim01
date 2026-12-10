@@ -90,13 +90,19 @@
   - 廚房（西、東、工具區）改偏黃 RGB 255/200/120，亮度 50→30、40→25 cd
   - 吧台 3 盞吊燈照射範圍 800→250，只照吧台，不讓廚房檯面泛白；用餐區不變
 - [x] 水龍頭改金屬色的建議補在 #45（rayyo 的模型）
+- [x] 水槽和吧台重疊（#43）：拿掉 `Counter_Bar_730`、`830`，改成只有客人側的吧台（深度 ×0.52，y 500～600）＋水槽兩側補 `SM_Counter_100`（x 680～729、870～880）；`BP_Sink` 沒動。座位 1 的放腳凹槽變 16.6 cm（其他 32 cm）
+- [x] `ERestaurantItem` 的 `DirtyBowl`、`CleanBowl` 決定**保留**，只在 `RestaurantTypes.h`、`RestaurantRecipeLibrary.cpp` 標註「已不使用（#31）」：enum 不能刪中間的值（已存檔的資源用數字記錄），neil、ian 的程式和測試也還有用到
+- [x] 審核並合併 achen 的 PR #35（PLAN.md，`6939537`）：對照程式碼，耐心、來客、血漬、過關、星星、結局的數字都一致
+- [x] Issue 整理：關閉已完成的 #4、#5、#6、#8、#16、#33、#36；#19 提醒 ian 回覆 Vive 型號；#44 通知 ian neil 的 `IsSeatStained`／`OnCleaned` 已在 main
+- [x] Vive 草稿分支 `alex/vive-headset` 合進最新 main（`41081aa`，能編過，**還沒合進 main**）：假設 Vive / Vive Pro（PC VR）；如果是一體機要再改按鍵和 `DefaultEngine.ini` 的 Android 設定
+- [x] 自動化測試 33 個全過（ian、neil、kuoyc 12/10 的變更合在一起）
+  - 命令列要用 `-RenderOffscreen`，**不要用 `-nullrhi`**：不開渲染時 Niagara 特效不會啟動，`Restaurant.Neil.Blueprint.BloodStain` 會誤報失敗
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單（頭盔改 Vive，等 #19 確認型號）
 
 ## 等其他人
-- [ ] #4 第 1 題「做好的菜怎麼拿」：等 achen 決定（影響物品欄、`RestaurantItemComponent` 的用法）
-- [ ] PLAN 7.3 座位 y 改 4.6、PLAN 6.2 選單也能扣扳機：achen 的 PR #35 還沒合
+- [ ] Vive 具體型號（#19）：等 ian 回覆（12/10 已提醒），#20 PLAN 的型號也在等這個；確定是 Vive / Vive Pro 的話 `alex/vive-headset` 直接合進 main
 - [ ] 水槽太亮、水龍頭改金屬色（#45）：等 rayyo
 - [ ] 打客人躲扣分、要不要做垃圾桶（#31 第三輪第 3、4 點）：等 achen 決定；垃圾桶會動到物品欄（Core）
 
