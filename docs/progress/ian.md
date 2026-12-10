@@ -31,7 +31,12 @@
   - 結算統計（#13）：服務完成、紅燈離開、給錯、打倒、沒清的血漬的次數，存活時間
   - 桌上的菜用 rayyo 的模型（#6）：4 道菜 + `SM_CleanBowl`、`SM_CoffeeCup`，C++ 預設就填好（`AServingSpot` 的 `ItemMeshes`、`BowlMesh`），主地圖不用另外設定
   - 測試用主控台指令 `restaurant.*`（見下面）
-  - 自動測試 15 項（`Restaurant.Ian`，見下面），全部通過
+  - 自動測試 17 項（`Restaurant.Ian`，見下面），全部通過
+- [x] **食材放置區**（PLAN「廚房後牆左段，放置／拿取，一共 8 格，暫放物品」，2026-12-10）：`AItemStorageSlot`，一格一個 Actor
+  - 光線指著格子按扳機（電腦 E）：手上有東西、格子空的 → 放上去；空手、格子有東西 → 拿回來；格子滿了又拿著東西 → 放不上去（一格 1 個）
+  - 什麼都能放（食材、做好的菜、咖啡、拖把），模型用 neil 的 `UNeilItemVisuals`，太大的會縮進格子（`ItemMaxSize` 22 cm）
+  - 托盤：rayyo 的 `/Game/Art/Kitchen/SM_Tray` 上傳後自動套用（`TrayMeshAsset`），東西放在托盤上面；還沒上傳前格子是隱形的
+  - `L_Ian_Test` 玩家背後的小檯子放了 4 格，ian 試玩過。**主地圖要請 alex 在「Slot 1～8」的白板上各放一個**（Actor 位置 = 檯面）
 
 ## 進行中
 - [ ] 在正式專案建 `BP_Customer`、`WBP_OrderBubble`，在 `Content/Developers/ian/Maps/L_Ian_Test` 用 VR 光線實際測試
@@ -71,6 +76,7 @@
 | `ACustomer` | 客人。實作 `IRestaurantInteractable`（光線指著按扳機就把手上的東西給他）和 `IRestaurantGazeTarget`（凝視展開點單） | 全部 |
 | `ACustomerSpawner` | 放在場景裡：生客人、排隊、座位。放了它就會自動開始一關 | alex（主地圖） |
 | `AServingSpot` | 桌上的上菜點（Spawner 自動生成）。`PlaceItem(Item)` = 把東西放到桌上給客人；`ItemMeshes`、`BowlMesh` 設定桌上的模型 | neil、rayyo |
+| `AItemStorageSlot` | 食材放置區的一格：放上／拿取，一格 1 個。`GetStoredItem`、`SetStoredItem`、`OnStoredItemChanged` | alex（主地圖放 8 個） |
 | `UBloodStainPenaltyComponent` | 血漬沒清扣分的計時器（客人被打倒時自動掛在血漬上） | — |
 | `URestaurantLevelSubsystem` | 一關 10 分鐘倒數、服務滿 9 位過關、過關／失敗、結算統計 | kuoyc |
 | `UOrderSubsystem` | 點餐單 | 做點餐架的人 |
@@ -123,7 +129,7 @@
 
 ### 自動測試（`Systems/CustomerSystemTests.cpp`）
 UE 裡 **Tools → Session Frontend → Automation**，搜尋 `Restaurant.Ian`，勾起來按 **Start Tests**，幾秒跑完。
-16 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、血漬沒清扣分、排隊上限、第一位延遲、吃完座位空出來、凳子有番茄醬要清完才能坐、服務滿 9 位過關、打烊過關、扣到 0 失敗。
+17 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、血漬沒清扣分、排隊上限、第一位延遲、吃完座位空出來、凳子有番茄醬要清完才能坐、服務滿 9 位過關、打烊過關、扣到 0 失敗、食材放置區放上／拿取。
 改了客人、Spawner、關卡的程式之後跑一次，確認規則沒壞。
 
 ## 更新日期
