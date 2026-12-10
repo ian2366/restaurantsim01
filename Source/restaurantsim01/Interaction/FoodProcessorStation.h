@@ -13,6 +13,8 @@
 //   - ItemDisplay 顯示正在處理的食材（rayyo 的模型）；切的時候會越切越短，旁邊的 ResultPile（蔥末）越堆越多
 //   - 水槽：洗一下但洗比較久；水一直流在菜上，菜在水裡翻動、髒污慢慢沖掉、變濕亮並換成帶水珠的模型（ItemOverlayMaterial）
 //     洗的時候不能再放下一個（CanInteract = false），洗完成品才飛出去
+//   - 砧板連剁（ChopsPerAction > 1）：一下快速剁好幾刀，刀沿著蔥往前推（bKnifeFollowsCut），
+//     每刀切下蔥花圈（SliceMesh），有的黏在刀面上再掉，躺在砧板上越堆越多，取代 ResultPile
 //   - 處理好：成品從站上彈出來飛向玩家（AItemFlyout）
 //
 // 藍圖外觀怎麼接（不用寫藍圖節點，元件加 Tag 就好）：
@@ -111,6 +113,39 @@ public:
 	/** 動作進行到幾成時碰到食材（0~1，要小於 ImpactTime） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0", ClampMax = "1"))
 	float ContactTime = 0.12f;
+
+	/** 按一下連剁幾刀（照參考影片：刀快速連剁、一路往蔥尾推進）。1 = 一下一刀（舊的手感）。
+	 *  連剁時每一刀都在 ActionAnimDuration 裡平分時間，ImpactTime／ContactTime 改成「每一刀」裡的比例 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop", meta = (ClampMin = "1", ClampMax = "12"))
+	int32 ChopsPerAction = 1;
+
+	/** 勾：「ActionAnim」元件（刀）沿著食材移動，每一刀都剁在目前的切口上 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop")
+	bool bKnifeFollowsCut = false;
+
+	/** 刀刃對準切口時再往前（往還沒切的那邊）偏幾公分，用來對齊刀刃 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop")
+	float KnifeCutOffset = 0.f;
+
+	/** 每一刀切下來的蔥花片：模型（空的就用 DebrisMesh）。片會先黏在刀面上一下再掉，落在砧板上越堆越多 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop")
+	TObjectPtr<UStaticMesh> SliceMesh;
+
+	/** 蔥花片材質（空的就用 DebrisMaterial） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop")
+	TObjectPtr<UMaterialInterface> SliceMaterial;
+
+	/** 每一刀切下幾片（0 = 不切片，用舊的碎屑） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop", meta = (ClampMin = "0", ClampMax = "4"))
+	int32 SlicesPerChop = 0;
+
+	/** 蔥花片厚度（公分）；直徑自動跟食材一樣粗 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop", meta = (ClampMin = "0.05"))
+	float SliceThickness = 0.5f;
+
+	/** 蔥花片黏在刀面上被帶起來的機率（0~1） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Chop", meta = (ClampMin = "0", ClampMax = "1"))
+	float SliceStickChance = 0.35f;
 
 	// ---- 食材顯示 ----
 
@@ -285,6 +320,12 @@ public:
 	/** 站上食材目前的濕亮程度（0~1） */
 	float GetItemWet() const { return ItemWet; }
 
+	/** 砧板上（含黏在刀上、正在掉）的蔥花片數（測試用） */
+	int32 GetSliceCount() const;
+
+	/** 連剁模式下畫面上已經剁了幾刀（測試用） */
+	int32 GetShownChops() const { return ShownChops; }
+
 	/** 畫面上正在流的水滴數（測試用） */
 	int32 GetStreamDropCount() const;
 
@@ -321,9 +362,25 @@ private:
 		float SpeedRef = 1.f;  // 拉長用的參考速度
 		bool bStream = false;  // 水流的水滴（打到東西會濺開）
 		bool bSplash = false;  // 水花／滴水（落到水面就消失）
+		bool bSlice = false;   // 蔥花片：黏刀 → 掉下 → 平躺在砧板上不消失
+		bool bResting = false; // 蔥花片已經躺平（不用再 Tick）
+		float StickLeft = 0.f; // 還要黏在刀上幾秒
+		FTransform StickLocal; // 黏在刀上時相對刀的位置
+		FQuat RestRot = FQuat::Identity;
+		float RestZ = 0.f;
 	};
 
 	void StartAction(bool bFinal);
+	/** 連剁模式：每一刀打到時（最後一刀再呼叫 OnImpact） */
+	void OnSubChop();
+	/** 切掉幾成（0~1），連剁時照刀數算 */
+	float GetCutFraction(int32 Chops) const;
+	/** 切了 Chops 刀之後切口的世界座標（食材中心線上）；Axis 回傳食材長軸（往還沒切的那邊） */
+	bool GetCutFront(int32 Chops, FVector& OutFront, FVector& OutAxis) const;
+	void SpawnSlices(int32 Count);
+	void ClearSlices();
+	/** 連剁時刀要沿食材移動多少（世界座標） */
+	FVector GetKnifeTravelTarget() const;
 	void OnImpact();
 	void ApplyAnim(float Alpha);
 	void UpdateItemTransforms(float T);
@@ -331,6 +388,7 @@ private:
 	void RefreshItemDisplay();
 	void SpawnDebris(int32 Count);
 	void TickDebris(float DeltaSeconds);
+	void TickSlice(FDebris& D, UStaticMeshComponent* Comp, float DeltaSeconds);
 	void SpawnStreamDrop();
 	/** 水花（從水柱打到的地方往外甩）或滴水（Down = true，從菜底往下滴） */
 	void SpawnSplashDrop(const FVector& From, bool bDown);
@@ -374,6 +432,16 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> AnimComponents;
 	TArray<FTransform> AnimBaseTransforms;
+	/** 各「ActionAnim」元件原本的中心（站的本地座標），刀對準切口用 */
+	TArray<FVector> AnimBaseCenters;
+	FVector KnifeTravel = FVector::ZeroVector; // 世界座標
+	/** 這次動作已經剁了幾刀（連剁） */
+	int32 ChopsInAction = 0;
+	/** 畫面上一共剁了幾刀（連剁，換食材或做好時歸零） */
+	int32 ShownChops = 0;
+	/** 連剁時目前這一刀的進度（0~1）和是否已經打到 */
+	float SubT = 1.f;
+	bool bSubImpacted = true;
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<USceneComponent>> DuringActionComponents;

@@ -13,6 +13,10 @@
 //
 // 2026-12-10 改成番茄醬（故意搞笑）：BP 的 StainMaterials 換成 neil 的 M_Neil_Ketchup（每一灘用隨機 Seed 、程式算形狀，沒有周圍的小紅點），
 //   生成時番茄醬一坨一坨從身上噴出來、畫弧線落地，落地的地方一灘「啪」一下長出來；不播 NS_BloodSplat（會噴紅點）。
+//
+// 2026-12-10 拖地動畫（照參考影片 Hands_sweeping_kitchen_floor）：Mop 有模型（BP 選 rayyo 的 SM_Mop）就播——
+//   拖把落到番茄醬上，左右來回拖 5 排（把手朝玩家）→ 拖過的地方露出青藍色濕亮的乾淨地板（WetMaterial，邊緣白泡沫）、
+//   拖把頭冒泡泡、乾淨的地方閃星星 → 拖完拖把收起來，濕的地慢慢乾掉。Mop 沒有模型時照舊 CleanDuration 秒縮小消失。
 
 #pragma once
 
@@ -24,6 +28,7 @@
 class UMaterialInterface;
 class UMaterialInstanceDynamic;
 class UStaticMeshComponent;
+class UMaterialBillboardComponent;
 
 class ABloodStain;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnBloodStainCleaned, ABloodStain*, Stain);
@@ -172,6 +177,74 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Ketchup")
 	FLinearColor SquirtColor = FLinearColor(0.3f, 0.003f, 0.005f);
 
+	// ---- 拖地動畫 ----
+
+	/** 拖把（BP 選 rayyo 的 SM_Mop：軸心在拖把頭底部、把手朝 +Z）。沒有模型 = 不播拖地動畫 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop")
+	TObjectPtr<UStaticMeshComponent> Mop;
+
+	/** 拖過的地方露出來的濕亮地板（平面，材質 WetMaterial） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop")
+	TObjectPtr<UStaticMeshComponent> WetSheen;
+
+	/** 濕地板材質，要有 Progress（0～1，拖到哪）、Fade（1 → 0 乾掉）參數：M_Neil_WetSwipe */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop")
+	TObjectPtr<UMaterialInterface> WetMaterial;
+
+	/** 星星（面向鏡頭的四角星），要有 Glow 參數：M_Neil_Sparkle */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop")
+	TObjectPtr<UMaterialInterface> SparkleMaterial;
+
+	/** 泡泡（球），要有 Glow 參數：M_Neil_Bubble */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop")
+	TObjectPtr<UMaterialInterface> BubbleMaterial;
+
+	/** 拖把落下來要幾秒 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop", meta = (ClampMin = "0.01"))
+	float MopInTime = 0.2f;
+
+	/** 來回拖 5 排要幾秒（拖完番茄醬就算清乾淨）。2026-12-10 neil：拖快一點、多拖幾下 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop", meta = (ClampMin = "0.1"))
+	float MopStrokeTime = 1.5f;
+
+	/** 拖完拖把收起來要幾秒 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop", meta = (ClampMin = "0.01"))
+	float MopOutTime = 0.3f;
+
+	/** 拖完後濕地板亮多久、再花多久乾掉 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop", meta = (ClampMin = "0"))
+	float WetHoldTime = 0.6f;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop", meta = (ClampMin = "0.01"))
+	float WetFadeTime = 0.8f;
+
+	/** 把手往玩家那邊斜幾度（0 = 直立） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop", meta = (ClampMin = "0", ClampMax = "80"))
+	float MopLean = 50.f;
+
+	/** 拖的範圍（cm，半徑）：0 = 照番茄醬大小自動算 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop", meta = (ClampMin = "0"))
+	float MopAreaRadius = 0.f;
+
+	/** 錄影／截圖用：生成後幾秒自動開始清（沒有玩家時當作玩家站在 -Y 那邊）。0 = 不自動清，正式關卡留 0 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|BloodStain|Mop", meta = (ClampMin = "0"))
+	float DemoCleanDelay = 0.f;
+
+	/** 正在播拖地動畫（從開始拖到濕地板乾掉） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain|Mop")
+	bool IsMopping() const { return bMopping; }
+
+	/** 拖到哪了（0～1，5 排都拖完 = 1） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain|Mop")
+	float GetMopProgress() const { return MopProgress; }
+
+	/** 看得到幾顆星星、幾顆泡泡（測試用） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain|Mop")
+	int32 GetVisibleSparkleCount() const;
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain|Mop")
+	int32 GetVisibleBubbleCount() const;
+
 	UFUNCTION(BlueprintPure, Category = "Restaurant|BloodStain|Ketchup")
 	bool IsSplatting() const;
 
@@ -233,6 +306,53 @@ private:
 	TArray<FSquirt> Squirts;
 
 	bool IsSquirtBlob(const UActorComponent* Comp) const { return SquirtBlobs.Contains(Comp); }
+	bool IsMopPart(const UActorComponent* Comp) const { return Comp == Mop || Comp == WetSheen; }
+
+	// ---- 拖地動畫 ----
+	bool bMopping = false;
+	float CleanElapsed = 0.f;
+	float MopProgress = 0.f;
+	FVector MopCenter = FVector::ZeroVector;
+	FVector MopF = FVector::XAxisVector;  // 往玩家那邊（水平）
+	FVector MopU = FVector::YAxisVector;  // 左右拖的方向
+	float MopRadius = 40.f;
+	FVector MopBaseScale = FVector::OneVector;
+	FVector LastMopHead = FVector::ZeroVector;
+	float BubbleAccum = 0.f;
+	float SparkleAccum = 0.f;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInstanceDynamic> WetMID;
+
+	struct FMopFx
+	{
+		FVector Pos = FVector::ZeroVector;
+		FVector Vel = FVector::ZeroVector;
+		float Age = 0.f;
+		float Life = -1.f; // < 0 = 沒在用
+		float Size = 5.f;
+	};
+	TArray<FMopFx> SparkleState;
+	TArray<FMopFx> BubbleState;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialBillboardComponent>> Sparkles;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> SparkleMIDs;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UStaticMeshComponent>> Bubbles;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UMaterialInstanceDynamic>> BubbleMIDs;
+
+	FTimerHandle DemoCleanTimer;
+	void StartMopping(const APawn* InteractingPawn);
+	void UpdateMopping(float DeltaSeconds);
+	/** 拖到 Progress（0～1）時拖把頭在哪（WetSheen 的 UV：x 左右、y 遠到近） */
+	FVector2D MopHeadUV(float Progress) const;
+	FVector MopUVToWorld(const FVector2D& UV) const;
+	void SpawnMopFx(TArray<FMopFx>& States, const FVector& Pos, const FVector& Vel, float Life, float Size);
+	void UpdateMopFx(float DeltaSeconds);
+	bool HasLiveMopFx() const;
 	void UpdateSplat();
 
 	/** 打開有這個 Tag 的元件（Niagara 等特效） */

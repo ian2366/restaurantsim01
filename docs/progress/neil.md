@@ -13,6 +13,15 @@
   - 播動畫時組裝區不能操作，播完才能拿菜；不用 Niagara（光點是一般元件，不必改共用的 Build.cs）
   - 錄影用：關卡裡的組裝區填 `DemoIngredients`，開始遊戲就自動放食材播一次（正式關卡留空）
 - [x] 水槽水柱、水面在有顏色的場景裡加深、加不透明，不會淡到看不見
+- [x] 拖地動畫（照參考影片，約 1.7 秒）：`BP_BloodStain` 的 Mop（rayyo 的 `SM_Mop`）、材質 `M_Neil_WetSwipe`／`M_Neil_Sparkle`／`M_Neil_Bubble`
+  - 拖把落到番茄醬上、把手朝玩家，左右來回拖 5 排（從遠到近，一下約 0.3 秒）→ 拖過的地方露出青藍色濕亮地板（邊緣白泡沫），拖把頭冒泡泡、乾淨的地方閃金色星星
+  - 拖完拖把收起來，濕地板亮一下再乾掉；凳面那灘一起淡掉。拖完才算清乾淨（ian 的座位判斷照這個時間）
+  - 錄影用：關卡裡的番茄醬填 `DemoCleanDelay`，生成後幾秒自動拖（正式關卡留 0）
+- [x] 切蔥動畫（照參考影片）：`BP_CuttingBoard` 每按一下連剁 6 刀（約 0.9 秒），材質 `M_Neil_ScallionRing`
+  - 刀沿著蔥一路往前推，每一刀都剁在切口上；蔥越切越短
+  - 每刀切下 2 片有洞的蔥花圈（深綠外圈、淺綠中間），有的黏在刀面上被帶起來再掉；掉在砧板上躺平、越堆越多
+  - 按 3 下（18 刀）做好：蔥花堆收起來、成品飛向玩家。舊的一下一刀模式還在（`ChopsPerAction` = 1）
+- [x] 開 Issue：#44（請 ian 讓客人不坐有番茄醬的椅子）、#45（請 rayyo 把水槽盆子顏色調深）
 - [x] #8 冰箱 `/Game/Interaction/BP_Fridge`（分支 `neil/fridge-coffee`）
   - 6 個凝視拿取鍵：上排 蛋／蔥／飯，下排 肉／醬料／蔬菜，看 1 秒拿到一份（同一顆要先移開視線才能再拿）
   - 按鈕用新的 C++ 元件 **Glow Gaze Button**（`Source/restaurantsim01/Interaction/GlowGazeButtonComponent`）：

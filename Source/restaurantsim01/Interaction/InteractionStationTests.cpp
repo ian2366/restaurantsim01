@@ -456,17 +456,28 @@ bool FNeilBoardBlueprintTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Knife exists"), Blade)) return false;
 	const float BladeZ = Blade->GetRelativeLocation().Z;
 
-	// 第 1 刀：蔥出現（rayyo 的模型），刀剁下去，旁邊出現一點蔥末
+	// 第 1 下：蔥出現（rayyo 的模型），刀連剁好幾刀、一路往前推，切下的蔥花片留在砧板上
+	const int32 N = Board->ChopsPerAction;
+	TestTrue(TEXT("Board chops in bursts (like the reference video)"), N > 1);
+	TestTrue(TEXT("Board cuts ring slices"), Board->SlicesPerChop > 0);
+	const FVector BladeStart = Blade->GetRelativeLocation();
 	IRestaurantInteractable::Execute_Interact(Board, nullptr, E::Scallion);
 	TestTrue(TEXT("Scallion on board while chopping"), Board->ItemDisplay->IsVisible());
 	TestTrue(TEXT("Scallion uses the art mesh"), Board->ItemDisplay->GetStaticMesh() == UNeilItemVisuals::GetItemMesh(E::Scallion));
 	const FVector FullScale = Board->ItemDisplay->GetRelativeScale3D();
-	FTestWorld::TickActor(Board, Board->ActionAnimDuration * 0.5f, 1);
-	TestTrue(TEXT("Knife goes down mid-chop"), Blade->GetRelativeLocation().Z < BladeZ - 3.f);
-	TestTrue(TEXT("Chopped pile appears after the first cut"), Board->ResultPile->IsVisible());
+	FTestWorld::TickActor(Board, Board->ActionAnimDuration * (Board->ImpactTime + 0.03f) / N, 4);
+	TestTrue(TEXT("Knife goes down on the first chop"), Blade->GetRelativeLocation().Z < BladeZ - 3.f);
+	TestEqual(TEXT("First chop counted"), Board->GetShownChops(), 1);
+	TestTrue(TEXT("A ring slice is cut on the first chop"), Board->GetSliceCount() >= 1);
+	FTestWorld::TickActor(Board, Board->ActionAnimDuration * 0.5f, 30);
+	TestTrue(TEXT("Several chops by mid-press"), Board->GetShownChops() >= N / 2);
 	FTestWorld::TickActor(Board, 1.5f, 90);
-	TestTrue(TEXT("Knife back up after chop"), FMath::IsNearlyEqual(Blade->GetRelativeLocation().Z, BladeZ, 0.01f));
-	TestTrue(TEXT("Scallion gets shorter"), Board->ItemDisplay->GetRelativeScale3D().Y < FullScale.Y * 0.9f);
+	TestEqual(TEXT("All chops of the press done"), Board->GetShownChops(), N);
+	TestEqual(TEXT("One slice pile per chop stays on the board"), Board->GetSliceCount(), N * Board->SlicesPerChop);
+	TestFalse(TEXT("Old pile mesh hidden (slices are the pile)"), Board->ResultPile->IsVisible());
+	TestTrue(TEXT("Knife back up after chop"), FMath::IsNearlyEqual(Blade->GetRelativeLocation().Z, BladeZ, 0.05f));
+	TestTrue(TEXT("Knife moved along the scallion"), FVector::Dist2D(Blade->GetRelativeLocation(), BladeStart) > 1.f);
+	TestTrue(TEXT("Scallion gets shorter"), Board->ItemDisplay->GetRelativeScale3D().GetMin() < FullScale.GetMin() * 0.95f);
 	TestFalse(TEXT("Board stops ticking when idle"), Board->IsActorTickEnabled());
 
 	// 第 3 刀：馬上給蔥末，但蔥要等刀落下才消失，成品飛出來
@@ -476,6 +487,7 @@ bool FNeilBoardBlueprintTest::RunTest(const FString& Parameters)
 	FTestWorld::TickActor(Board, 1.5f, 90);
 	TestFalse(TEXT("Scallion gone when done"), Board->ItemDisplay->IsVisible());
 	TestFalse(TEXT("Pile gone when done"), Board->ResultPile->IsVisible());
+	TestEqual(TEXT("Slices cleared when done"), Board->GetSliceCount(), 0);
 	int32 Flyouts = 0;
 	for (TActorIterator<AItemFlyout> It(W.World); It; ++It)
 	{
@@ -716,11 +728,33 @@ bool FNeilStainBlueprintTest::RunTest(const FString& Parameters)
 
 	IRestaurantInteractable::Execute_Interact(Stain, nullptr, E::CleaningTool);
 	TestTrue(TEXT("Sparkle plays when cleaning starts"), Sparkle->IsActive());
-	FTestWorld::TickActor(Stain, 0.7f, 7);
+
+	// 拖地動畫（參考影片 Hands_sweeping_kitchen_floor）：拖把左右來回拖 5 排，拖過的地方濕亮、冒泡泡、閃星星
+	TestTrue(TEXT("Mop mesh set (SM_Mop)"), Stain->Mop && Stain->Mop->GetStaticMesh() != nullptr);
+	TestTrue(TEXT("Wet / sparkle / bubble materials set"), Stain->WetMaterial && Stain->SparkleMaterial && Stain->BubbleMaterial);
+	TestTrue(TEXT("Mopping"), Stain->IsMopping());
+	const float StrokeEnd = Stain->MopInTime + Stain->MopStrokeTime;
+	FTestWorld::TickActor(Stain, Stain->MopInTime + Stain->MopStrokeTime * 0.5f, 20);
+	const FVector Head1 = Stain->Mop->GetComponentLocation();
+	TestTrue(TEXT("Mop visible while mopping"), Stain->Mop->IsVisible());
+	TestTrue(TEXT("Mop head on the floor"), FMath::Abs(Head1.Z - Stain->GetActorLocation().Z) < 3.f);
+	TestTrue(TEXT("Mop handle leans (not upright)"), Stain->Mop->GetUpVector().Z < 0.9f && Stain->Mop->GetUpVector().Z > 0.2f);
+	TestTrue(TEXT("Halfway through the strokes"), FMath::IsNearlyEqual(Stain->GetMopProgress(), 0.5f, 0.05f));
+	TestTrue(TEXT("Wet floor shows where mopped"), Stain->WetSheen->IsVisible());
+	TestTrue(TEXT("Ketchup still there halfway"), Pool->IsVisible() && !Stain->IsCleaned());
+	TestTrue(TEXT("Bubbles from the mop"), Stain->GetVisibleBubbleCount() >= 3);
+	TestTrue(TEXT("Sparkles on the clean part"), Stain->GetVisibleSparkleCount() >= 1);
+	FTestWorld::TickActor(Stain, 0.15f, 3);
+	TestTrue(TEXT("Mop moves side to side"), FVector::Dist(Stain->Mop->GetComponentLocation(), Head1) > 3.f);
+
+	FTestWorld::TickActor(Stain, StrokeEnd - (Stain->MopInTime + Stain->MopStrokeTime * 0.5f) - 0.15f + 0.05f, 10);
 	TestTrue(TEXT("Stain itself is cleaned"), IsValid(Stain) && Stain->IsCleaned());
 	TestFalse(TEXT("Cleaned stain is hidden"), Pool->IsVisible());
-	TestTrue(TEXT("Actor waits for the sparkle"), IsValid(Stain));
-	FTestWorld::TickActor(Stain, 0.8f, 8);
+	TestTrue(TEXT("Wet floor still shining"), Stain->WetSheen->IsVisible());
+	TestTrue(TEXT("Actor waits for the mop / wet floor / sparkle"), IsValid(Stain));
+	FTestWorld::TickActor(Stain, Stain->MopOutTime + 0.05f, 6);
+	TestFalse(TEXT("Mop put away"), Stain->Mop->IsVisible());
+	FTestWorld::TickActor(Stain, Stain->WetHoldTime + Stain->WetFadeTime + 0.8f, 30);
 	TestFalse(TEXT("Cleaned stain is gone after the FX tail"), IsValid(Stain));
 	return true;
 }
@@ -784,7 +818,9 @@ bool FNeilStainFloorTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Seat with ketchup is stained"), ABloodStain::IsSeatStained(W.World, SeatPoint));
 	TestFalse(TEXT("Seat 1 m away is not stained"), ABloodStain::IsSeatStained(W.World, SeatPoint + FVector(100.f, 0.f, 0.f)));
 	IRestaurantInteractable::Execute_Interact(Stain, nullptr, E::CleaningTool);
-	FTestWorld::TickActor(Stain, 0.7f, 7);
+	FTestWorld::TickActor(Stain, Stain->MopInTime + Stain->MopStrokeTime * 0.5f, 10);
+	TestTrue(TEXT("Seat still stained while mopping"), ABloodStain::IsSeatStained(W.World, SeatPoint));
+	FTestWorld::TickActor(Stain, Stain->MopStrokeTime * 0.5f + 0.1f, 10);
 	TestTrue(TEXT("Cleaned"), IsValid(Stain) && Stain->IsCleaned());
 	TestFalse(TEXT("Cleaned seat is free again"), ABloodStain::IsSeatStained(W.World, SeatPoint));
 

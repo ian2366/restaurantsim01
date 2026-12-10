@@ -93,6 +93,7 @@ void AFoodProcessorStation::BeginPlay()
 		{
 			AnimComponents.Add(Comp);
 			AnimBaseTransforms.Add(Comp->GetRelativeTransform());
+			AnimBaseCenters.Add(GetActorTransform().InverseTransformPosition(Comp->Bounds.Origin));
 		}
 		if (Comp->ComponentHasTag(TagDuringAction))
 		{
@@ -219,6 +220,8 @@ ERestaurantItem AFoodProcessorStation::Interact_Implementation(APawn* Interactin
 		InProgressItem = HeldItem;
 		Progress = 0;
 		ShownCuts = 0;
+		ShownChops = 0;
+		ClearSlices();
 		FinishingItem = ERestaurantItem::None;
 		bShowWetMesh = false;
 		UpdateOverlayTargets(true); // 新的食材：髒的、乾的
@@ -254,6 +257,15 @@ void AFoodProcessorStation::StartAction(bool bFinal)
 	bContactDone = false;
 	bFinalAction = bFinal;
 	ActionStartDone = ActionsRequired > 0 ? static_cast<float>(bFinal ? ActionsRequired - 1 : Progress - 1) / ActionsRequired : 0.f;
+	ChopsInAction = 0;
+	SubT = 0.f;
+	bSubImpacted = false;
+	if (ChopsPerAction > 1)
+	{
+		// 上一下還沒剁完就又按：沒剁到的刀直接算剁過（不補蔥花片）
+		const int32 Before = (bFinal ? ActionsRequired - 1 : Progress - 1) * ChopsPerAction;
+		ShownChops = FMath::Max(ShownChops, Before);
+	}
 	if (StreamSource && StreamDropsPerSecond > 0.f)
 	{
 		if (!bStreamOn)
@@ -328,10 +340,26 @@ void AFoodProcessorStation::OnImpact()
 
 	if (bFinalAction)
 	{
-		// 成品從站上彈出來飛向玩家；食材和成品堆收起來
-		const FVector From = (bShowResultPile && ResultPile->IsVisible())
+		// 成品從站上彈出來飛向玩家；食材和成品堆（蔥花片）收起來
+		FVector From = (bShowResultPile && ResultPile->IsVisible())
 			? ResultPile->Bounds.Origin
 			: ItemDisplay->Bounds.Origin;
+		FVector SliceSum = FVector::ZeroVector;
+		int32 SliceNum = 0;
+		for (int32 i = 0; i < Debris.Num(); ++i)
+		{
+			if (Debris[i].bSlice && Debris[i].Life > 0.f)
+			{
+				SliceSum += DebrisComponents[i]->GetComponentLocation();
+				++SliceNum;
+			}
+		}
+		if (SliceNum > 0)
+		{
+			From = SliceSum / SliceNum + FVector(0.f, 0.f, 2.f);
+		}
+		ClearSlices();
+		ShownChops = 0;
 		if (AItemFlyout* Flyout = AItemFlyout::Spawn(this, FinishingResult, From, LastPawn.Get()))
 		{
 			Flyout->CustomTimeDilation = CustomTimeDilation; // 慢動作檢查時一起變慢
@@ -349,8 +377,169 @@ void AFoodProcessorStation::OnImpact()
 		RefreshItemDisplay();
 	}
 
-	UNeilItemVisuals::PlaySound(this, ActionSound, ItemDisplay->GetComponentLocation());
+	if (ChopsPerAction <= 1)
+	{
+		UNeilItemVisuals::PlaySound(this, ActionSound, ItemDisplay->GetComponentLocation());
+	}
 	UNeilItemVisuals::Rumble(LastPawn.Get(), bFinalAction ? FMath::Min(ImpactRumble * 1.6f, 1.f) : ImpactRumble, bFinalAction ? 0.15f : 0.08f);
+}
+
+void AFoodProcessorStation::OnSubChop()
+{
+	++ShownChops;
+	SquashTime = 0.f;
+	SpawnSlices(SlicesPerChop);
+	UNeilItemVisuals::PlaySound(this, ActionSound, ItemDisplay->GetComponentLocation(), 0.12f);
+	UNeilItemVisuals::Rumble(LastPawn.Get(), ImpactRumble * 0.5f, 0.04f);
+}
+
+float AFoodProcessorStation::GetCutFraction(int32 Chops) const
+{
+	const int32 Total = ActionsRequired * FMath::Max(ChopsPerAction, 1);
+	return Total > 0 ? FMath::Clamp(static_cast<float>(Chops) / Total, 0.f, 1.f) : 0.f;
+}
+
+bool AFoodProcessorStation::GetCutFront(int32 Chops, FVector& OutFront, FVector& OutAxis) const
+{
+	const UStaticMesh* Mesh = ItemDisplay->GetStaticMesh();
+	if (!Mesh || !ItemDisplay->IsVisible())
+	{
+		return false;
+	}
+	// 跟 UpdateItemTransforms 一樣的算法：沿最長軸縮短、往 +軸那端靠，切口是 -軸那端
+	const float Fit = UNeilItemVisuals::GetFitScale(Mesh, ItemDisplaySize);
+	const FBox Box = Mesh->GetBoundingBox();
+	const FVector Size = Box.GetSize();
+	const int32 Axis = Size.X >= Size.Y ? (Size.X >= Size.Z ? 0 : 2) : (Size.Y >= Size.Z ? 1 : 2);
+	const float Remain = 1.f - ShrinkAmount * GetCutFraction(Chops);
+	FVector Local = Box.GetCenter() * Fit;
+	Local[Axis] = Box.Min[Axis] * Fit * Remain + Size[Axis] * Fit * (1.f - Remain) * 0.5f;
+	FVector LocalAxis = FVector::ZeroVector;
+	LocalAxis[Axis] = 1.f;
+	const USceneComponent* Parent = ItemDisplay->GetAttachParent();
+	const FTransform ParentXf = Parent ? Parent->GetComponentTransform() : GetActorTransform();
+	OutFront = ParentXf.TransformPosition(ItemDisplayBase.GetLocation() + ItemDisplayBase.GetRotation().RotateVector(Local));
+	OutAxis = ParentXf.TransformVectorNoScale(ItemDisplayBase.GetRotation().RotateVector(LocalAxis)).GetSafeNormal();
+	return true;
+}
+
+FVector AFoodProcessorStation::GetKnifeTravelTarget() const
+{
+	if (!bKnifeFollowsCut || ChopsPerAction <= 1 || AnimBaseCenters.Num() == 0)
+	{
+		return FVector::ZeroVector;
+	}
+	FVector Front, Axis;
+	if (!GetCutFront(ShownChops + 1, Front, Axis))
+	{
+		return FVector::ZeroVector;
+	}
+	if (AnimTime >= 0.f && bSubImpacted)
+	{
+		// 剛剁完抬刀時，刀從剛切的地方移到下一刀
+		FVector Prev, PrevAxis;
+		if (GetCutFront(ShownChops, Prev, PrevAxis))
+		{
+			const float I = FMath::Clamp(ImpactTime, 0.05f, 0.95f);
+			const float U = FMath::Clamp((SubT - I) / (1.f - I), 0.f, 1.f);
+			Front = FMath::Lerp(Prev, Front, U * U * (3.f - 2.f * U));
+		}
+	}
+	const FVector Blade = GetActorTransform().TransformPosition(AnimBaseCenters[0]);
+	return Axis * (FVector::DotProduct(Front - Blade, Axis) + KnifeCutOffset);
+}
+
+void AFoodProcessorStation::SpawnSlices(int32 Count)
+{
+	UStaticMesh* Mesh = SliceMesh ? SliceMesh.Get() : DebrisMesh.Get();
+	UMaterialInterface* Mat = SliceMaterial ? SliceMaterial.Get() : DebrisMaterial.Get();
+	const UStaticMesh* ItemMesh = ItemDisplay->GetStaticMesh();
+	FVector Front, Axis;
+	if (!Mesh || !ItemMesh || Count <= 0 || !GetCutFront(ShownChops, Front, Axis))
+	{
+		return;
+	}
+	// 片的直徑 = 食材的粗細
+	const float Fit = UNeilItemVisuals::GetFitScale(ItemMesh, ItemDisplaySize);
+	const FVector ItemSize = ItemMesh->GetBoundingBox().GetSize();
+	const int32 LongAxis = ItemSize.X >= ItemSize.Y ? (ItemSize.X >= ItemSize.Z ? 0 : 2) : (ItemSize.Y >= ItemSize.Z ? 1 : 2);
+	// 蔥葉會散開，取比較細的那一邊
+	const float Diameter = FMath::Min(ItemSize[(LongAxis + 1) % 3], ItemSize[(LongAxis + 2) % 3]) * Fit;
+	const FVector MeshSize = Mesh->GetBoundingBox().GetSize();
+	const FVector Scale(Diameter / FMath::Max(MeshSize.X, 0.01f), Diameter / FMath::Max(MeshSize.Y, 0.01f), SliceThickness / FMath::Max(MeshSize.Z, 0.01f));
+	const float FloorZ = ItemDisplay->Bounds.Origin.Z - ItemDisplay->Bounds.BoxExtent.Z;
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Axis).GetSafeNormal();
+	USceneComponent* Knife = AnimComponents.Num() > 0 ? AnimComponents[0].Get() : nullptr;
+
+	int32 Spawned = 0;
+	for (int32 i = 0; i < DebrisComponents.Num() && Spawned < Count; ++i)
+	{
+		FDebris& D = Debris[i];
+		if (D.Life > 0.f)
+		{
+			continue;
+		}
+		D = FDebris();
+		UStaticMeshComponent* Comp = DebrisComponents[i];
+		Comp->SetStaticMesh(Mesh);
+		Comp->EmptyOverrideMaterials();
+		if (Mat)
+		{
+			for (int32 m = 0; m < Comp->GetNumMaterials(); ++m)
+			{
+				Comp->SetMaterial(m, Mat);
+			}
+		}
+		// 片立著（圓面朝切口），在切口往切掉那邊一片厚的地方
+		const FVector Center = Front - Axis * SliceThickness * (Spawned + 0.5f);
+		const FQuat Rot = FQuat(Axis, FMath::FRandRange(0.f, 2.f * PI)) * FRotationMatrix::MakeFromZ(Axis).ToQuat();
+		const FVector SliceScale = Scale * FMath::FRandRange(0.9f, 1.05f);
+		D.bSlice = true;
+		D.MaxLife = 1000.f; // 躺在砧板上直到做好
+		D.Life = D.MaxLife;
+		D.Scale = SliceScale;
+		D.FloorZ = FloorZ;
+		D.RestRot = FQuat(FVector::UpVector, FMath::FRandRange(0.f, 2.f * PI)) * FQuat(FVector::ForwardVector, FMath::FRandRange(-0.25f, 0.25f));
+		D.RestZ = FloorZ + SliceThickness * FMath::FRandRange(0.5f, 1.6f); // 有的疊在別片上
+		const FTransform World(Rot, Center, SliceScale);
+		if (Knife && FMath::FRand() < SliceStickChance)
+		{
+			// 黏在刀面上，跟著刀抬起來，過一下才掉
+			D.StickLeft = FMath::FRandRange(0.1f, 0.25f);
+			D.StickLocal = World.GetRelativeTransform(Knife->GetComponentTransform());
+		}
+		else
+		{
+			// 往切掉的那邊彈開，翻滾著落在砧板上
+			D.Velocity = -Axis * FMath::FRandRange(8.f, 30.f) + Side * FMath::FRandRange(-12.f, 12.f) + FVector(0.f, 0.f, FMath::FRandRange(25.f, 55.f));
+			D.Spin = FRotator(FMath::FRandRange(-540.f, 540.f), FMath::FRandRange(-200.f, 200.f), FMath::FRandRange(-540.f, 540.f));
+		}
+		Comp->SetWorldTransform(World);
+		Comp->SetVisibility(true);
+		++Spawned;
+	}
+}
+
+void AFoodProcessorStation::ClearSlices()
+{
+	for (int32 i = 0; i < Debris.Num(); ++i)
+	{
+		if (Debris[i].bSlice)
+		{
+			Debris[i] = FDebris();
+			DebrisComponents[i]->SetVisibility(false);
+		}
+	}
+}
+
+int32 AFoodProcessorStation::GetSliceCount() const
+{
+	int32 Count = 0;
+	for (const FDebris& D : Debris)
+	{
+		Count += (D.bSlice && D.Life > 0.f) ? 1 : 0;
+	}
+	return Count;
 }
 
 void AFoodProcessorStation::Tick(float DeltaSeconds)
@@ -359,7 +548,55 @@ void AFoodProcessorStation::Tick(float DeltaSeconds)
 
 	bool bBusy = false;
 
-	if (AnimTime >= 0.f)
+	if (AnimTime >= 0.f && ChopsPerAction > 1)
+	{
+		// 連剁：一下裡快速剁 ChopsPerAction 刀，刀一路往前推
+		AnimTime += DeltaSeconds;
+		const float T = FMath::Clamp(AnimTime / ActionAnimDuration, 0.f, 1.f);
+		const int32 N = ChopsPerAction;
+		const float I = FMath::Clamp(ImpactTime, 0.05f, 0.95f);
+		while (ChopsInAction < N && T >= (ChopsInAction + I) / N)
+		{
+			++ChopsInAction;
+			OnSubChop();
+			if (ChopsInAction == N)
+			{
+				OnImpact(); // 最後一刀：進度、成品飛出去
+			}
+		}
+		const float Seg = T * N;
+		const int32 K = FMath::Min(FMath::FloorToInt(Seg), N - 1);
+		SubT = T >= 1.f ? 1.f : FMath::Clamp(Seg - K, 0.f, 1.f);
+		bSubImpacted = K < ChopsInAction;
+		KnifeTravel = FMath::VInterpTo(KnifeTravel, GetKnifeTravelTarget(), DeltaSeconds, 40.f);
+		float Alpha;
+		if (!bSubImpacted)
+		{
+			const float U = FMath::Clamp(SubT / I, 0.f, 1.f);
+			Alpha = U * U; // 越來越快剁下去
+		}
+		else
+		{
+			const float U = FMath::Clamp((SubT - I) / (1.f - I), 0.f, 1.f);
+			Alpha = 1.f - U * U * (3.f - 2.f * U);
+		}
+		ApplyAnim(Alpha);
+		UpdateItemTransforms(T);
+		if (T >= 1.f)
+		{
+			AnimTime = -1.f;
+			SubT = 1.f;
+			bSubImpacted = true;
+			ApplyAnim(0.f);
+			UpdateItemTransforms(1.f);
+			HoldLeft = DuringActionHold;
+		}
+		else
+		{
+			bBusy = true;
+		}
+	}
+	else if (AnimTime >= 0.f)
 	{
 		AnimTime += DeltaSeconds;
 		const float T = FMath::Clamp(AnimTime / ActionAnimDuration, 0.f, 1.f);
@@ -396,6 +633,18 @@ void AFoodProcessorStation::Tick(float DeltaSeconds)
 		}
 		else
 		{
+			bBusy = true;
+		}
+	}
+
+	if (AnimTime < 0.f && ChopsPerAction > 1 && bKnifeFollowsCut)
+	{
+		// 刀移到下一刀的位置（做好時回原位）
+		const FVector Target = GetKnifeTravelTarget();
+		if (!KnifeTravel.Equals(Target, 0.05f))
+		{
+			KnifeTravel = FMath::VInterpTo(KnifeTravel, Target, DeltaSeconds, 15.f);
+			ApplyAnim(0.f);
 			bBusy = true;
 		}
 	}
@@ -495,7 +744,7 @@ void AFoodProcessorStation::Tick(float DeltaSeconds)
 	TickDebris(DeltaSeconds);
 	for (const FDebris& D : Debris)
 	{
-		if (D.Life > 0.f)
+		if (D.Life > 0.f && !D.bResting)
 		{
 			bBusy = true;
 			break;
@@ -515,8 +764,14 @@ void AFoodProcessorStation::ApplyAnim(float Alpha)
 		if (USceneComponent* Comp = AnimComponents[i])
 		{
 			const FTransform& Base = AnimBaseTransforms[i];
+			FVector Travel = FVector::ZeroVector;
+			if (!KnifeTravel.IsNearlyZero())
+			{
+				const USceneComponent* Parent = Comp->GetAttachParent();
+				Travel = (Parent ? Parent->GetComponentTransform() : GetActorTransform()).InverseTransformVector(KnifeTravel);
+			}
 			Comp->SetRelativeLocationAndRotation(
-				Base.GetLocation() + ActionAnimOffset * Alpha,
+				Base.GetLocation() + ActionAnimOffset * Alpha + Travel,
 				(Base.Rotator() + ActionAnimRotation * Alpha));
 		}
 	}
@@ -530,7 +785,14 @@ void AFoodProcessorStation::UpdateItemTransforms(float T)
 	}
 	// Impact 後跳一下；整個動作期間照 ItemWobble 翻動
 	const float AfterImpact = bImpactDone && ImpactTime < 1.f ? (T - ImpactTime) / (1.f - ImpactTime) : 0.f;
-	const float Hop = bImpactDone ? ItemHop * FMath::Sin(FMath::Clamp(AfterImpact, 0.f, 1.f) * PI) : 0.f;
+	float Hop = bImpactDone ? ItemHop * FMath::Sin(FMath::Clamp(AfterImpact, 0.f, 1.f) * PI) : 0.f;
+	if (ChopsPerAction > 1)
+	{
+		// 連剁：每一刀都輕輕跳一下
+		const float I = FMath::Clamp(ImpactTime, 0.05f, 0.95f);
+		const float U = FMath::Clamp((SubT - I) / (1.f - I), 0.f, 1.f);
+		Hop = (AnimTime >= 0.f && bSubImpacted) ? ItemHop * 0.35f * FMath::Sin(U * PI) : 0.f;
+	}
 	const float Wobble = FMath::Sin(T * 2.f * PI * ItemWobbleCycles);
 
 	FVector Loc = ItemDisplayBase.GetLocation();
@@ -546,7 +808,7 @@ void AFoodProcessorStation::UpdateItemTransforms(float T)
 		{
 			const FVector Size = Mesh->GetBoundingBox().GetSize();
 			const int32 Axis = Size.X >= Size.Y ? (Size.X >= Size.Z ? 0 : 2) : (Size.Y >= Size.Z ? 1 : 2);
-			const float Remain = 1.f - ShrinkAmount * static_cast<float>(ShownCuts) / ActionsRequired;
+			const float Remain = 1.f - ShrinkAmount * GetCutFraction(ChopsPerAction > 1 ? ShownChops : ShownCuts);
 			Scale[Axis] = Fit * Remain;
 			FVector Shift = FVector::ZeroVector;
 			Shift[Axis] = Size[Axis] * Fit * (1.f - Remain) * 0.5f;
@@ -633,7 +895,8 @@ void AFoodProcessorStation::RefreshItemDisplay()
 	UpdateItemTransforms(AnimTime >= 0.f ? FMath::Clamp(AnimTime / ActionAnimDuration, 0.f, 1.f) : 1.f);
 
 	// 成品堆：切越多刀越大，第一刀之前不出現
-	if (bShowResultPile && ShownCuts > 0 && ActionsRequired > 0)
+	const bool bSlicePile = ChopsPerAction > 1 && SlicesPerChop > 0; // 蔥花片自己堆在砧板上
+	if (bShowResultPile && !bSlicePile && ShownCuts > 0 && ActionsRequired > 0)
 	{
 		const ERestaurantItem Result = GetResultFor(Shown);
 		ResultPile->SetRelativeTransform(ResultPileBase);
@@ -666,6 +929,7 @@ void AFoodProcessorStation::SpawnDebris(int32 Count)
 		{
 			continue;
 		}
+		D = FDebris();
 		UStaticMeshComponent* Comp = DebrisComponents[i];
 		Comp->SetStaticMesh(Mesh);
 		Comp->EmptyOverrideMaterials();
@@ -705,6 +969,11 @@ void AFoodProcessorStation::TickDebris(float DeltaSeconds)
 			continue;
 		}
 		UStaticMeshComponent* Comp = DebrisComponents[i];
+		if (D.bSlice)
+		{
+			TickSlice(D, Comp, DeltaSeconds);
+			continue;
+		}
 		D.Life -= DeltaSeconds;
 		if (D.Life <= 0.f)
 		{
@@ -763,6 +1032,69 @@ void AFoodProcessorStation::TickDebris(float DeltaSeconds)
 	}
 }
 
+void AFoodProcessorStation::TickSlice(FDebris& D, UStaticMeshComponent* Comp, float DeltaSeconds)
+{
+	if (D.bResting)
+	{
+		return;
+	}
+	USceneComponent* Knife = AnimComponents.Num() > 0 ? AnimComponents[0].Get() : nullptr;
+	if (D.StickLeft > 0.f)
+	{
+		// 黏在刀面上跟著刀走
+		D.StickLeft -= DeltaSeconds;
+		if (Knife)
+		{
+			const FTransform World = D.StickLocal * Knife->GetComponentTransform();
+			Comp->SetWorldLocationAndRotation(World.GetLocation(), World.GetRotation());
+		}
+		if (D.StickLeft <= 0.f || !Knife)
+		{
+			// 從刀面滑落
+			D.Velocity = FVector(FMath::FRandRange(-8.f, 8.f), FMath::FRandRange(-8.f, 8.f), FMath::FRandRange(-10.f, 10.f));
+			D.Spin = FRotator(FMath::FRandRange(-360.f, 360.f), 0.f, FMath::FRandRange(-360.f, 360.f));
+		}
+		return;
+	}
+	FVector Loc = Comp->GetComponentLocation();
+	FQuat Rot = Comp->GetComponentQuat();
+	const bool bLanded = D.Splat > 0.f;
+	if (!bLanded)
+	{
+		D.Velocity.Z -= DebrisGravity * DeltaSeconds;
+		Loc += D.Velocity * DeltaSeconds;
+		Rot = (D.Spin * DeltaSeconds).Quaternion() * Rot;
+		if (Loc.Z <= D.RestZ && D.Velocity.Z < 0.f)
+		{
+			Loc.Z = D.RestZ;
+			if (D.Velocity.Z < -90.f)
+			{
+				// 彈一下
+				D.Velocity.Z *= -0.3f;
+				D.Velocity.X *= 0.4f;
+				D.Velocity.Y *= 0.4f;
+				D.Spin *= 0.4f;
+			}
+			else
+			{
+				D.Splat = 1.f; // 落地，開始躺平
+				D.Velocity = FVector::ZeroVector;
+			}
+		}
+	}
+	else
+	{
+		// 倒下躺平在砧板上
+		Rot = FQuat::Slerp(Rot, D.RestRot, FMath::Min(1.f, DeltaSeconds * 18.f));
+		if (Rot.AngularDistance(D.RestRot) < 0.03f)
+		{
+			Rot = D.RestRot;
+			D.bResting = true;
+		}
+	}
+	Comp->SetWorldLocationAndRotation(Loc, Rot);
+}
+
 void AFoodProcessorStation::SpawnStreamDrop()
 {
 	UStaticMesh* Mesh = StreamMesh ? StreamMesh.Get() : DebrisMesh.Get();
@@ -777,6 +1109,7 @@ void AFoodProcessorStation::SpawnStreamDrop()
 		{
 			continue;
 		}
+		D = FDebris();
 		const FBoxSphereBounds& B = StreamSource->Bounds;
 		// 水流慢慢左右晃，加一點亂數，看起來是流動的水而不是一根棍子
 		const FVector Sway(
@@ -833,6 +1166,7 @@ void AFoodProcessorStation::SpawnSplashDrop(const FVector& From, bool bDown)
 		{
 			continue;
 		}
+		D = FDebris();
 		const FVector Dir = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal();
 		FVector Start = From;
 		if (bDown)
