@@ -11,6 +11,7 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Core/RestaurantRecipeLibrary.h"
+#include "Systems/BloodStainPenaltyComponent.h"
 #include "Systems/ItemNameLibrary.h"
 #include "Systems/OrderBubbleWidget.h"
 #include "Systems/OrderSubsystem.h"
@@ -473,7 +474,7 @@ void ACustomer::StartEating()
 
 void ACustomer::FinishEating()
 {
-	Leave(ECustomerLeaveReason::Served); // 吃完離開 → Spawner 在桌上放髒碗
+	Leave(ECustomerLeaveReason::Served); // 吃完離開 → 座位馬上空出來
 }
 
 void ACustomer::PlayEat_Implementation()
@@ -602,7 +603,9 @@ void ACustomer::Die()
 	{
 		FVector FloorLocation = GetActorLocation();
 		FloorLocation.Z -= GetCapsuleComponent()->GetScaledCapsuleHalfHeight();
-		GetWorld()->SpawnActor<AActor>(BloodStainClass, FloorLocation, FRotator::ZeroRotator);
+		AActor* Stain = GetWorld()->SpawnActor<AActor>(BloodStainClass, FloorLocation, FRotator::ZeroRotator);
+		// 企劃（#4）：血漬 BloodStainPenaltyDelay 秒沒清 → 扣分。計時器掛在血漬上，血漬清掉就一起消失。
+		UBloodStainPenaltyComponent::AttachTo(Stain, BloodStainPenaltyDelay, BloodStainPenalty);
 	}
 	Leave(ECustomerLeaveReason::Killed);
 }

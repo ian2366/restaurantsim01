@@ -38,6 +38,8 @@ void URestaurantLevelSubsystem::StartLevel()
 	RanOutCount = 0;
 	WrongItemCount = 0;
 	KilledCount = 0;
+	UncleanedStainCount = 0;
+	bClearedByServedCount = false;
 	LevelStartTime = World->GetTimeSeconds();
 	LevelEndTime = LevelStartTime;
 
@@ -104,6 +106,29 @@ void URestaurantLevelSubsystem::ReportCustomerServed()
 		const int32 Old = GameMode->GetRating();
 		GameMode->ReportCustomerServed();
 		RestaurantDebug::Print(FString::Printf(TEXT("Rating %d -> %d"), Old, GameMode->GetRating()), FColor::White);
+	}
+
+	// 企劃（#36）：服務完成第 ClearServedCount 位的那一刻直接過關（打烊中也一樣）
+	if (ClearServedCount > 0 && ServedCount >= ClearServedCount && IsInProgress())
+	{
+		bClearedByServedCount = true;
+		RestaurantDebug::Print(FString::Printf(TEXT("%d customers served: level cleared early"), ServedCount), FColor::Magenta);
+		EndLevel(ERestaurantLevelState::Cleared);
+	}
+}
+
+void URestaurantLevelSubsystem::ReportBloodStainNotCleaned(int32 Penalty)
+{
+	if (!IsInProgress() || Penalty <= 0)
+	{
+		return;
+	}
+	++UncleanedStainCount; // 計數要在扣分之前：扣到 0 會馬上結束關卡
+	if (ARestaurantGameMode* GameMode = GetRestaurantGameMode())
+	{
+		const int32 Old = GameMode->GetRating();
+		GameMode->AddRating(-Penalty);
+		RestaurantDebug::Print(FString::Printf(TEXT("Blood stain not cleaned: rating %d -> %d"), Old, GameMode->GetRating()), FColor::Orange);
 	}
 }
 

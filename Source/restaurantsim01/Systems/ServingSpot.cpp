@@ -173,7 +173,7 @@ void AServingSpot::HandleCustomerLeft(ACustomer* InCustomer, ECustomerLeaveReaso
 	{
 		return;
 	}
-	SetCustomer(nullptr); // 菜收掉；吃完的話 Spawner 會在同一個位置放髒碗
+	SetCustomer(nullptr); // 吃完離開：菜收掉
 }
 
 void AServingSpot::ClearTable()
@@ -185,7 +185,7 @@ void AServingSpot::ClearTable()
 
 void AServingSpot::UpdatePointerCollision()
 {
-	// 只有客人在等餐時光線才指得到；其他時候讓光線穿過去，才拿得到桌上的髒碗
+	// 只有客人在等餐時光線才指得到；其他時候讓光線穿過去，不擋到後面的東西
 	const bool bWaitingForFood = IsValid(Customer) && Customer->IsWaitingForFood();
 	Area->SetCollisionResponseToChannel(ECC_Visibility, bWaitingForFood ? ECR_Block : ECR_Ignore);
 }

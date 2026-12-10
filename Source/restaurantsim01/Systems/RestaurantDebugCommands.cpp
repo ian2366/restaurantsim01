@@ -5,7 +5,6 @@
 //   restaurant.Serve 1 dish     只給菜（測試「只給一樣要繼續等」）
 //   restaurant.Serve 1 coffee   只給咖啡
 //   restaurant.WrongItem 2      給 2 號桌錯的菜
-//   restaurant.RemoveBowl 1     拿走 1 號桌的髒碗
 //   restaurant.LevelTime 30     這一關剩下的時間改成 30 秒
 //   restaurant.Orders           列出點餐架上所有的單
 //   restaurant.Status           顯示分數、剩下時間、排隊人數、結算統計、每張桌子的狀態
@@ -123,23 +122,6 @@ namespace
 		Customer->ReceiveItem(Wrong);
 	}
 
-	void RemoveBowl(const TArray<FString>& Args, UWorld* World)
-	{
-		int32 Table = 0;
-		FCustomerSeat* Seat = FindSeat(Args, World, Table);
-		if (!Seat)
-		{
-			return;
-		}
-		if (!IsValid(Seat->DirtyBowl))
-		{
-			RestaurantDebug::Print(FString::Printf(TEXT("Table %d has no dirty bowl"), Table), FColor::Red);
-			return;
-		}
-		RestaurantDebug::Print(FString::Printf(TEXT("[cmd] Remove dirty bowl from table %d"), Table), FColor::Silver);
-		Seat->DirtyBowl->Destroy(); // Spawner 會收到通知，座位空出來
-	}
-
 	void LevelTime(const TArray<FString>& Args, UWorld* World)
 	{
 		URestaurantLevelSubsystem* Level = World ? World->GetSubsystem<URestaurantLevelSubsystem>() : nullptr;
@@ -183,8 +165,8 @@ namespace
 			Level->GetRating(), Level->GetRemainingTime(),
 			*UEnum::GetDisplayValueAsText(Level->GetLevelState()).ToString(),
 			Spawner->GetQueueLength(), Spawner->MaxQueueLength), FColor::White);
-		RestaurantDebug::Print(FString::Printf(TEXT("Stats: served %d | ran out %d | wrong item %d | knocked out %d | %.0f s played"),
-			Level->GetServedCount(), Level->GetRanOutCount(), Level->GetWrongItemCount(), Level->GetKilledCount(),
+		RestaurantDebug::Print(FString::Printf(TEXT("Stats: served %d | ran out %d | wrong item %d | knocked out %d | stains not cleaned %d | %.0f s played"),
+			Level->GetServedCount(), Level->GetRanOutCount(), Level->GetWrongItemCount(), Level->GetKilledCount(), Level->GetUncleanedStainCount(),
 			Level->GetElapsedTime()), FColor::White);
 
 		for (int32 i = 0; i < Spawner->Seats.Num(); ++i)
@@ -200,10 +182,6 @@ namespace
 						C->GetRemainingPatience(), C->GetPatienceRatio() * 100.f,
 						*ItemName(C->GetOrderedDish()), C->WantsCoffee() ? TEXT(" + Coffee") : TEXT(""))
 					: TEXT("seated, not ordered yet");
-			}
-			else if (IsValid(Seat.DirtyBowl))
-			{
-				State = TEXT("dirty bowl (blocked)");
 			}
 			RestaurantDebug::Print(FString::Printf(TEXT("  Table %d: %s"), i + 1, *State), FColor::White);
 		}
@@ -241,9 +219,6 @@ namespace
 	FAutoConsoleCommandWithWorldAndArgs GWrongCmd(TEXT("restaurant.WrongItem"),
 		TEXT("restaurant.WrongItem <table>: give a wrong dish to a table"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&WrongItem));
-	FAutoConsoleCommandWithWorldAndArgs GBowlCmd(TEXT("restaurant.RemoveBowl"),
-		TEXT("restaurant.RemoveBowl <table>: remove the dirty bowl from a table"),
-		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&RemoveBowl));
 	FAutoConsoleCommandWithWorldAndArgs GTimeCmd(TEXT("restaurant.LevelTime"),
 		TEXT("restaurant.LevelTime <seconds>: set the time left in this level"),
 		FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(&LevelTime));

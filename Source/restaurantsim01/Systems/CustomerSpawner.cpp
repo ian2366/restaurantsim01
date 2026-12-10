@@ -4,7 +4,6 @@
 #include "Components/CapsuleComponent.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
-#include "Systems/DirtyBowl.h"
 #include "Systems/RestaurantDebug.h"
 
 ACustomerSpawner::ACustomerSpawner()
@@ -24,7 +23,6 @@ ACustomerSpawner::ACustomerSpawner()
 	}
 #endif
 
-	DirtyBowlClass = ADirtyBowl::StaticClass();
 	ServingSpotClass = AServingSpot::StaticClass();
 }
 
@@ -116,8 +114,7 @@ int32 ACustomerSpawner::FindFreeSeat() const
 	for (int32 i = 0; i < Seats.Num(); ++i)
 	{
 		const FCustomerSeat& Seat = Seats[i];
-		// 企劃：髒碗沒拿走之前，座位不能坐
-		if (Seat.SeatPoint && !IsValid(Seat.Occupant) && !IsValid(Seat.DirtyBowl))
+		if (Seat.SeatPoint && !IsValid(Seat.Occupant))
 		{
 			FreeSeats.Add(i);
 		}
@@ -225,52 +222,12 @@ void ACustomerSpawner::HandleCustomerLeft(ACustomer* Customer, ECustomerLeaveRea
 		{
 			continue;
 		}
-		Seat.Occupant = nullptr;
+		Seat.Occupant = nullptr; // 企劃（#31）：不留髒碗，座位馬上空出來
 
-		// 企劃：吃完的客人會留下髒碗，要拿到水槽洗
-		if (Reason == ECustomerLeaveReason::Served && DirtyBowlClass && Seat.TablePoint)
-		{
-			if (AActor* Bowl = GetWorld()->SpawnActor<AActor>(DirtyBowlClass, Seat.TablePoint->GetActorTransform()))
-			{
-				Seat.DirtyBowl = Bowl;
-				if (ADirtyBowl* DirtyBowl = Cast<ADirtyBowl>(Bowl))
-				{
-					DirtyBowl->SetWithCup(Customer->WantsCoffee()); // 有點咖啡：旁邊留一個髒咖啡杯
-				}
-				RestaurantDebug::Print(FString::Printf(TEXT("Dirty bowl on table %d, seat blocked"), i + 1));
-				Bowl->OnDestroyed.AddDynamic(this, &ACustomerSpawner::HandleBowlDestroyed);
-			}
-		}
-
-		TrySeatFromQueue(); // 沒有髒碗的話，排隊的人可以馬上入座
+		TrySeatFromQueue(); // 排隊的人馬上入座
 		CheckClosingFinished(); // 打烊中：最後一位客人走了就過關
 		return;
 	}
-}
-
-void ACustomerSpawner::NotifyDirtyBowlRemoved(AActor* Bowl)
-{
-	if (!Bowl)
-	{
-		return;
-	}
-
-	for (FCustomerSeat& Seat : Seats)
-	{
-		if (Seat.DirtyBowl == Bowl)
-		{
-			Bowl->OnDestroyed.RemoveDynamic(this, &ACustomerSpawner::HandleBowlDestroyed);
-			Seat.DirtyBowl = nullptr;
-			RestaurantDebug::Print(TEXT("Dirty bowl removed, seat free"));
-			TrySeatFromQueue();
-			return;
-		}
-	}
-}
-
-void ACustomerSpawner::HandleBowlDestroyed(AActor* DestroyedActor)
-{
-	NotifyDirtyBowlRemoved(DestroyedActor);
 }
 
 void ACustomerSpawner::HandleClosingStarted()
@@ -295,12 +252,9 @@ void ACustomerSpawner::HandleLevelEnded(ERestaurantLevelState Result)
 {
 	StopSpawning();
 
-	if (Result != ERestaurantLevelState::Failed)
-	{
-		return;
-	}
-
-	// 評分扣到 0：所有客人（排隊和座位上）生氣離開
+	// 評分扣到 0（Failed）：所有客人（排隊和座位上）生氣離開。
+	// 過關（Cleared）：打烊後過關的話場上已經沒人；服務滿 ClearServedCount 位提早過關時，剩下的客人開心離開。
+	const bool bAngry = Result == ERestaurantLevelState::Failed;
 	TArray<ACustomer*> Everyone;
 	for (ACustomer* Customer : Queue)
 	{
@@ -314,7 +268,7 @@ void ACustomerSpawner::HandleLevelEnded(ERestaurantLevelState Result)
 	{
 		if (IsValid(Customer))
 		{
-			Customer->SendAway(/*bAngry=*/true);
+			Customer->SendAway(bAngry);
 		}
 	}
 }
