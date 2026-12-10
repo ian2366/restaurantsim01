@@ -8,8 +8,10 @@
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
+#include "Interaction/ItemFlyout.h"
 #include "Systems/Customer.h"
 #include "Systems/ItemNameLibrary.h"
+#include "UI/RestaurantHUDSubsystem.h"
 
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
@@ -84,6 +86,17 @@ void ARestaurantHUDActor::Tick(float DeltaSeconds)
 	}
 
 	ApplyDebugActions();
+#if !UE_BUILD_SHIPPING
+	if (DebugFlyoutItem != ERestaurantItem::None && !(GetWorld() && GetWorld()->IsPaused()))
+	{
+		DebugFlyoutLandIn -= DeltaSeconds;
+		if (DebugFlyoutLandIn <= 0.f)
+		{
+			NotifyItemFlyoutLanded(this, DebugFlyoutItem);
+			DebugFlyoutItem = ERestaurantItem::None;
+		}
+	}
+#endif
 	UpdateWidgets(DeltaSeconds);
 	UpdateInventoryPlacement();
 	UpdateGazePanel(DeltaSeconds);
@@ -288,6 +301,28 @@ void ARestaurantHUDActor::UpdateInventoryPlacement()
 	}
 }
 
+void ARestaurantHUDActor::ExpectItemFlyout(const UObject* WorldContextObject, ERestaurantItem Item, float MaxWaitSeconds)
+{
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	const URestaurantHUDSubsystem* HUD = World ? World->GetSubsystem<URestaurantHUDSubsystem>() : nullptr;
+	const ARestaurantHUDActor* HUDActor = HUD ? HUD->GetHUDActor() : nullptr;
+	if (UInventoryBarWidget* Widget = HUDActor ? HUDActor->GetInventoryWidget() : nullptr)
+	{
+		Widget->ExpectItemFlyout(Item, MaxWaitSeconds);
+	}
+}
+
+void ARestaurantHUDActor::NotifyItemFlyoutLanded(const UObject* WorldContextObject, ERestaurantItem Item)
+{
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	const URestaurantHUDSubsystem* HUD = World ? World->GetSubsystem<URestaurantHUDSubsystem>() : nullptr;
+	const ARestaurantHUDActor* HUDActor = HUD ? HUD->GetHUDActor() : nullptr;
+	if (UInventoryBarWidget* Widget = HUDActor ? HUDActor->GetInventoryWidget() : nullptr)
+	{
+		Widget->NotifyItemFlyoutLanded(Item);
+	}
+}
+
 FVector ARestaurantHUDActor::GetInventorySlotWorldLocation(int32 SlotIndex) const
 {
 	UInventoryBarWidget* Widget = GetInventoryWidget();
@@ -355,6 +390,7 @@ void ARestaurantHUDActor::ApplyDebugActions()
 	{
 		GiveItem = static_cast<ERestaurantItem>(FMath::RandRange(1, static_cast<int32>(ERestaurantItem::CleanBowl)));
 	}
+	const bool bGiveWithFlyout = bDebugGiveItemWithFlyout;
 	const bool bLogSlots = bDebugLogSlotLocations;
 	const bool bLogGaze = bDebugLogGaze;
 	const bool bClearSelected = bDebugClearSelectedSlot;
@@ -369,6 +405,7 @@ void ARestaurantHUDActor::ApplyDebugActions()
 	bDebugAddFive = false;
 	bDebugSubtractTwentyFive = false;
 	bDebugGiveRandomItem = false;
+	bDebugGiveItemWithFlyout = false;
 	bDebugClearSelectedSlot = false;
 	bDebugSelectNextSlot = false;
 	bDebugToggleNearestOrder = false;
@@ -458,6 +495,38 @@ void ARestaurantHUDActor::ApplyDebugActions()
 		const bool bAdded = Inventory && Inventory->AddItem(GiveItem); // 走正式的路徑：AddItem -> OnInventoryChanged -> 物品欄
 		UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: AddItem(%s) %s"), *UItemNameLibrary::GetItemCodeName(GiveItem),
 			bAdded ? TEXT("ok") : (Inventory ? TEXT("failed (inventory full)") : TEXT("failed (no inventory)")));
+	}
+
+	if (bGiveWithFlyout)
+	{
+		// 跟冰箱一樣的順序：先 AddItem，再生成飛入動畫，同一幀呼叫 ExpectItemFlyout
+		const ERestaurantItem Item = static_cast<ERestaurantItem>(FMath::RandRange(1, static_cast<int32>(ERestaurantItem::CleanBowl)));
+		URestaurantInventoryComponent* Inventory = GetPlayerInventory();
+		UCameraComponent* Camera = AttachedCamera.Get();
+		if (DebugFlyoutItem != ERestaurantItem::None)
+		{
+			NotifyItemFlyoutLanded(this, DebugFlyoutItem); // 上一個還沒飛到：先讓它到
+			DebugFlyoutItem = ERestaurantItem::None;
+		}
+		if (Inventory && Camera && Inventory->AddItem(Item))
+		{
+			const FVector From = Camera->GetComponentLocation() + Camera->GetForwardVector() * 120.f + Camera->GetRightVector() * 40.f;
+			ExpectItemFlyout(this, Item);
+			if (const AItemFlyout* Flyout = AItemFlyout::Spawn(this, Item, From, AttachedPawn.Get()))
+			{
+				DebugFlyoutItem = Item;
+				DebugFlyoutLandIn = Flyout->PopDuration + Flyout->HoldDuration + Flyout->FlyDuration;
+			}
+			else
+			{
+				NotifyItemFlyoutLanded(this, Item); // 這個物品沒有模型，不會飛
+			}
+			UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: AddItem(%s) with flyout, lands in %.2f s"), *UItemNameLibrary::GetItemCodeName(Item), DebugFlyoutLandIn);
+		}
+		else
+		{
+			UE_LOG(LogRestaurantUI, Warning, TEXT("HUD debug: give item with flyout failed (no inventory/camera, or inventory full)"));
+		}
 	}
 
 	if (bLogSlots)

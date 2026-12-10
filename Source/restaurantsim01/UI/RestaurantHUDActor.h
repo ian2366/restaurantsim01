@@ -96,6 +96,21 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
 	FVector GetInventorySlotWorldLocation(int32 SlotIndex) const;
 
+	/**
+	 * 「東西飛進物品欄」的動畫用（#43，例如 neil 的 AItemFlyout）。
+	 * 物品欄的資料在拿到的那一刻就更新了，但動畫要過一陣子才飛到；呼叫這個之後，那一格會先維持原本的樣子，
+	 * 等 NotifyItemFlyoutLanded 才換成新的東西並彈一下。
+	 * 在「給東西」的那一刻呼叫：物品欄在同一幀之前已經更新（AddItem 之後）、或之後才更新（Interact 回傳後）都可以。
+	 * MaxWaitSeconds：保底，超過這個時間沒收到 NotifyItemFlyoutLanded 也會照常顯示（暫停中不計時）。
+	 * 沒有 HUD（測試世界、別的 GameMode）時什麼都不做。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|HUD", meta = (WorldContext = "WorldContextObject"))
+	static void ExpectItemFlyout(const UObject* WorldContextObject, ERestaurantItem Item, float MaxWaitSeconds = 4.f);
+
+	/** 飛入動畫結束（飛到那一格、或動畫被提早刪掉）時呼叫：等 Item 的那一格換成新的東西並彈一下 */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|HUD", meta = (WorldContext = "WorldContextObject"))
+	static void NotifyItemFlyoutLanded(const UObject* WorldContextObject, ERestaurantItem Item);
+
 	/** 物品欄現在是不是掛在左手腕上（false = 電腦測試模式，在相機前方） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
 	bool IsInventoryOnWrist() const { return bInventoryOnWrist; }
@@ -142,6 +157,13 @@ public:
 	/** 勾一下：隨機放一個物品進物品欄 */
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Give Random Item"))
 	bool bDebugGiveRandomItem = false;
+
+	/**
+	 * 勾一下：隨機放一個物品進物品欄，並從相機前方用 neil 的 AItemFlyout 飛進去（#43）。
+	 * 那一格應該等東西飛到才換、才彈一下（不會提早）
+	 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Give Item With Flyout"))
+	bool bDebugGiveItemWithFlyout = false;
 
 	/** 勾一下：清空目前選的格子 */
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Clear Selected Slot"))
@@ -195,4 +217,8 @@ private:
 	bool bInventoryOnWrist = false;
 	TWeakObjectPtr<URestaurantGazeComponent> ReticleHiddenOn; // 已經關掉暫用準心的凝視元件
 	float GazeRingDistance = 150.f;
+
+	// Debug Give Item With Flyout：飛到的時候通知物品欄
+	ERestaurantItem DebugFlyoutItem = ERestaurantItem::None;
+	float DebugFlyoutLandIn = 0.f;
 };

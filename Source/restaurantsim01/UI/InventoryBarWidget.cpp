@@ -216,6 +216,11 @@ void UInventoryBarWidget::NativeDestruct()
 
 bool UInventoryBarWidget::TryBindInventory()
 {
+	if (bManualBinding)
+	{
+		return BoundInventory.IsValid();
+	}
+
 	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
 	URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
 	if (Inventory == BoundInventory.Get())
@@ -229,15 +234,36 @@ bool UInventoryBarWidget::TryBindInventory()
 		return false;
 	}
 
+	BindInventory(Inventory);
+	return true;
+}
+
+void UInventoryBarWidget::BindInventoryForTest(URestaurantInventoryComponent* Inventory)
+{
+	Unbind();
+	bManualBinding = true;
+	if (Inventory)
+	{
+		BindInventory(Inventory);
+	}
+}
+
+void UInventoryBarWidget::BindInventory(URestaurantInventoryComponent* Inventory)
+{
+	check(Inventory);
 	BoundInventory = Inventory;
 	Inventory->OnInventoryChanged.AddUniqueDynamic(this, &UInventoryBarWidget::HandleInventoryChanged);
 	Inventory->OnSelectedSlotChanged.AddUniqueDynamic(this, &UInventoryBarWidget::HandleSelectedSlotChanged);
 	SelectedSlot = Inventory->GetSelectedSlot();
+	PendingFlyouts.Reset();
+	for (FInventorySlotWidgets& Widgets : SlotWidgets)
+	{
+		Widgets.WaitingItem = ERestaurantItem::None; // 換了物品欄：之前等的都不算了
+	}
 	RefreshAll(false);
 
 	UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: bound to %s.%s, %d slots, selected slot %d"),
-		*Pawn->GetName(), *Inventory->GetName(), SlotWidgets.Num(), SelectedSlot + 1);
-	return true;
+		*GetNameSafe(Inventory->GetOwner()), *Inventory->GetName(), SlotWidgets.Num(), SelectedSlot + 1);
 }
 
 void UInventoryBarWidget::Unbind()
@@ -253,6 +279,7 @@ void UInventoryBarWidget::Unbind()
 bool UInventoryBarWidget::TickHUD(float DeltaSeconds)
 {
 	TryBindInventory();
+	TickFlyoutWaits(DeltaSeconds);
 
 	bool bAnimating = false;
 	for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
@@ -316,8 +343,39 @@ void UInventoryBarWidget::RefreshSlot(int32 SlotIndex, bool bPopIfChanged)
 
 	FInventorySlotWidgets& Widgets = SlotWidgets[SlotIndex];
 	const ERestaurantItem Item = BoundInventory.IsValid() ? BoundInventory->GetItemAt(SlotIndex) : ERestaurantItem::None;
+
+	if (Widgets.WaitingItem != ERestaurantItem::None)
+	{
+		if (Item == Widgets.WaitingItem)
+		{
+			return; // 還在飛：先維持原本的樣子
+		}
+		// 等的時候這格又變了（例如被拿去用掉）：不等了，直接顯示現在的內容
+		Widgets.WaitingItem = ERestaurantItem::None;
+		Widgets.WaitRemaining = 0.f;
+	}
+
 	const bool bChanged = Item != Widgets.Item;
 
+	// 先說了「會飛過來」的東西放進來了：等它飛到再換
+	if (bChanged && bPopIfChanged && Item != ERestaurantItem::None)
+	{
+		const int32 PendingIndex = PendingFlyouts.IndexOfByPredicate([Item](const FPendingFlyout& Pending) { return Pending.Item == Item; });
+		if (PendingIndex != INDEX_NONE)
+		{
+			Widgets.WaitingItem = Item;
+			Widgets.WaitRemaining = PendingFlyouts[PendingIndex].Remaining;
+			PendingFlyouts.RemoveAt(PendingIndex);
+			UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: slot %d waits for %s to fly in"), SlotIndex + 1, *UItemNameLibrary::GetItemCodeName(Item));
+			return;
+		}
+	}
+
+	if (bChanged)
+	{
+		Widgets.PrevItem = Widgets.Item;
+		Widgets.ChangedFrame = GFrameCounter;
+	}
 	if (bChanged && bPopIfChanged)
 	{
 		UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: slot %d %s -> %s"), SlotIndex + 1,
@@ -325,7 +383,19 @@ void UInventoryBarWidget::RefreshSlot(int32 SlotIndex, bool bPopIfChanged)
 		Widgets.PopRemaining = PopDuration;
 	}
 	Widgets.Item = Item;
+	ApplySlotContent(SlotIndex);
+}
 
+void UInventoryBarWidget::ApplySlotContent(int32 SlotIndex)
+{
+	using namespace InventoryBar;
+	if (!SlotWidgets.IsValidIndex(SlotIndex))
+	{
+		return;
+	}
+
+	FInventorySlotWidgets& Widgets = SlotWidgets[SlotIndex];
+	const ERestaurantItem Item = Widgets.Item;
 	const bool bEmpty = Item == ERestaurantItem::None;
 	const FText DisplayName = bEmpty ? FText::GetEmpty() : UItemNameLibrary::GetItemDisplayName(Item);
 	const bool bLongName = DisplayName.ToString().Len() >= 4;
@@ -388,7 +458,9 @@ void UInventoryBarWidget::RefreshHeldText()
 		return;
 	}
 
-	const ERestaurantItem Held = BoundInventory.IsValid() ? BoundInventory->GetItemAt(SelectedSlot) : ERestaurantItem::None;
+	// 跟格子畫面一致：東西還在飛的時候，「手上」也先顯示原本的
+	const ERestaurantItem Held = SlotWidgets.IsValidIndex(SelectedSlot) ? SlotWidgets[SelectedSlot].Item
+		: (BoundInventory.IsValid() ? BoundInventory->GetItemAt(SelectedSlot) : ERestaurantItem::None);
 	HeldText->SetText(Held == ERestaurantItem::None
 		? LOCTEXT("HeldNothing", "手上：（空）")
 		: FText::Format(LOCTEXT("HeldItem", "手上：{0}"), UItemNameLibrary::GetItemDisplayName(Held)));
@@ -409,6 +481,122 @@ void UInventoryBarWidget::ApplySlotTransform(int32 SlotIndex)
 	const float Pop = Widgets.PopRemaining > 0.f ? PopScale * FMath::Sin(PI * T) : 0.f;
 	const float Scale = Base * (1.f + Pop);
 	Widgets.Frame->SetRenderScale(FVector2D(Scale, Scale));
+}
+
+// ---- 等「飛進物品欄」的動畫 ----
+
+void UInventoryBarWidget::ExpectItemFlyout(ERestaurantItem Item, float MaxWaitSeconds)
+{
+	if (Item == ERestaurantItem::None)
+	{
+		return;
+	}
+	MaxWaitSeconds = FMath::Max(MaxWaitSeconds, 0.f);
+
+	// 物品欄在這一幀已經先更新了（冰箱：AddItem 之後才生成飛入動畫）→ 退回原本的樣子，等它飛到
+	for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
+	{
+		FInventorySlotWidgets& Widgets = SlotWidgets[Index];
+		if (Widgets.WaitingItem == ERestaurantItem::None && Widgets.Item == Item
+			&& Widgets.PrevItem != Item && Widgets.ChangedFrame == GFrameCounter)
+		{
+			Widgets.WaitingItem = Item;
+			Widgets.WaitRemaining = MaxWaitSeconds;
+			Widgets.Item = Widgets.PrevItem;
+			Widgets.PopRemaining = 0.f;
+			ApplySlotContent(Index);
+			RefreshSelection(); // 空格變淡、恢復原本大小
+			RefreshHeldText();
+			UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: slot %d waits for %s to fly in"), Index + 1, *UItemNameLibrary::GetItemCodeName(Item));
+			return;
+		}
+	}
+
+	// 物品欄之後才會放進來（砧板：呼叫的人收到回傳值才放進去、咖啡機：倒完才飛）
+	PendingFlyouts.Add({ Item, MaxWaitSeconds });
+}
+
+void UInventoryBarWidget::NotifyItemFlyoutLanded(ERestaurantItem Item)
+{
+	if (Item == ERestaurantItem::None)
+	{
+		return;
+	}
+	for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
+	{
+		if (SlotWidgets[Index].WaitingItem == Item)
+		{
+			StopWaiting(Index);
+			return;
+		}
+	}
+	// 沒有格子在等（例如物品欄滿了沒放進去）：把對應的「會飛過來」取消
+	const int32 PendingIndex = PendingFlyouts.IndexOfByPredicate([Item](const FPendingFlyout& Pending) { return Pending.Item == Item; });
+	if (PendingIndex != INDEX_NONE)
+	{
+		PendingFlyouts.RemoveAt(PendingIndex);
+	}
+}
+
+void UInventoryBarWidget::StopWaiting(int32 SlotIndex)
+{
+	if (!SlotWidgets.IsValidIndex(SlotIndex))
+	{
+		return;
+	}
+	SlotWidgets[SlotIndex].WaitingItem = ERestaurantItem::None;
+	SlotWidgets[SlotIndex].WaitRemaining = 0.f;
+	RefreshSlot(SlotIndex, true);
+	RefreshSelection();
+	RefreshHeldText();
+}
+
+void UInventoryBarWidget::TickFlyoutWaits(float DeltaSeconds)
+{
+	// 暫停中飛入動畫也停住，所以不計時
+	const UWorld* World = GetWorld();
+	if (World && World->IsPaused())
+	{
+		return;
+	}
+
+	for (int32 Index = PendingFlyouts.Num() - 1; Index >= 0; --Index)
+	{
+		PendingFlyouts[Index].Remaining -= DeltaSeconds;
+		if (PendingFlyouts[Index].Remaining <= 0.f)
+		{
+			PendingFlyouts.RemoveAt(Index);
+		}
+	}
+	for (int32 Index = 0; Index < SlotWidgets.Num(); ++Index)
+	{
+		FInventorySlotWidgets& Widgets = SlotWidgets[Index];
+		if (Widgets.WaitingItem != ERestaurantItem::None)
+		{
+			Widgets.WaitRemaining -= DeltaSeconds;
+			if (Widgets.WaitRemaining <= 0.f)
+			{
+				UE_LOG(LogRestaurantUI, Log, TEXT("Inventory: slot %d stopped waiting for %s (no landing notice)"), Index + 1,
+					*UItemNameLibrary::GetItemCodeName(Widgets.WaitingItem));
+				StopWaiting(Index);
+			}
+		}
+	}
+}
+
+ERestaurantItem UInventoryBarWidget::GetDisplayedItem(int32 SlotIndex) const
+{
+	return SlotWidgets.IsValidIndex(SlotIndex) ? SlotWidgets[SlotIndex].Item : ERestaurantItem::None;
+}
+
+bool UInventoryBarWidget::IsSlotWaitingForFlyout(int32 SlotIndex) const
+{
+	return SlotWidgets.IsValidIndex(SlotIndex) && SlotWidgets[SlotIndex].WaitingItem != ERestaurantItem::None;
+}
+
+bool UInventoryBarWidget::IsSlotPopping(int32 SlotIndex) const
+{
+	return SlotWidgets.IsValidIndex(SlotIndex) && SlotWidgets[SlotIndex].PopRemaining > 0.f;
 }
 
 #undef LOCTEXT_NAMESPACE

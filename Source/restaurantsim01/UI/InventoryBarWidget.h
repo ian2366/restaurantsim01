@@ -3,6 +3,7 @@
 // - 綁玩家 Pawn 上的 URestaurantInventoryComponent（alex）：
 //   OnInventoryChanged → 重畫格子（有變動的格子彈一下）；OnSelectedSlotChanged → 移動黃色選取框。
 //   Pawn 晚生成或被換掉時會自動重新綁定。
+// - 東西「飛進物品欄」時（neil 的 AItemFlyout，#43），那一格等它飛到才換內容、彈一下：見 ExpectItemFlyout。
 // - 每格：左上角編號 1～N（對應電腦測試模式的數字鍵）、中間物品名稱、底下類別顏色條。
 //   選取的格子黃框 + 放大；空格變淡。上方顯示「手上：xxx」（= 目前選的格子）。
 // - 物品名稱用 ian 的 UItemNameLibrary::GetItemDisplayName（打包後也是中文）。
@@ -46,8 +47,18 @@ struct FInventorySlotWidgets
 	UPROPERTY(Transient)
 	TObjectPtr<UBorder> Strip;
 
+	/** 畫面上顯示的物品（等飛入動畫時，可能跟物品欄實際的內容不同） */
 	ERestaurantItem Item = ERestaurantItem::None;
 	float PopRemaining = 0.f;
+
+	/** 上一次換內容之前顯示的物品、換的那一幀：ExpectItemFlyout 晚一步（同一幀）才呼叫時，退回這個樣子 */
+	ERestaurantItem PrevItem = ERestaurantItem::None;
+	uint64 ChangedFrame = 0;
+
+	/** 不是 None = 物品欄裡其實已經是這個東西，但它還在飛過來，畫面先維持 Item，飛到了才換、才彈一下 */
+	ERestaurantItem WaitingItem = ERestaurantItem::None;
+	/** 最多再等幾秒（保底：沒收到「飛到了」也會換） */
+	float WaitRemaining = 0.f;
 };
 
 UCLASS()
@@ -75,6 +86,32 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|UI")
 	URestaurantInventoryComponent* GetBoundInventory() const { return BoundInventory.Get(); }
 
+	// ---- 等「飛進物品欄」的動畫（#43）----
+	// 物品欄的資料在「拿到」的那一刻就更新了，但 neil 的 AItemFlyout 要再過一陣子（冰箱約 0.8 秒、
+	// 咖啡要先倒完、砧板要等最後一刀）才飛到。這段時間那一格先維持原本的樣子，飛到了才換、才彈一下。
+	// 一般透過 ARestaurantHUDActor::ExpectItemFlyout / NotifyItemFlyoutLanded 呼叫。
+
+	/**
+	 * 接下來會有一個 Item 飛進物品欄。物品欄在同一幀之前已經更新、或之後才更新都可以。
+	 * MaxWaitSeconds：最多等幾秒，沒收到 NotifyItemFlyoutLanded 也會照常顯示（暫停中不計時）。
+	 */
+	void ExpectItemFlyout(ERestaurantItem Item, float MaxWaitSeconds);
+
+	/** Item 飛到了：等它的那一格換成新的內容並彈一下 */
+	void NotifyItemFlyoutLanded(ERestaurantItem Item);
+
+	/** 第 SlotIndex 格畫面上顯示的物品（等飛入時是舊的內容） */
+	ERestaurantItem GetDisplayedItem(int32 SlotIndex) const;
+
+	/** 第 SlotIndex 格是不是正在等東西飛過來 */
+	bool IsSlotWaitingForFlyout(int32 SlotIndex) const;
+
+	/** 第 SlotIndex 格是不是正在彈 */
+	bool IsSlotPopping(int32 SlotIndex) const;
+
+	/** 測試用：直接綁定某個物品欄（之後不會再自動改綁玩家 Pawn 的物品欄） */
+	void BindInventoryForTest(URestaurantInventoryComponent* Inventory);
+
 	/** 格子內容變動時彈一下的時間（秒） */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|UI", meta = (ClampMin = "0.05"))
 	float PopDuration = 0.25f;
@@ -98,9 +135,15 @@ private:
 	void BuildWidgetTree();
 	void RebuildSlots(int32 Count);
 	bool TryBindInventory();
+	void BindInventory(URestaurantInventoryComponent* Inventory);
 	void Unbind();
 	void RefreshAll(bool bPopChanged);
 	void RefreshSlot(int32 SlotIndex, bool bPopIfChanged);
+	/** 依照 SlotWidgets[SlotIndex].Item 畫出名稱、圖示、顏色條 */
+	void ApplySlotContent(int32 SlotIndex);
+	/** 不等了（飛到了或超過時間）：顯示物品欄現在的內容並彈一下 */
+	void StopWaiting(int32 SlotIndex);
+	void TickFlyoutWaits(float DeltaSeconds);
 	void RefreshSelection();
 	void RefreshHeldText();
 	void ApplySlotTransform(int32 SlotIndex);
@@ -126,7 +169,16 @@ private:
 	UPROPERTY(Transient)
 	TArray<FInventorySlotWidgets> SlotWidgets;
 
+	/** 先說了「會飛過來」、但物品欄還沒出現這個東西的（砧板：先呼叫 Expect，呼叫的人之後才放進物品欄） */
+	struct FPendingFlyout
+	{
+		ERestaurantItem Item = ERestaurantItem::None;
+		float Remaining = 0.f;
+	};
+	TArray<FPendingFlyout> PendingFlyouts;
+
 	TWeakObjectPtr<URestaurantInventoryComponent> BoundInventory;
+	bool bManualBinding = false;
 	int32 SelectedSlot = 0;
 	bool bNeedsRedraw = true;
 };
