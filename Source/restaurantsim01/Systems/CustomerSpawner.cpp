@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Systems/RestaurantDebug.h"
+#include "Interaction/BloodStain.h"
 
 ACustomerSpawner::ACustomerSpawner()
 {
@@ -114,7 +115,9 @@ int32 ACustomerSpawner::FindFreeSeat() const
 	for (int32 i = 0; i < Seats.Num(); ++i)
 	{
 		const FCustomerSeat& Seat = Seats[i];
-		if (Seat.SeatPoint && !IsValid(Seat.Occupant))
+		// neil（#44）：凳子上的番茄醬還沒清乾淨，不安排客人
+		if (Seat.SeatPoint && !IsValid(Seat.Occupant)
+			&& !ABloodStain::IsSeatStained(this, Seat.SeatPoint->GetActorLocation()))
 		{
 			FreeSeats.Add(i);
 		}
@@ -203,6 +206,11 @@ AActor* ACustomerSpawner::GetQueueSpot(int32 QueueIndex) const
 	return QueuePoints[FMath::Min(QueueIndex, QueuePoints.Num() - 1)];
 }
 
+void ACustomerSpawner::HandleSeatStainCleaned(ABloodStain* Stain)
+{
+	TrySeatFromQueue(); // 裡面會檢查關卡還在進行、有沒有空位
+}
+
 void ACustomerSpawner::HandleCustomerLeft(ACustomer* Customer, ECustomerLeaveReason Reason)
 {
 	// 1. 排隊中的客人等到紅燈離開：從隊伍拿掉，後面的人往前
@@ -223,6 +231,12 @@ void ACustomerSpawner::HandleCustomerLeft(ACustomer* Customer, ECustomerLeaveRea
 			continue;
 		}
 		Seat.Occupant = nullptr; // 企劃（#31）：不留髒碗，座位馬上空出來
+
+		// 坐著被打倒：凳子上有番茄醬時 FindFreeSeat 會跳過這個座位，清乾淨的那一刻再讓排隊的人入座（#44）
+		if (ABloodStain* Stain = Cast<ABloodStain>(Customer->GetBloodStain()))
+		{
+			Stain->OnCleaned.AddUniqueDynamic(this, &ACustomerSpawner::HandleSeatStainCleaned);
+		}
 
 		TrySeatFromQueue(); // 排隊的人馬上入座
 		CheckClosingFinished(); // 打烊中：最後一位客人走了就過關

@@ -4,6 +4,7 @@
 #include "GameFramework/Actor.h"
 #include "TimerManager.h"
 #include "Systems/RestaurantLevelSubsystem.h"
+#include "Interaction/BloodStain.h"
 
 UBloodStainPenaltyComponent::UBloodStainPenaltyComponent()
 {
@@ -19,6 +20,10 @@ UBloodStainPenaltyComponent* UBloodStainPenaltyComponent::AttachTo(AActor* Stain
 	UBloodStainPenaltyComponent* Component = NewObject<UBloodStainPenaltyComponent>(Stain, TEXT("BloodStainPenalty"));
 	Component->RegisterComponent();
 	Component->Start(Delay, Penalty);
+	if (ABloodStain* NeilStain = Cast<ABloodStain>(Stain))
+	{
+		NeilStain->OnCleaned.AddDynamic(Component, &UBloodStainPenaltyComponent::HandleStainCleaned);
+	}
 	return Component;
 }
 
@@ -45,6 +50,14 @@ void UBloodStainPenaltyComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 		World->GetTimerManager().ClearTimer(PenaltyTimer);
 	}
 	Super::EndPlay(EndPlayReason);
+}
+
+void UBloodStainPenaltyComponent::HandleStainCleaned(ABloodStain* Stain)
+{
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(PenaltyTimer);
+	}
 }
 
 void UBloodStainPenaltyComponent::OnPenaltyTimer()

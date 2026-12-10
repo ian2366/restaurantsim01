@@ -16,7 +16,8 @@
   - 吃完就離開，**座位馬上空出來**：碗的系統刪掉了（achen 12/9，#31），`ADirtyBowl`、`restaurant.RemoveBowl` 都拿掉了（2026-12-10）
   - 第一位客人開始後 1 秒才來（`FirstSpawnDelay`，遊戲時間）：kuoyc 的開始選單在第一幀暫停，門口才不會先站一個被凍住的客人（2026-12-09）
   - 被打：一拳 25，100 血，打死留血漬、不扣分；倒在原地 2 秒（`DeathDelay`）才消失，動畫藍圖用 `IsDead()`
-  - 血漬沒清：放著 5 分鐘（`BloodStainPenaltyDelay` 300）扣 5 分（`BloodStainPenalty`），每灘只扣一次；拖把清掉就不扣（achen 12/9，#4，2026-12-10）。計時器 `UBloodStainPenaltyComponent` 掛在血漬上，neil 的程式不用改
+  - 血漬沒清：放著 5 分鐘（`BloodStainPenaltyDelay` 300）扣 5 分（`BloodStainPenalty`），每灘只扣一次；拖把清掉就不扣（achen 12/9，#4，2026-12-10）。計時器 `UBloodStainPenaltyComponent` 掛在血漬上，番茄醬清乾淨（neil 的 `OnCleaned`）那一刻就停止，清潔特效還在播也不會被扣
+  - 坐著被打倒、**凳子上有番茄醬：清乾淨之前這個座位不安排客人**，清完排隊的人馬上入座（neil #44，用 `ABloodStain::IsSeatStained`／`OnCleaned`，2026-12-10）
   - 客人離開座位時先在原地站起來 0.67 秒（`StandUpDelay`，配合 rayyo 的 `A_StandUp`）再走
   - 客人身體顏色：`BodyMaterials` 隨機挑一個（rayyo 的 `MI_Customer_A～D`）
   - `BP_Customer` 換上 rayyo 的 `SK_Customer`（Z -88、Yaw -90）＋ `ABP_Customer` 動畫，暫用圓柱隱藏（2026-12-09，#6、PR #29）
@@ -84,7 +85,7 @@
   回傳 true → 把實體食物 Destroy（桌上會自己顯示那道菜）；false → 不要吸附。需要 alex 在 Core 加共用的物品標籤，才知道實體食物是什麼。
 - 髒碗：**刪掉了**（#31），客人吃完不留碗。
 - 血漬：`BP_Customer` 的 `BloodStainClass` 選你的血漬藍圖，客人被打死就會生成。
-  血漬清乾淨時 `Destroy` 它就好（現在就是這樣），5 分鐘沒清的扣分計時會一起取消。
+  番茄醬清乾淨時 `OnCleaned` 會停止 5 分鐘沒清的扣分計時，Spawner 也會讓排隊的人坐到清好的凳子上（#44）。
 - 給客人的東西不能是 `None`、`DirtyBowl`、`CleanBowl`、`CleaningTool`（這些客人不收）。
 
 ### kuoyc（UI）
@@ -122,7 +123,7 @@
 
 ### 自動測試（`Systems/CustomerSystemTests.cpp`）
 UE 裡 **Tools → Session Frontend → Automation**，搜尋 `Restaurant.Ian`，勾起來按 **Start Tests**，幾秒跑完。
-15 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、血漬沒清扣分、排隊上限、第一位延遲、吃完座位空出來、服務滿 9 位過關、打烊過關、扣到 0 失敗。
+16 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、血漬沒清扣分、排隊上限、第一位延遲、吃完座位空出來、凳子有番茄醬要清完才能坐、服務滿 9 位過關、打烊過關、扣到 0 失敗。
 改了客人、Spawner、關卡的程式之後跑一次，確認規則沒壞。
 
 ## 更新日期
