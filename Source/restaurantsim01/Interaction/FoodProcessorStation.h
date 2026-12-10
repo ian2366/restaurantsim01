@@ -20,7 +20,8 @@
 //   - Tag「DuringAction」：只有動作進行的那一下才看得到，例如水柱
 //   - Tag「Squash」：剁下去時壓扁一下，例如砧板
 //   - Tag「While_<物品>」：正在處理那個物品時才看得到（ItemDisplay 之外的額外裝飾）
-//   - Tag「StreamSource」：水流的位置（元件頂端出水、底端是水槽底），本身不顯示；水是一顆顆落下的水滴（StreamDropsPerSecond）
+//   - Tag「StreamSource」：水流的位置（元件頂端出水、底端是水槽底）。bStreamColumn 時它本身就是水柱（伸縮到菜頂），
+//     否則不顯示、水是一顆顆落下的水滴（StreamDropsPerSecond）
 
 #pragma once
 
@@ -59,6 +60,15 @@ public:
 	/** 切好的成品越堆越多（砧板的蔥末）。在藍圖裡移到砧板旁邊 */
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
 	TObjectPtr<UStaticMeshComponent> ResultPile;
+
+	/** 水柱打在菜頂上的那一層水罩（水槽）。在藍圖給模型和水的材質；沒模型就不顯示 */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
+	TObjectPtr<UStaticMeshComponent> WaterCrown;
+
+	/** 水槽底的淺水（有漣漪）。在藍圖給模型、材質、位置；水在流的時候才出現。
+	 *  材質有 Scalar 參數 RippleU／RippleV 的話，會自動設成水柱落下的位置（漣漪從那裡擴散） */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
+	TObjectPtr<UStaticMeshComponent> PoolSurface;
 
 	/** 砧板還是水槽 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station")
@@ -204,6 +214,26 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
 	float StreamSway = 0.6f;
 
+	/** 勾：「StreamSource」元件本身就是一條連續的水柱（伸縮到菜頂、會晃），水滴改成從打到菜的地方往外甩的水花 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	bool bStreamColumn = false;
+
+	/** 水柱粗細晃動的幅度（0.1 = ±10%） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream", meta = (ClampMin = "0", ClampMax = "0.5"))
+	float StreamColumnWobble = 0.1f;
+
+	/** 水花甩出去的速度（公分/秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
+	float SplashSpeed = 90.f;
+
+	/** 最後一下打到之前，食材往上升幾公分（洗好的菜從水裡被拿起來）；0 = 不升 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback")
+	float ItemLiftHeight = 0.f;
+
+	/** 上升花幾秒 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Feedback", meta = (ClampMin = "0.05"))
+	float ItemLiftDuration = 0.4f;
+
 	/** 水滴材質；空的就用 DebrisMaterial */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Station|Stream")
 	TObjectPtr<UMaterialInterface> StreamMaterial;
@@ -290,6 +320,7 @@ private:
 		float Stretch = 0.f;   // 沿速度拉長的程度
 		float SpeedRef = 1.f;  // 拉長用的參考速度
 		bool bStream = false;  // 水流的水滴（打到東西會濺開）
+		bool bSplash = false;  // 水花／滴水（落到水面就消失）
 	};
 
 	void StartAction(bool bFinal);
@@ -301,6 +332,14 @@ private:
 	void SpawnDebris(int32 Count);
 	void TickDebris(float DeltaSeconds);
 	void SpawnStreamDrop();
+	/** 水花（從水柱打到的地方往外甩）或滴水（Down = true，從菜底往下滴） */
+	void SpawnSplashDrop(const FVector& From, bool bDown);
+	/** 水柱伸縮到菜頂、晃動；水罩、淺水跟著顯示。bOn = false 時全部收起來 */
+	void UpdateStreamColumn(bool bOn);
+	/** 水柱打到的高度（菜頂，沒菜就水面／水槽底） */
+	float GetStreamContactZ() const;
+	/** 食材往上升了幾公分（最後被拿起來） */
+	float GetItemLift(float T) const;
 	/** 動作進行中（0~1）：髒污照進度慢慢沖掉、菜變濕、過一半換成帶水珠的模型 */
 	void UpdateOverlayDuringAction(float T);
 	float GetAnimAlpha(float T) const;
@@ -324,6 +363,11 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<USceneComponent> StreamSource;
 	bool bStreamOn = false;
+	FVector StreamBaseRel = FVector::ZeroVector;    // 水柱元件原本的相對位置
+	FVector StreamBaseScale = FVector::OneVector;
+	float StreamBaseHalfLen = 0.f;                   // 水柱原本長度的一半（世界單位）
+	FVector CrownBaseScale = FVector::OneVector;
+	float DripAccum = 0.f;
 	float StreamAccum = 0.f;
 	float StreamClock = 0.f;
 

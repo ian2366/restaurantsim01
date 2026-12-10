@@ -264,18 +264,31 @@ bool FNeilSinkBlueprintTest::RunTest(const FString& Parameters)
 	// 洗到一半：水一直在流、髒污掉一部分、菜已經濕了而且有水珠
 	const float Wash = Sink->ActionAnimDuration * Sink->ImpactTime;
 	FTestWorld::TickActor(Sink, Wash * 0.6f, 120);
-	TestTrue(TEXT("Water keeps flowing mid-wash"), Sink->GetStreamDropCount() >= 4);
-	TestFalse(TEXT("Water is not the old cylinder"), Visible(Sink, TEXT("WaterStream")));
+	// 2026-12-10 neil：照卡通參考影片——連續的淡藍水柱打在菜上、水花往外甩、水槽底有淺水
+	TestTrue(TEXT("Continuous water column runs mid-wash"), Visible(Sink, TEXT("WaterStream")));
+	const float VegTop = Sink->ItemDisplay->Bounds.Origin.Z + Sink->ItemDisplay->Bounds.BoxExtent.Z;
+	const FBoxSphereBounds Column = FindComp(Sink, TEXT("WaterStream"))->Bounds;
+	TestTrue(TEXT("Water column ends on the vegetable"), FMath::Abs((Column.Origin.Z - Column.BoxExtent.Z) - VegTop) < 4.f);
+	TestTrue(TEXT("Water splashes off the vegetable"), Sink->GetStreamDropCount() >= 4);
+	TestTrue(TEXT("Water wraps the top of the vegetable"), Sink->WaterCrown->IsVisible());
+	TestTrue(TEXT("Shallow water in the basin"), Sink->PoolSurface->IsVisible());
+	TestTrue(TEXT("Vegetable only sways, no tumbling"), Sink->ItemWobble.GetManhattanDistance(FRotator::ZeroRotator) <= 15.f);
+	const float RestZ = Sink->ItemDisplay->Bounds.Origin.Z;
 	TestTrue(TEXT("Dirt is washing off gradually"), Param(TEXT("Dirt")) > 0.2f && Param(TEXT("Dirt")) < 0.8f);
 	TestTrue(TEXT("Vegetable is wet mid-wash"), Param(TEXT("Wet")) > 0.9f);
 	TestTrue(TEXT("Vegetable turns fresh and glossy as it is washed"), Param(TEXT("Fresh")) > 0.5f);
 	TestTrue(TEXT("Station keeps its own overlay on the vegetable"), Sink->ItemDisplay->GetOverlayMaterial() == Overlay);
 	TestTrue(TEXT("Still washing (vegetable not gone yet)"), Sink->ItemDisplay->IsVisible());
+	// 最後被拿起來：飛走前先從水裡升起
+	FTestWorld::TickActor(Sink, Wash * 0.37f, 60);
+	TestTrue(TEXT("Vegetable lifts out of the water before flying off"), Sink->ItemDisplay->IsVisible() && Sink->ItemDisplay->Bounds.Origin.Z > RestZ + 5.f);
 
 	// 洗完：菜飛走、水停
 	FTestWorld::TickActor(Sink, Sink->ActionAnimDuration + Sink->DuringActionHold + 1.5f, 240);
 	TestFalse(TEXT("Vegetable gone when done"), Sink->ItemDisplay->IsVisible());
 	TestEqual(TEXT("Water stops after the wash"), Sink->GetStreamDropCount(), 0);
+	TestFalse(TEXT("Water column off after the wash"), Visible(Sink, TEXT("WaterStream")));
+	TestFalse(TEXT("Basin water gone after the wash"), Sink->PoolSurface->IsVisible() || Sink->WaterCrown->IsVisible());
 	TestFalse(TEXT("Sink stops ticking"), Sink->IsActorTickEnabled());
 	TestTrue(TEXT("Can wash the next one"), IRestaurantInteractable::Execute_CanInteract(Sink, nullptr, E::Vegetable));
 

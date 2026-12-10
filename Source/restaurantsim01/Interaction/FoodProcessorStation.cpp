@@ -57,6 +57,18 @@ AFoodProcessorStation::AFoodProcessorStation()
 	ResultPile->SetupAttachment(Root);
 	SetupDisplayComponent(ResultPile);
 	ResultPile->SetVisibility(false);
+
+	WaterCrown = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("WaterCrown"));
+	WaterCrown->SetupAttachment(Root);
+	SetupDisplayComponent(WaterCrown);
+	WaterCrown->SetCastShadow(false);
+	WaterCrown->SetVisibility(false);
+
+	PoolSurface = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("PoolSurface"));
+	PoolSurface->SetupAttachment(Root);
+	SetupDisplayComponent(PoolSurface);
+	PoolSurface->SetCastShadow(false);
+	PoolSurface->SetVisibility(false);
 }
 
 void AFoodProcessorStation::BeginPlay()
@@ -71,6 +83,9 @@ void AFoodProcessorStation::BeginPlay()
 		{
 			// 只是標記水從哪裡流到哪裡，本身不顯示（以前的圓柱水柱）
 			StreamSource = Comp;
+			StreamBaseRel = Comp->GetRelativeLocation();
+			StreamBaseScale = Comp->GetRelativeScale3D();
+			StreamBaseHalfLen = Comp->Bounds.BoxExtent.Z;
 			Comp->SetVisibility(false, true);
 			continue;
 		}
@@ -93,6 +108,24 @@ void AFoodProcessorStation::BeginPlay()
 
 	ItemDisplayBase = ItemDisplay->GetRelativeTransform();
 	ResultPileBase = ResultPile->GetRelativeTransform();
+
+	// 水罩、淺水：水在流的時候才出現；漣漪從水柱落下的地方擴散
+	CrownBaseScale = WaterCrown->GetRelativeScale3D();
+	WaterCrown->SetVisibility(false);
+	PoolSurface->SetVisibility(false);
+	const UStaticMesh* PoolMesh = PoolSurface->GetStaticMesh();
+	if (PoolMesh && StreamSource && PoolSurface->GetMaterial(0))
+	{
+		UMaterialInstanceDynamic* PoolMID = PoolSurface->CreateDynamicMaterialInstance(0);
+		const FVector Local = PoolSurface->GetComponentTransform().InverseTransformPosition(StreamSource->Bounds.Origin);
+		const FBox Box = PoolMesh->GetBoundingBox();
+		const FVector Size = Box.GetSize();
+		if (PoolMID && Size.X > KINDA_SMALL_NUMBER && Size.Y > KINDA_SMALL_NUMBER)
+		{
+			PoolMID->SetScalarParameterValue(TEXT("RippleU"), (Local.X - Box.Min.X) / Size.X);
+			PoolMID->SetScalarParameterValue(TEXT("RippleV"), (Local.Y - Box.Min.Y) / Size.Y);
+		}
+	}
 
 	// 髒污／濕亮疊在食材模型上（水槽）
 	if (ItemOverlayMaterial)
@@ -223,6 +256,10 @@ void AFoodProcessorStation::StartAction(bool bFinal)
 	ActionStartDone = ActionsRequired > 0 ? static_cast<float>(bFinal ? ActionsRequired - 1 : Progress - 1) / ActionsRequired : 0.f;
 	if (StreamSource && StreamDropsPerSecond > 0.f)
 	{
+		if (!bStreamOn)
+		{
+			StreamClock = 0.f; // 水柱從水龍頭長下來
+		}
 		bStreamOn = true;
 		StreamAccum = 1.f; // 一開始馬上有水
 	}
@@ -369,6 +406,7 @@ void AFoodProcessorStation::Tick(float DeltaSeconds)
 		if (HoldLeft < 0.f)
 		{
 			bStreamOn = false;
+			UpdateStreamColumn(false);
 			for (USceneComponent* Comp : DuringActionComponents)
 			{
 				if (Comp)
@@ -421,10 +459,35 @@ void AFoodProcessorStation::Tick(float DeltaSeconds)
 	{
 		StreamClock += DeltaSeconds;
 		StreamAccum += DeltaSeconds * StreamDropsPerSecond;
-		while (StreamAccum >= 1.f)
+		if (bStreamColumn)
 		{
-			SpawnStreamDrop();
-			StreamAccum -= 1.f;
+			UpdateStreamColumn(true);
+			const FVector Contact(StreamSource->Bounds.Origin.X, StreamSource->Bounds.Origin.Y, GetStreamContactZ());
+			while (StreamAccum >= 1.f)
+			{
+				SpawnSplashDrop(Contact, false);
+				StreamAccum -= 1.f;
+			}
+			// 菜被拿起來時底下滴水
+			const float T = AnimTime >= 0.f ? FMath::Clamp(AnimTime / ActionAnimDuration, 0.f, 1.f) : 1.f;
+			if (ItemDisplay->IsVisible() && GetItemLift(T) > 1.f)
+			{
+				DripAccum += DeltaSeconds * 18.f;
+				const FBoxSphereBounds& B = ItemDisplay->Bounds;
+				while (DripAccum >= 1.f)
+				{
+					SpawnSplashDrop(B.Origin + FVector(FMath::FRandRange(-0.4f, 0.4f) * B.BoxExtent.X, FMath::FRandRange(-0.4f, 0.4f) * B.BoxExtent.Y, -B.BoxExtent.Z * 0.8f), true);
+					DripAccum -= 1.f;
+				}
+			}
+		}
+		else
+		{
+			while (StreamAccum >= 1.f)
+			{
+				SpawnStreamDrop();
+				StreamAccum -= 1.f;
+			}
 		}
 		bBusy = true;
 	}
@@ -490,7 +553,7 @@ void AFoodProcessorStation::UpdateItemTransforms(float T)
 			Loc += ItemDisplayBase.GetRotation().RotateVector(Shift);
 		}
 	}
-	Loc.Z += Hop;
+	Loc.Z += Hop + GetItemLift(T);
 	// 被剁到時食材也扁一下（比砧板明顯）
 	Scale.Z *= 1.f - SquashAmount * CurrentSquash;
 	Scale.X *= 1.f + 0.5f * SquashAmount * CurrentSquash;
@@ -624,6 +687,7 @@ void AFoodProcessorStation::SpawnDebris(int32 Count)
 		D.Stretch = DebrisStretch;
 		D.SpeedRef = FMath::Max(DebrisSpeed, 1.f);
 		D.bStream = false;
+		D.bSplash = false;
 		Comp->SetWorldLocationAndRotation(Origin + Dir * 2.f, FRotator(FMath::FRandRange(0.f, 360.f), FMath::FRandRange(0.f, 360.f), 0.f));
 		Comp->SetWorldScale3D(D.Scale);
 		Comp->SetVisibility(true);
@@ -670,6 +734,10 @@ void AFoodProcessorStation::TickDebris(float DeltaSeconds)
 			D.Velocity.Y *= 0.5f;
 			D.Spin *= 0.5f;
 			D.Splat = SplatTime;
+			if (D.bSplash)
+			{
+				D.Life = FMath::Min(D.Life, 0.06f); // 水花落回水面就沒了
+			}
 		}
 		const float Fade = FMath::Clamp(D.Life / (D.MaxLife * 0.3f), 0.f, 1.f); // 最後 30% 縮小消失
 		if (D.Stretch > 0.f)
@@ -743,6 +811,7 @@ void AFoodProcessorStation::SpawnStreamDrop()
 		D.Stretch = StreamStretch;
 		D.SpeedRef = FMath::Max(StreamSpeed * 3.f, 1.f);
 		D.bStream = true;
+		D.bSplash = false;
 		Comp->SetWorldLocationAndRotation(Top, FRotator::ZeroRotator);
 		Comp->SetWorldScale3D(D.Scale);
 		Comp->SetVisibility(true);
@@ -750,12 +819,129 @@ void AFoodProcessorStation::SpawnStreamDrop()
 	}
 }
 
+void AFoodProcessorStation::SpawnSplashDrop(const FVector& From, bool bDown)
+{
+	UStaticMesh* Mesh = StreamMesh ? StreamMesh.Get() : DebrisMesh.Get();
+	if (!Mesh)
+	{
+		return;
+	}
+	for (int32 i = 0; i < DebrisComponents.Num(); ++i)
+	{
+		FDebris& D = Debris[i];
+		if (D.Life > 0.f)
+		{
+			continue;
+		}
+		const FVector Dir = FVector(FMath::FRandRange(-1.f, 1.f), FMath::FRandRange(-1.f, 1.f), 0.f).GetSafeNormal();
+		FVector Start = From;
+		if (bDown)
+		{
+			D.Velocity = Dir * FMath::FRandRange(0.f, 6.f) + FVector(0.f, 0.f, -FMath::FRandRange(15.f, 35.f));
+		}
+		else
+		{
+			// 卡通水花：往外甩成弧線
+			D.Velocity = Dir * SplashSpeed * FMath::FRandRange(0.6f, 1.2f) + FVector(0.f, 0.f, SplashSpeed * FMath::FRandRange(0.4f, 0.9f));
+			Start += Dir * FMath::FRandRange(1.5f, 3.5f);
+		}
+		UStaticMeshComponent* Comp = DebrisComponents[i];
+		Comp->SetStaticMesh(Mesh);
+		Comp->EmptyOverrideMaterials();
+		if (UMaterialInterface* Mat = StreamMaterial ? StreamMaterial.Get() : DebrisMaterial.Get())
+		{
+			for (int32 m = 0; m < Comp->GetNumMaterials(); ++m)
+			{
+				Comp->SetMaterial(m, Mat);
+			}
+		}
+		D.Spin = FRotator::ZeroRotator;
+		D.MaxLife = FMath::FRandRange(0.45f, 0.7f);
+		D.Life = D.MaxLife;
+		D.Scale = FVector(UNeilItemVisuals::GetFitScale(Mesh, StreamDropSize) * FMath::FRandRange(0.6f, 1.1f) * (bDown ? 0.8f : 1.f));
+		D.FloorZ = PoolSurface->IsVisible() ? PoolSurface->Bounds.Origin.Z : From.Z - 30.f;
+		D.Splat = 0.f;
+		D.Stretch = StreamStretch;
+		D.SpeedRef = FMath::Max(SplashSpeed, 1.f);
+		D.bStream = false;
+		D.bSplash = true;
+		Comp->SetWorldLocationAndRotation(Start, FRotator::ZeroRotator);
+		Comp->SetWorldScale3D(D.Scale);
+		Comp->SetVisibility(true);
+		return;
+	}
+}
+
+float AFoodProcessorStation::GetStreamContactZ() const
+{
+	if (ItemDisplay->IsVisible())
+	{
+		return ItemDisplay->Bounds.Origin.Z + ItemDisplay->Bounds.BoxExtent.Z - 1.f;
+	}
+	if (PoolSurface->GetStaticMesh())
+	{
+		return PoolSurface->Bounds.Origin.Z;
+	}
+	const USceneComponent* Parent = StreamSource ? StreamSource->GetAttachParent() : nullptr;
+	const FVector Base = Parent ? Parent->GetComponentTransform().TransformPosition(StreamBaseRel) : GetActorLocation();
+	return Base.Z - StreamBaseHalfLen;
+}
+
+void AFoodProcessorStation::UpdateStreamColumn(bool bOn)
+{
+	if (!StreamSource || !bStreamColumn)
+	{
+		return;
+	}
+	StreamSource->SetVisibility(bOn, true);
+	PoolSurface->SetVisibility(bOn && PoolSurface->GetStaticMesh() != nullptr);
+	if (!bOn || StreamBaseHalfLen <= KINDA_SMALL_NUMBER)
+	{
+		WaterCrown->SetVisibility(false);
+		return;
+	}
+	const USceneComponent* Parent = StreamSource->GetAttachParent();
+	const FVector Base = Parent ? Parent->GetComponentTransform().TransformPosition(StreamBaseRel) : GetActorLocation();
+	const float TopZ = Base.Z + StreamBaseHalfLen;
+	// 一開始從水龍頭長下來，之後一直接到菜頂
+	const float Grow = FMath::Clamp(StreamClock / 0.15f, 0.f, 1.f);
+	const float BottomZ = FMath::Lerp(TopZ, GetStreamContactZ(), Grow);
+	const float Len = FMath::Max(TopZ - BottomZ, 0.5f);
+	const float Wob = 1.f + StreamColumnWobble * FMath::Sin(StreamClock * 17.f) * (0.6f + 0.4f * FMath::Sin(StreamClock * 5.3f));
+	StreamSource->SetRelativeScale3D(FVector(StreamBaseScale.X * Wob, StreamBaseScale.Y * Wob, StreamBaseScale.Z * Len / (2.f * StreamBaseHalfLen)));
+	StreamSource->SetWorldLocation(FVector(Base.X, Base.Y, (TopZ + BottomZ) * 0.5f));
+
+	// 水罩：水打在菜頂上包住一層，跟著水流抖
+	const bool bCrown = Grow >= 1.f && ItemDisplay->IsVisible() && WaterCrown->GetStaticMesh() != nullptr;
+	WaterCrown->SetVisibility(bCrown);
+	if (bCrown)
+	{
+		WaterCrown->SetWorldLocation(FVector(Base.X, Base.Y, BottomZ));
+		WaterCrown->SetRelativeScale3D(FVector(
+			CrownBaseScale.X * (1.f + 0.12f * FMath::Sin(StreamClock * 23.f)),
+			CrownBaseScale.Y * (1.f + 0.12f * FMath::Sin(StreamClock * 21.f + 0.7f)),
+			CrownBaseScale.Z * (1.f + 0.2f * FMath::Sin(StreamClock * 19.f + 1.3f))));
+	}
+}
+
+float AFoodProcessorStation::GetItemLift(float T) const
+{
+	if (!bFinalAction || bImpactDone || ItemLiftHeight <= 0.f || ActionAnimDuration <= 0.f)
+	{
+		return 0.f;
+	}
+	const float LiftFrac = FMath::Min(ItemLiftDuration / ActionAnimDuration, ImpactTime);
+	const float Start = ImpactTime - LiftFrac;
+	const float U = FMath::Clamp((T - Start) / FMath::Max(LiftFrac, KINDA_SMALL_NUMBER), 0.f, 1.f);
+	return ItemLiftHeight * U * U * (3.f - 2.f * U);
+}
+
 int32 AFoodProcessorStation::GetStreamDropCount() const
 {
 	int32 Count = 0;
 	for (const FDebris& D : Debris)
 	{
-		Count += (D.Life > 0.f && D.bStream) ? 1 : 0;
+		Count += (D.Life > 0.f && (D.bStream || D.bSplash)) ? 1 : 0;
 	}
 	return Count;
 }
