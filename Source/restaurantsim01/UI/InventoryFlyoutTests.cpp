@@ -17,11 +17,11 @@ namespace KuoycInventoryTests
 {
 	using E = ERestaurantItem;
 
-	struct FTestWorld
+	struct FKuoycTestWorld
 	{
 		UWorld* World = nullptr;
 
-		FTestWorld()
+		FKuoycTestWorld()
 		{
 			World = UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld*/ false);
 			FWorldContext& Context = GEngine->CreateNewWorldContext(EWorldType::Game);
@@ -34,7 +34,7 @@ namespace KuoycInventoryTests
 			}
 		}
 
-		~FTestWorld()
+		~FKuoycTestWorld()
 		{
 			World->EndPlay(EEndPlayReason::Quit);
 			GEngine->DestroyWorldContext(World);
@@ -43,12 +43,12 @@ namespace KuoycInventoryTests
 	};
 
 	/** 測試世界裡的一個物品欄 + 綁好的物品欄 Widget */
-	struct FInventoryRig
+	struct FKuoycInventoryRig
 	{
 		URestaurantInventoryComponent* Inventory = nullptr;
 		UInventoryBarWidget* Widget = nullptr;
 
-		explicit FInventoryRig(UWorld* World)
+		explicit FKuoycInventoryRig(UWorld* World)
 		{
 			AActor* Owner = World->SpawnActor<AActor>();
 			Inventory = NewObject<URestaurantInventoryComponent>(Owner, TEXT("Inventory"));
@@ -69,9 +69,12 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKuoycInventoryFlyoutTest, "Restaurant.UI.Inven
 
 bool FKuoycInventoryFlyoutTest::RunTest(const FString& Parameters)
 {
-	using namespace KuoycInventoryTests;
-	FTestWorld W;
-	FInventoryRig Rig(W.World);
+	// 不用 using namespace：Unity Build 會把別人的測試檔（也有 FTestWorld、E）跟這個檔案合在一起編譯，名稱會撞在一起
+	using KuoycInventoryTests::FKuoycTestWorld;
+	using KuoycInventoryTests::FKuoycInventoryRig;
+	using E = ERestaurantItem;
+	FKuoycTestWorld W;
+	FKuoycInventoryRig Rig(W.World);
 	UInventoryBarWidget* Bar = Rig.Widget;
 	URestaurantInventoryComponent* Inv = Rig.Inventory;
 
@@ -79,14 +82,14 @@ bool FKuoycInventoryFlyoutTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("5 slots"), Bar->GetSlotCount(), 5);
 
 	// 1. 沒有飛入動畫：跟以前一樣馬上換、馬上彈
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Inv->AddItem(E::Egg);
 	TestEqual(TEXT("No flyout: shows egg right away"), Bar->GetDisplayedItem(0), E::Egg);
 	TestTrue(TEXT("No flyout: pops right away"), Bar->IsSlotPopping(0));
 	Bar->TickHUD(1.f);
 
 	// 2. 冰箱的順序：先 AddItem，同一幀才 Expect → 退回空格，飛到才換
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Inv->AddItem(E::Meat);
 	TestEqual(TEXT("Fridge: inventory has meat in slot 2"), Inv->GetItemAt(1), E::Meat);
 	Bar->ExpectItemFlyout(E::Meat, 4.f);
@@ -102,13 +105,13 @@ bool FKuoycInventoryFlyoutTest::RunTest(const FString& Parameters)
 	Bar->TickHUD(1.f);
 
 	// 3. 砧板的順序：先 Expect，之後才把手上那格換成成品 → 先維持原本的蔥
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Inv->SetItemAt(2, E::Scallion);
 	Bar->TickHUD(1.f);
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Bar->ExpectItemFlyout(E::ChoppedScallion, 4.f);
 	TestEqual(TEXT("Chop: nothing changes before the inventory does"), Bar->GetDisplayedItem(2), E::Scallion);
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Inv->SetItemAt(2, E::ChoppedScallion);
 	TestEqual(TEXT("Chop: still shows scallion"), Bar->GetDisplayedItem(2), E::Scallion);
 	TestTrue(TEXT("Chop: slot 3 waits"), Bar->IsSlotWaitingForFlyout(2));
@@ -120,7 +123,7 @@ bool FKuoycInventoryFlyoutTest::RunTest(const FString& Parameters)
 
 	// 4. 保底：沒收到「飛到了」，超過時間也會換
 	Inv->TakeItemAt(0);
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Bar->ExpectItemFlyout(E::Coffee, 2.f);
 	Inv->AddItem(E::Coffee);
 	TestEqual(TEXT("Timeout: coffee waits"), Bar->GetDisplayedItem(0), E::None);
@@ -133,11 +136,11 @@ bool FKuoycInventoryFlyoutTest::RunTest(const FString& Parameters)
 
 	// 5. 等的時候那格被拿走：不等了，直接顯示現在的內容（空格）
 	Inv->TakeItemAt(0);
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Bar->ExpectItemFlyout(E::Egg, 4.f);
 	Inv->AddItem(E::Egg);
 	TestTrue(TEXT("Taken: waits first"), Bar->IsSlotWaitingForFlyout(0));
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Inv->TakeItemAt(0);
 	TestFalse(TEXT("Taken: stops waiting"), Bar->IsSlotWaitingForFlyout(0));
 	TestEqual(TEXT("Taken: shows empty"), Bar->GetDisplayedItem(0), E::None);
@@ -145,10 +148,10 @@ bool FKuoycInventoryFlyoutTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Taken: late landing changes nothing"), Bar->GetDisplayedItem(0), E::None);
 
 	// 6. 說了會飛但沒放進來（例如物品欄滿了）：過期後不影響之後的同一種東西
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Bar->ExpectItemFlyout(E::Egg, 1.f);
 	Bar->TickHUD(1.5f);
-	FInventoryRig::NextFrame();
+	FKuoycInventoryRig::NextFrame();
 	Inv->AddItem(E::Egg);
 	TestEqual(TEXT("Expired: next egg shows right away"), Bar->GetDisplayedItem(0), E::Egg);
 	TestFalse(TEXT("Expired: no wait"), Bar->IsSlotWaitingForFlyout(0));
