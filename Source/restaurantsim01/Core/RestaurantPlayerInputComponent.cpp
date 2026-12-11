@@ -17,11 +17,12 @@ URestaurantPlayerInputComponent::URestaurantPlayerInputComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
-	// 預設按鍵：PICO 手把 + 鍵盤（沒有頭盔時測試用）
-	InteractKeys = { FKey(TEXT("PICO_Right_Trigger_Click")), EKeys::E };
-	NextSlotKeys = { FKey(TEXT("PICO_Right_A_Click")), EKeys::Tab };
-	PreviousSlotKeys = { FKey(TEXT("PICO_Left_X_Click")), EKeys::Q };
-	MenuKeys = { FKey(TEXT("PICO_Left_Menu_Click")), EKeys::M };
+	// 預設按鍵：Vive 手把 + 鍵盤（沒有頭盔時測試用）
+	// Vive 手把沒有 A/X 鍵，換物品欄改用觸控板按下
+	InteractKeys = { FKey(TEXT("Vive_Right_Trigger_Click")), EKeys::E };
+	NextSlotKeys = { FKey(TEXT("Vive_Right_Trackpad_Click")), EKeys::Tab };
+	PreviousSlotKeys = { FKey(TEXT("Vive_Left_Trackpad_Click")), EKeys::Q };
+	MenuKeys = { FKey(TEXT("Vive_Left_Menu_Click")), EKeys::M };
 }
 
 void URestaurantPlayerInputComponent::BeginPlay()

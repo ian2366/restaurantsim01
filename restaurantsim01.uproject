@@ -45,19 +45,9 @@
 		{
 			"Name": "OpenXRHandTracking",
 			"Enabled": true
-		},
-		{
-			"Name": "PICOController",
-			"Enabled": true,
-			"SupportedTargetPlatforms": [
-				"Win64",
-				"Linux",
-				"Android"
-			]
 		}
 	],
 	"TargetPlatforms": [
-		"Android",
 		"Windows"
 	]
 }
