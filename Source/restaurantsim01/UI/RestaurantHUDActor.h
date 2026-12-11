@@ -181,12 +181,23 @@ public:
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Damage Nearest Customer"))
 	bool bDebugDamageNearestCustomer = false;
 
+	/** 勾一下：離相機最近、等餐中的客人收到他點的菜（有點咖啡也一起給），跟 restaurant.Serve 一樣走 ACustomer::ReceiveItem */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Serve Nearest Customer"))
+	bool bDebugServeNearestCustomer = false;
+
+	/** 勾一下：離相機最近、等餐中的客人收到錯的菜，跟 restaurant.WrongItem 一樣 */
+	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Wrong Item Nearest Customer"))
+	bool bDebugWrongItemNearestCustomer = false;
+
 protected:
 	virtual void BeginPlay() override;
 
 private:
 	void TryAttachToPlayerCamera();
 	void UpdateInventoryPlacement();
+	/** 開始選單、暫停選單、結算畫面開著的時候藏起物品欄（不會蓋住選單） */
+	void UpdateInventoryVisibility();
+	bool IsAnyMenuOpen() const;
 	void UpdateGazePanel(float DeltaSeconds);
 	URestaurantGazeComponent* GetPlayerGaze() const;
 	UGazeRingWidget* GetGazeWidget() const;
