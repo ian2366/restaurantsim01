@@ -57,9 +57,9 @@
   - 2 張圖示 `T_Icon_WashedVegetable`、`T_Icon_Salad` 用新模型重新算圖
   - 窗外街景 `Art/Environment/SM_Backdrop_Street`（地面＋對面一排店面，`MI_Backdrop_Street` 的 Glow 0.8），主地圖由 alex 擺
   - 驗證：`L_Rayyo_KitDemo` 左牆外擺街景，從門口看得到街道、門檻沒有黑縫、字是正的（地圖沒存）；主地圖 Play 物品欄圖示是新的，客人點沙拉時叉子伸得到碗裡
+  - 窗戶牆 `SM_Wall_Window_200` 拿掉不透明玻璃（留反光線，窗洞有碰撞），從窗戶也看得到街景（批次 `window-v2`，說明在 `Content/Developers/rayyo/ArtNotes/window-v2.md`）
 
 ## 進行中
-- 窗戶牆 `SM_Wall_Window_200` 的玻璃是不透明的淺藍色面，窗外的街景看不到；要請雲端做 kit 修正（拿掉玻璃或改半透明材質）
 
 ## 遇到的問題 / 需要協助
 - ian：`ABP_Customer` 已完成，請設定 `BP_Customer`（Mesh `SK_Customer`、Location Z -88、Yaw -90、Anim Class `ABP_Customer`、`BodyMaterials` = `MI_Customer_A~D`），並**刪掉或隱藏暫用圓柱 `Cylinder`**，不然會把模型整個包住（可參考 `Content/Developers/rayyo/Test/BP_Customer_rayyoTest` 的設定）；`DeathDelay` 建議改成 2 秒（倒地動畫 0.93 秒）；客人起身時會一邊滑動一邊站起來，太明顯的話麻煩延遲 0.67 秒再開始走
