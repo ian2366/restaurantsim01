@@ -9,6 +9,7 @@
 #if WITH_DEV_AUTOMATION_TESTS
 
 #include "EngineUtils.h"
+#include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
@@ -672,9 +673,18 @@ bool FIanTestStorageSlot::RunTest(const FString& Parameters)
 	Slot->SetStoredItem(E::CleaningTool);
 	const FBoxSphereBounds Bounds = Slot->ItemDisplay->Bounds;
 	TestTrue(TEXT("拖把縮到 ItemMaxSize 以內"), Bounds.BoxExtent.GetMax() * 2.f <= Slot->ItemMaxSize + 0.5f);
-	TestTrue(TEXT("模型底部放在檯面上"), FMath::Abs(Bounds.Origin.Z - Bounds.BoxExtent.Z) < 0.5f);
 
-	// 有托盤（rayyo 的 SM_Tray 上傳後自動套用）：東西放在托盤上面。這裡用 2 cm 厚的方塊代替
+	// rayyo 的 SM_Tray（#46，30x30x2.6 cm，軸心在底部中心）自動套用：托盤底部貼檯面，東西放在托盤上面
+	const FBoxSphereBounds TrayBounds = Slot->Tray->Bounds;
+	if (TestNotNull(TEXT("托盤 SM_Tray 自動套用"), Slot->Tray->GetStaticMesh().Get()))
+	{
+		TestTrue(TEXT("托盤底部貼檯面"), FMath::Abs(TrayBounds.Origin.Z - TrayBounds.BoxExtent.Z) < 0.5f);
+		TestTrue(TEXT("托盤放在格子中間"), FVector2D(TrayBounds.Origin).Size() < 0.5f);
+		TestTrue(TEXT("模型底部放在托盤上"),
+			FMath::Abs(Bounds.Origin.Z - Bounds.BoxExtent.Z - (TrayBounds.Origin.Z + TrayBounds.BoxExtent.Z)) < 0.5f);
+	}
+
+	// 換成別的托盤也照樣放在上面。這裡用 2 cm 厚的方塊代替
 	Slot->Tray->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
 	Slot->Tray->SetRelativeScale3D(FVector(0.3f, 0.3f, 0.02f)); // 中心在原點：頂面 1 cm
 	Slot->Tray->SetRelativeLocation(FVector(0.f, 0.f, 1.f));    // 底部貼檯面：頂面 2 cm
