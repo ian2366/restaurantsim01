@@ -106,11 +106,17 @@
   - 暫停、評分扣到 0 時自動關閉，暫停中、扣到 0 之後打不開
   - 配方畫面由 kuoyc 做（綁 `OnRecipeVisibilityChanged`），用法寫在 `docs/TEAM.md`
   - 新增 `Core/RestaurantCoreTests.cpp`：`Restaurant.Alex.Recipe.Toggle`；`Restaurant` 自動化測試 37 個全過（`-RenderOffscreen`）
+- [x] 主地圖放置區（#31，ian 的 `AItemStorageSlot`）：廚房後牆 8 格 `StorageSlot1～8`（x 716～1074、y 955、z 90，`Blockout/Storage`）
+  - 放在 `食材櫃` 頂面；rayyo 的托盤已經自動套用，原本當記號的 8 塊白板 `食材放置格1～8` 刪掉
+  - HitBox 用預設 30 × 30 × 20 cm（格子間距 51 cm，不會重疊）
+- [x] 主地圖 13 個 TextRender 標記（入口、排隊區、座位 1～3、放置格 1～8）設成 Actor Hidden In Game，編輯器裡照樣看得到
+- [x] 窗外街景（#31，rayyo 的 `SM_Backdrop_Street`，`Kit/Backdrop`）：只有兩面外牆有窗或門
+  - 入口牆 (1160, -10, 0) Yaw 90（兩扇窗＋門）、左牆 (-10, 500, 0) Yaw 0（一扇窗）；右牆、後牆沒有窗，不用放
+  - Cast Shadow 關掉、NoCollision、Movable（不用烘焙光照）
+  - PIE：托盤顯示正常、文字標記不見、窗外看得到街景，log 沒有錯誤
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單、看配方鍵（初代 Vive，ian 跟老師約時間借頭盔，#19）
-- [ ] 主地圖（#31）：廚房後牆 Slot 1～8 白板放 `ItemStorageSlot`；`Slot 1～8`、`Entrance`、`Queue`、`Seat 1～3` 的 TextRender 設成 Actor Hidden In Game
-- [ ] 主地圖（#31）：窗外街景 `SM_Backdrop_Street`（入口牆 (1160, -10, 0) Yaw 90，其他照 rayyo `polish-v1.md`），關 Cast Shadow、NoCollision
 
 ## 等其他人
 - [ ] 配方畫面（#31）：等 kuoyc 綁 `OnRecipeVisibilityChanged`
