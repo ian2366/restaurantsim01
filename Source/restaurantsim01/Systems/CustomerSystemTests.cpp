@@ -110,7 +110,8 @@ namespace IanTests
 		{
 			ACustomerSpawner* Spawner = World->SpawnActorDeferred<ACustomerSpawner>(ACustomerSpawner::StaticClass(), FTransform::Identity);
 			Spawner->CustomerClass = ACustomer::StaticClass();
-			Spawner->SpawnInterval = Interval;
+			Spawner->SpawnIntervalStart = Interval; // 固定間隔：不要越來越快，其他測試比較好算
+			Spawner->SpawnIntervalEnd = Interval;
 			Spawner->FirstSpawnDelay = FirstSpawnDelay; // 預設 0：馬上來第一位，其他測試比較好寫
 			Spawner->MaxQueueLength = MaxQueue;
 			for (int32 i = 0; i < Seats; ++i)
@@ -375,12 +376,12 @@ bool FIanTestStandUp::RunTest(const FString& Parameters)
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestStainPenalty, FTestBase, "Restaurant.Ian.Customer.BloodStainPenalty", IAN_TEST_FLAGS)
 bool FIanTestStainPenalty::RunTest(const FString& Parameters)
 {
-	// 企劃（#4）：血漬 5 分鐘沒清 -5，每灘只扣一次；清掉就不扣
+	// 企劃（#4、#31）：血漬 2 分鐘沒清 -5，每灘只扣一次；清掉就不扣
 	FTestWorld W;
 	W.Level()->StartLevel();
 
 	ACustomer* First = W.SeatedCustomer();
-	TestEqual(TEXT("預設 300 秒"), First->BloodStainPenaltyDelay, 300.f);
+	TestEqual(TEXT("預設 120 秒"), First->BloodStainPenaltyDelay, 120.f);
 	TestEqual(TEXT("預設扣 5 分"), First->BloodStainPenalty, 5);
 	First->BloodStainClass = ATargetPoint::StaticClass(); // 用 TargetPoint 代替 neil 的 BP_BloodStain
 	First->BloodStainPenaltyDelay = 10.f;                 // 測試縮短成 10 秒
@@ -440,6 +441,42 @@ bool FIanTestQueue::RunTest(const FString& Parameters)
 	W.Advance(2.f);
 	TestEqual(TEXT("排隊滿了：不會再多"), Spawner->GetQueueLength(), 2);
 	TestEqual(TEXT("排隊滿了客人不來，不扣分"), W.Rating(), 100);
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestSpawnRamp, FTestBase, "Restaurant.Ian.Spawner.SpawnRamp", IAN_TEST_FLAGS)
+bool FIanTestSpawnRamp::RunTest(const FString& Parameters)
+{
+	// 企劃（achen 12/11，#31）：一局 5 分鐘；開場每 20 秒 1 位，前 4 分鐘逐漸縮短，最後 1 分鐘每 8 秒 1 位
+	FTestWorld W;
+	TestEqual(TEXT("一局 300 秒"), W.Level()->LevelDuration, 300.f);
+
+	int32 Spawned = 0;
+	W.World->AddOnActorSpawnedHandler(FOnActorSpawned::FDelegate::CreateLambda([&Spawned](AActor* Actor)
+	{
+		Spawned += Actor->IsA<ACustomer>() ? 1 : 0;
+	}));
+
+	ACustomerSpawner* Spawner = W.World->SpawnActorDeferred<ACustomerSpawner>(ACustomerSpawner::StaticClass(), FTransform::Identity);
+	Spawner->CustomerClass = ACustomer::StaticClass();
+	Spawner->FirstSpawnDelay = 0.f;
+	Spawner->MaxQueueLength = 100; // 沒有座位：全部排隊，只算來了幾位
+	TestEqual(TEXT("開場 20 秒"), Spawner->GetSpawnIntervalAt(0.f), 20.f);
+	TestEqual(TEXT("2 分鐘：一半 14 秒"), Spawner->GetSpawnIntervalAt(120.f), 14.f);
+	TestEqual(TEXT("4 分鐘：8 秒"), Spawner->GetSpawnIntervalAt(240.f), 8.f);
+	TestEqual(TEXT("最後 1 分鐘維持 8 秒"), Spawner->GetSpawnIntervalAt(290.f), 8.f);
+	Spawner->FinishSpawning(FTransform::Identity);
+
+	W.Advance(0.1f);
+	TestEqual(TEXT("開始就來第 1 位"), Spawned, 1);
+	W.Advance(19.7f);
+	TestEqual(TEXT("19.8 秒：還沒來第 2 位"), Spawned, 1);
+	W.Advance(0.4f);
+	TestEqual(TEXT("20 秒：第 2 位"), Spawned, 2);
+	W.Advance(18.6f);
+	TestEqual(TEXT("38.8 秒：還沒來第 3 位"), Spawned, 2);
+	W.Advance(0.4f);
+	TestEqual(TEXT("39 秒：第 3 位（間隔縮短成 19 秒）"), Spawned, 3);
 	return true;
 }
 

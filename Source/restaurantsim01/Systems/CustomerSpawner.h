@@ -1,9 +1,9 @@
-﻿// 客人生成器（ian）：每 SpawnInterval 秒來一位客人，有空位就入座，沒空位就排隊。
+﻿// 客人生成器（ian）：客人一位一位上門（越來越快，見 SpawnIntervalStart），有空位就入座，沒空位就排隊。
 // 使用方式：拖一個到場景「門口」的位置（客人從這裡走進來、吃完走回這裡離開），在 Details 設定 CustomerClass（BP_Customer），
 // 並用 Target Point 標出 Seats（座位＋桌面）和 QueuePoints（排隊位置）。
 // 高度：Spawner、排隊點、座位點的位置都是「客人身體中心」（站著約離地 90 cm，坐著看椅子高度），
 //       桌面點放在桌面上（上菜點放這裡）。
-// 場景裡放了 Spawner，開始遊戲時就會自動開始一關（10 分鐘，見 URestaurantLevelSubsystem）。
+// 場景裡放了 Spawner，開始遊戲時就會自動開始一關（5 分鐘，見 URestaurantLevelSubsystem）。
 // 時間到（打烊）：不再生客人、排隊的客人離開（不扣分），座位上的客人照常服務完；座位都空了 → 過關。
 // 評分扣到 0（失敗）：所有客人生氣離開。
 //
@@ -65,9 +65,24 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
 	TSubclassOf<ACustomer> CustomerClass;
 
-	// 企劃（achen 12/9，#31）：每 15 秒進一位客人
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
-	float SpawnInterval = 15.f;
+	// 企劃（achen 12/11，#31，PLAN 5.1）：來客越來越快。
+	// 開場每 SpawnIntervalStart 秒來一位，營業 SpawnRampTime 秒內平均縮短到 SpawnIntervalEnd，之後一直維持。
+	// 預設：前 4 分鐘 20 → 8 秒，最後 1 分鐘每 8 秒一位，5 分鐘一局約 26 位。
+	// 下一位什麼時候來，是在上一位來的時候決定的（用當下的間隔）。遊戲暫停時不計時。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner", meta = (ClampMin = "0.1", Units = "s"))
+	float SpawnIntervalStart = 20.f;
+
+	// 最快的來客間隔（秒）
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner", meta = (ClampMin = "0.1", Units = "s"))
+	float SpawnIntervalEnd = 8.f;
+
+	// 營業幾秒後到達最快的間隔。0 = 一開始就用 SpawnIntervalEnd
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner", meta = (ClampMin = "0", Units = "s"))
+	float SpawnRampTime = 240.f;
+
+	// 營業了 ElapsedSeconds 秒時，下一位客人隔幾秒來
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Spawner")
+	float GetSpawnIntervalAt(float ElapsedSeconds) const;
 
 	// 開始遊戲時是否馬上來第一位
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Spawner")
@@ -101,6 +116,8 @@ protected:
 
 private:
 	void OnSpawnTimer();
+	void OnRegularSpawnTimer();
+	void ScheduleNextSpawn();
 	int32 FindFreeSeat() const;
 	ACustomer* SpawnCustomer();
 	void SeatCustomer(ACustomer* Customer, int32 SeatIndex);

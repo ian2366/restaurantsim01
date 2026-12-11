@@ -1,4 +1,4 @@
-﻿// 關卡進程（ian）：一關 10 分鐘的倒數、過關／失敗。WorldSubsystem，每次開始遊戲自動建立，不用放到場景裡。
+﻿// 關卡進程（ian）：一關 5 分鐘的倒數、過關／失敗。WorldSubsystem，每次開始遊戲自動建立，不用放到場景裡。
 // 取得方式：C++ GetWorld()->GetSubsystem<URestaurantLevelSubsystem>()；藍圖搜尋「Get RestaurantLevelSubsystem」。
 //
 // 分工：
@@ -134,9 +134,9 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Restaurant|Level")
 	FOnRestaurantLevelEnded OnLevelEnded;
 
-	// 一關幾秒（企劃：10 分鐘）
+	// 一關幾秒（企劃 achen 12/11，#31：10 分鐘改成 5 分鐘）
 	UPROPERTY(BlueprintReadWrite, Category = "Restaurant|Level")
-	float LevelDuration = 600.f;
+	float LevelDuration = 300.f;
 
 	// 企劃（achen 12/9，#36）：服務完成幾位客人就馬上過關（三星），不用等時間到。0 = 不提早過關
 	UPROPERTY(BlueprintReadWrite, Category = "Restaurant|Level")
