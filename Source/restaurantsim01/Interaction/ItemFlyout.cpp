@@ -191,3 +191,10 @@ void AItemFlyout::Tick(float DeltaSeconds)
 	SetActorScale3D(FVector(FMath::Lerp(1.f, 0.1f, Shrink * Shrink)));
 	SetActorRotation(FRotator(0.f, 270.f + 360.f * T, 0.f));
 }
+
+void AItemFlyout::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// 飛到了（或被提早刪掉）：通知 kuoyc 的物品欄換那一格、彈一下
+	ARestaurantHUDActor::NotifyItemFlyoutLanded(this, Item);
+	Super::EndPlay(EndPlayReason);
+}

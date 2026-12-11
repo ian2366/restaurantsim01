@@ -599,9 +599,9 @@ bool FNeilItemVisualsTest::RunTest(const FString& Parameters)
 		TestNotNull(*FString::Printf(TEXT("%s has an art mesh"), *Name(Item)), UNeilItemVisuals::GetItemMesh(Item));
 	}
 
-	// 2026-12-10 neil：rayyo 洗過的菜上的水珠看起來像蟲 → 用菜的模型，疊一層更鮮豔、有光澤的材質
-	TestTrue(TEXT("Washed vegetable uses the plain vegetable mesh (no bug-like droplets)"),
-		UNeilItemVisuals::GetItemMesh(E::WashedVegetable) == UNeilItemVisuals::GetItemMesh(E::Vegetable));
+	// 2026-12-11：rayyo 重做了洗過的菜（水珠改成扁平反光，#43）→ 用回它自己的模型，再疊一層鮮豔光澤
+	TestTrue(TEXT("Washed vegetable uses rayyo's remade washed mesh"),
+		UNeilItemVisuals::GetItemMesh(E::WashedVegetable) != UNeilItemVisuals::GetItemMesh(E::Vegetable));
 	UMaterialInstanceDynamic* Fresh = Cast<UMaterialInstanceDynamic>(UNeilItemVisuals::CreateItemOverlay(E::WashedVegetable, GetTransientPackage()));
 	if (TestNotNull(TEXT("Washed vegetable has a fresh/glossy overlay"), Fresh))
 	{

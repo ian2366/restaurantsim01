@@ -43,6 +43,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	TArray<FKey> MenuKeys;
 
+	/** 看配方：打開 / 關閉配方畫面（ARestaurantGameMode::ToggleRecipe）。不會暫停遊戲 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	TArray<FKey> RecipeKeys;
+
 	/** 沒有 VR 頭盔時自動開啟電腦測試模式（URestaurantDesktopModeComponent：滑鼠轉視角、WASD 走路、E 互動） */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	bool bEnableDesktopMode = true;
@@ -70,6 +74,7 @@ private:
 	void OnNextSlot(const FInputActionValue& Value);
 	void OnPreviousSlot(const FInputActionValue& Value);
 	void OnMenu(const FInputActionValue& Value);
+	void OnRecipe(const FInputActionValue& Value);
 
 	URestaurantInventoryComponent* GetInventory() const;
 	URestaurantPointerComponent* GetPointer() const;
@@ -88,6 +93,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> MenuAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> RecipeAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> InputComp;

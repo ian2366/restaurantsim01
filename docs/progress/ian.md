@@ -56,7 +56,7 @@
   - 我之前在 `Content/Systems/Data/` 做的藍圖版 `E_Item`、`S_Recipe`、`DT_Recipes` **已經作廢**（沒有上傳，也不要用）。
 - **配方一律用 alex 的 `URestaurantRecipeLibrary`**（`FindDish`、`CanPlaceInAssembly`、`GetChoppedResult`、`GetWashedResult`）。
 - **畫面上要顯示中文名稱，用 `UItemNameLibrary::GetItemDisplayName(Item)`**（藍圖搜尋「Get Item Display Name」）。
-  因為 `UMETA(DisplayName)` 只有編輯器裡有，打包到 PICO 後會變成英文代號。
+  因為 `UMETA(DisplayName)` 只有編輯器裡有，打包成遊戲後會變成英文代號。
 
 | `ERestaurantItem` | 中文 | | `ERestaurantItem` | 中文 |
 |---|---|---|---|---|

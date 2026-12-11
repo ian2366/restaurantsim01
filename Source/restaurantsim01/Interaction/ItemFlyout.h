@@ -26,6 +26,7 @@ public:
 	static AItemFlyout* Spawn(UObject* WorldContext, ERestaurantItem Item, const FVector& From, APawn* Pawn, float Size = 14.f);
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 
 	UPROPERTY(VisibleAnywhere)
 	TObjectPtr<UStaticMeshComponent> Mesh;

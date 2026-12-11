@@ -23,9 +23,8 @@ namespace
 		{
 			return nullptr;
 		}
-		// 洗過的菜：用菜的模型（rayyo 洗過的菜上的水珠像蟲），外觀差別交給 CreateItemOverlay
-		const ERestaurantItem MeshItem = Item == ERestaurantItem::WashedVegetable ? ERestaurantItem::Vegetable : Item;
-		const FString Key = StaticEnum<ERestaurantItem>()->GetNameStringByValue(static_cast<int64>(MeshItem));
+		// 洗過的菜：rayyo 重做了 SM_Ing_WashedVegetable（水珠改成扁平反光，#43），直接用
+		const FString Key = StaticEnum<ERestaurantItem>()->GetNameStringByValue(static_cast<int64>(Item));
 
 		TArray<FString> Candidates;
 		if (Item == ERestaurantItem::Coffee)

@@ -11,6 +11,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "TimerManager.h"
+#include "UI/RestaurantHUDActor.h"
 
 #define LOCTEXT_NAMESPACE "FoodProcessorStation"
 
@@ -318,6 +319,8 @@ ERestaurantItem AFoodProcessorStation::Interact_Implementation(APawn* Interactin
 	StartAction(true);
 	UE_LOG(LogTemp, Log, TEXT("[Neil] %s: %s -> %s"), *GetActorNameOrLabel(), *ItemKey(HeldItem), *ItemKey(Result));
 	OnProcessed(HeldItem, Result);
+	// kuoyc 的物品欄：那一格等成品飛到才換、彈一下（最後一刀剁完才飛出來）
+	ARestaurantHUDActor::ExpectItemFlyout(this, Result);
 	return Result;
 }
 

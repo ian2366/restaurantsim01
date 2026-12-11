@@ -8,6 +8,7 @@
 #include "Interaction/NeilItemVisuals.h"
 #include "GameFramework/Pawn.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "UI/RestaurantHUDActor.h"
 
 UGlowGazeButtonComponent::UGlowGazeButtonComponent()
 {
@@ -92,7 +93,10 @@ void UGlowGazeButtonComponent::OnGazeTriggered_Implementation(APawn* Viewer)
 	// 拿到東西的動畫：Actor 上有 Dispense Feedback 就交給它演（咖啡要先倒），沒有就直接從按鈕飛出去
 	if (GiveItem != ERestaurantItem::None)
 	{
-		if (UDispenseFeedbackComponent* Dispenser = GetOwner() ? GetOwner()->FindComponentByClass<UDispenseFeedbackComponent>() : nullptr)
+		UDispenseFeedbackComponent* Dispenser = GetOwner() ? GetOwner()->FindComponentByClass<UDispenseFeedbackComponent>() : nullptr;
+		// kuoyc 的物品欄：那一格等飛入動畫到了才換、彈一下（咖啡要先倒，等久一點）
+		ARestaurantHUDActor::ExpectItemFlyout(this, GiveItem, Dispenser ? 8.f : 4.f);
+		if (Dispenser)
 		{
 			Dispenser->Dispense(GiveItem, Viewer, this);
 		}
