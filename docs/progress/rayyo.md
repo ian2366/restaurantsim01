@@ -45,14 +45,21 @@
   - 新增 `A_SitAngry`：坐著舉拳搥吧台兩下、揮拳大叫，1.33 秒（左手固定靠在吧台上）
   - `ABP_Customer` 加 `State` 8 SitAngry：坐著、沒吃飯、黃燈；「已經坐著」的判斷（原本 2～4）加上 8，不然會跳回 SitDown、離座時不播 StandUp
   - 主地圖實測：坐著 Walk→SitDown→SitIdle→黃燈 SitAngry→紅燈 StandUp→Walk；排隊黃燈 Angry；被打倒 KnockedOut；沒有在 2／8 之間來回跳
-- [x] 托盤、水槽、吃飯動作（2026-12-11，#45 #46，分支 `rayyo/tray-sink-eat`），說明在 `Content/Developers/rayyo/ArtNotes/tray-v1.md`、`sink-v2.md`、`customer-v3.md`
+- [x] 托盤、水槽、吃飯動作（2026-12-11，#45 #46，PR #48，已合進 main），說明在 `Content/Developers/rayyo/ArtNotes/tray-v1.md`、`sink-v2.md`、`customer-v3.md`
   - 食材托盤 `Art/Kitchen/SM_Tray`：30 × 30 × 2.6 cm，ian 的 `AItemStorageSlot` 會自動套用；在 `L_Ian_Test` 實測 4 格，食材放在托盤正中間
   - 水槽變色：水槽盆改深灰、水龍頭／把手改金屬灰（只改色票 UV，形狀和 Socket 不變）
   - 吃飯動作重做（#46）：照主地圖碗的位置（凳子中心前 70 cm）前傾、送到嘴邊、左手放吧台，46 幀循環；依菜色拿餐具：`A_Eat` 湯匙（蛋炒飯、牛腩飯）、`A_Eat_Chopsticks` 筷子（醬炒肉）、`A_Eat_Fork` 叉子（生菜沙拉），餐具是 `SK_Customer` 的 3 根骨頭，平常藏在前臂裡；`ABP_Customer` 新增 State 9、10
   - 主地圖實測：3 種餐具都會依菜色出現，走路、排隊、生氣、被打倒時都藏著；手肘不會插進胸口，身體不會穿過吧台
   - #32 複查：3 個座位所有姿勢的腳和小腿都沒有插進吧台（座位 1 凹槽 17 cm、座位 2、3 是 32 cm）
+- [x] 美術修細節（2026-12-11，批次 `polish-v1`，分支 `rayyo/polish-1211`），說明在 `Content/Developers/rayyo/ArtNotes/polish-v1.md`
+  - 洗過的菜 `SM_Ing_WashedVegetable` 重做：扁平反光貼在葉面上，取代凸出來像蟲的水珠，葉子更鮮綠；大小不變（14 × 14 × 12.4 cm）
+  - 沙拉 `SM_Salad` 重做：大片亮綠生菜＋紅色小番茄，小圖跟醬炒肉分得開；一樣放在 `SM_CleanBowl` 裡，沒有穿出碗
+  - 2 張圖示 `T_Icon_WashedVegetable`、`T_Icon_Salad` 用新模型重新算圖
+  - 窗外街景 `Art/Environment/SM_Backdrop_Street`（地面＋對面一排店面，`MI_Backdrop_Street` 的 Glow 0.8），主地圖由 alex 擺
+  - 驗證：`L_Rayyo_KitDemo` 左牆外擺街景，從門口看得到街道、門檻沒有黑縫、字是正的（地圖沒存）；主地圖 Play 物品欄圖示是新的，客人點沙拉時叉子伸得到碗裡
 
 ## 進行中
+- 窗戶牆 `SM_Wall_Window_200` 的玻璃是不透明的淺藍色面，窗外的街景看不到；要請雲端做 kit 修正（拿掉玻璃或改半透明材質）
 
 ## 遇到的問題 / 需要協助
 - ian：`ABP_Customer` 已完成，請設定 `BP_Customer`（Mesh `SK_Customer`、Location Z -88、Yaw -90、Anim Class `ABP_Customer`、`BodyMaterials` = `MI_Customer_A~D`），並**刪掉或隱藏暫用圓柱 `Cylinder`**，不然會把模型整個包住（可參考 `Content/Developers/rayyo/Test/BP_Customer_rayyoTest` 的設定）；`DeathDelay` 建議改成 2 秒（倒地動畫 0.93 秒）；客人起身時會一邊滑動一邊站起來，太明顯的話麻煩延遲 0.67 秒再開始走
@@ -60,6 +67,8 @@
 - ian：`NS_HitComic` 已完成（`/Game/Art/FX/NS_HitComic`）：在 `BP_Customer` 覆寫 `PlayHit` → Spawn System at Location `NS_HitComic`，Location = `HitLocation`（不用 `HitEffect` 欄位）；要日文字的話之後可以再做 `NS_HitComic_JP`
 - neil：冰箱、咖啡機的模型、Socket 和接法寫在 `Content/Developers/rayyo/ArtNotes/appliances-v1.md`
 - alex：場景套件的擺法寫在 `Content/Developers/rayyo/ArtNotes/kit-v1.md`，主地圖是共用區塊，請 alex 擺
+- alex：窗外街景 `SM_Backdrop_Street` 請照 `Content/Developers/rayyo/ArtNotes/polish-v1.md` 的擺法放在有窗或門的外牆外（入口 Location (1160, −10, 0)、Yaw 90），Details 把 Cast Shadow 關掉、Collision Presets 改成 NoCollision（模型沒有碰撞形狀，但預設 Preset 是 BlockAll）
+- neil：洗過的菜模型已經重做，PR 合進 main 後可以把 `NeilItemVisuals.cpp` 的 `FindMesh` 裡「WashedVegetable 換成 Vegetable」那行拿掉
 - alex：PR #37 合進 main 之後，主地圖 `櫃台_橫` 可以換成 9 個 `SM_Counter_Bar_100`（中心 y 595、Z 0、Yaw 90、x 630～1430），室內燈可以改回 Static 再 Build Lighting（Production 品質陰影比較平滑）
 - alex／achen：座位點（#25 留言）
   - 高度：主地圖 `L_Restaurant` 的座位點是 Z 160，排隊點是 Z 90，客人坐著時腳離地 70 cm（實測最低骨頭 Z 72），請改成 Z 90，凳子座面 66 cm
