@@ -5,7 +5,7 @@
 ## 本週完成
 - [x] 客人系統 C++ 放進 `Source/restaurantsim01/Systems/`，跟 alex 的 `Core/` 一起編譯通過（2026-12-07）
   - 客人：到店 → 排隊 → 入座 → 等 3 秒點餐 → 綠 35 秒 → 黃 20 秒 → 紅（紅燈離開 -25）（耐心 achen 12/9 改，#33）
-  - 來客：每 15 秒一位（`SpawnInterval`，achen 12/9 從 30 秒改，#31）
+  - 來客：**越來越快**，開場每 20 秒一位，前 4 分鐘平均縮短到 8 秒，最後 1 分鐘每 8 秒一位，一局約 26 位（`SpawnIntervalStart`／`SpawnIntervalEnd`／`SpawnRampTime`，achen 12/11，#31，2026-12-11；原本固定 15 秒）
   - 排隊：最多 12 人（PLAN 5.1，2026-12-07 從 5 改成 12），排隊時耐心也在算；排滿了新客人不來（不扣分）
   - 入座：有好幾個空位時隨機選一個（不會永遠先坐 1 號桌）
   - 點餐：從 4 道菜隨機選一道，隨機要不要咖啡；頭上氣泡顯示「蛋炒飯 + 咖啡」
@@ -16,7 +16,7 @@
   - 吃完就離開，**座位馬上空出來**：碗的系統刪掉了（achen 12/9，#31），`ADirtyBowl`、`restaurant.RemoveBowl` 都拿掉了（2026-12-10）
   - 第一位客人開始後 1 秒才來（`FirstSpawnDelay`，遊戲時間）：kuoyc 的開始選單在第一幀暫停，門口才不會先站一個被凍住的客人（2026-12-09）
   - 被打：一拳 25，100 血，打死留血漬、不扣分；倒在原地 2 秒（`DeathDelay`）才消失，動畫藍圖用 `IsDead()`
-  - 血漬沒清：放著 5 分鐘（`BloodStainPenaltyDelay` 300）扣 5 分（`BloodStainPenalty`），每灘只扣一次；拖把清掉就不扣（achen 12/9，#4，2026-12-10）。計時器 `UBloodStainPenaltyComponent` 掛在血漬上，番茄醬清乾淨（neil 的 `OnCleaned`）那一刻就停止，清潔特效還在播也不會被扣
+  - 血漬沒清：放著 2 分鐘（`BloodStainPenaltyDelay` 120，achen 12/11 #31 從 5 分鐘改）扣 5 分（`BloodStainPenalty`），每灘只扣一次；拖把清掉就不扣（achen 12/9，#4，2026-12-10）。計時器 `UBloodStainPenaltyComponent` 掛在血漬上，番茄醬清乾淨（neil 的 `OnCleaned`）那一刻就停止，清潔特效還在播也不會被扣
   - 坐著被打倒、**凳子上有番茄醬：清乾淨之前這個座位不安排客人**，清完排隊的人馬上入座（neil #44，用 `ABloodStain::IsSeatStained`／`OnCleaned`，2026-12-10）
   - 客人離開座位時先在原地站起來 0.67 秒（`StandUpDelay`，配合 rayyo 的 `A_StandUp`）再走
   - 客人身體顏色：`BodyMaterials` 隨機挑一個（rayyo 的 `MI_Customer_A～D`）
@@ -24,14 +24,14 @@
   - 被打時在出拳位置跳 rayyo 的打擊漫畫字 `NS_HitComic`（`BP_Customer` 的 `PlayHit` 事件，2026-12-10，#5）
   - 點餐單：`OrderSubsystem` 記錄所有單，文字「2 號桌：蛋炒飯 + 咖啡」
   - 凝視客人約 1 秒展開完整點單（#9）：`OnOrderExpanded(Customer, bExpanded)`，UI 由 kuoyc 做
-  - 關卡：一關 10 分鐘（ian 2026-12-07 決定的結束規則）
+  - 關卡：一關 **5 分鐘**（`LevelDuration` 300，achen 12/11 #31 從 10 分鐘改；ian 2026-12-07 決定的結束規則）
     - 時間到 → **打烊**：不再來客人，排隊的客人離開（不扣分），座位上的客人照常服務完（評分照算）→ 座位都空了才過關
     - 評分扣到 0 → **失敗**：所有客人變紅燈、生氣離開（不再扣分），馬上結束
-    - 服務完成第 9 位客人 → **馬上過關**（三星），不用等 10 分鐘，場上剩下的客人開心離開（`ClearServedCount`，achen 12/9，#36，2026-12-10）
+    - 服務完成第 9 位客人 → **馬上過關**（三星），不用等 5 分鐘，場上剩下的客人開心離開（`ClearServedCount`，achen 12/9，#36，2026-12-10）
   - 結算統計（#13）：服務完成、紅燈離開、給錯、打倒、沒清的血漬的次數，存活時間
   - 桌上的菜用 rayyo 的模型（#6）：4 道菜 + `SM_CleanBowl`、`SM_CoffeeCup`，C++ 預設就填好（`AServingSpot` 的 `ItemMeshes`、`BowlMesh`），主地圖不用另外設定
   - 測試用主控台指令 `restaurant.*`（見下面）
-  - 自動測試 17 項（`Restaurant.Ian`，見下面），全部通過
+  - 自動測試 18 項（`Restaurant.Ian`，見下面），全部通過
 - [x] **食材放置區**（PLAN「廚房後牆左段，放置／拿取，一共 8 格，暫放物品」，2026-12-10）：`AItemStorageSlot`，一格一個 Actor
   - 光線指著格子按扳機（電腦 E）：手上有東西、格子空的 → 放上去；空手、格子有東西 → 拿回來；格子滿了又拿著東西 → 放不上去（一格 1 個）
   - 什麼都能放（食材、做好的菜、咖啡、拖把），模型用 neil 的 `UNeilItemVisuals`，太大的會縮進格子（`ItemMaxSize` 22 cm）
@@ -78,7 +78,7 @@
 | `AServingSpot` | 桌上的上菜點（Spawner 自動生成）。`PlaceItem(Item)` = 把東西放到桌上給客人；`ItemMeshes`、`BowlMesh` 設定桌上的模型 | neil、rayyo |
 | `AItemStorageSlot` | 食材放置區的一格：放上／拿取，一格 1 個。`GetStoredItem`、`SetStoredItem`、`OnStoredItemChanged` | alex（主地圖放 8 個） |
 | `UBloodStainPenaltyComponent` | 血漬沒清扣分的計時器（客人被打倒時自動掛在血漬上） | — |
-| `URestaurantLevelSubsystem` | 一關 10 分鐘倒數、服務滿 9 位過關、過關／失敗、結算統計 | kuoyc |
+| `URestaurantLevelSubsystem` | 一關 5 分鐘倒數、服務滿 9 位過關、過關／失敗、結算統計 | kuoyc |
 | `UOrderSubsystem` | 點餐單 | 做點餐架的人 |
 | `UItemNameLibrary` | 物品中文名稱 | kuoyc |
 | `UOrderBubbleWidget` | 頭上氣泡的父類別（`WBP_OrderBubble` 繼承它） | — |
@@ -129,8 +129,8 @@
 
 ### 自動測試（`Systems/CustomerSystemTests.cpp`）
 UE 裡 **Tools → Session Frontend → Automation**，搜尋 `Restaurant.Ian`，勾起來按 **Start Tests**，幾秒跑完。
-17 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、血漬沒清扣分、排隊上限、第一位延遲、吃完座位空出來、凳子有番茄醬要清完才能坐、服務滿 9 位過關、打烊過關、扣到 0 失敗、食材放置區放上／拿取。
+18 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、血漬沒清扣分、排隊上限、來客越來越快、第一位延遲、吃完座位空出來、凳子有番茄醬要清完才能坐、服務滿 9 位過關、打烊過關、扣到 0 失敗、食材放置區放上／拿取。
 改了客人、Spawner、關卡的程式之後跑一次，確認規則沒壞。
 
 ## 更新日期
-2026-12-10
+2026-12-11

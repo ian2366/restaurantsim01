@@ -252,10 +252,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	TSubclassOf<AActor> BloodStainClass;
 
-	// 企劃（achen 12/9，#4）：血漬放著幾秒沒清就扣餐廳評分（每灘只扣一次）。0 = 不扣。
+	// 企劃（achen 12/9 #4；12/11 #31 一局改 5 分鐘後從 5 分鐘改成 2 分鐘）：血漬放著幾秒沒清就扣餐廳評分（每灘只扣一次）。0 = 不扣。
 	// 從血漬生成開始計時；血漬被拖把清乾淨（neil 的 ABloodStain::OnCleaned）就取消。遊戲暫停時不計時。
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))
-	float BloodStainPenaltyDelay = 300.f;
+	float BloodStainPenaltyDelay = 120.f;
 
 	// 血漬沒清扣幾分
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer", meta = (ClampMin = "0"))

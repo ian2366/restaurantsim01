@@ -62,7 +62,30 @@ void ACustomerSpawner::BeginPlay()
 			GetWorldTimerManager().SetTimer(FirstSpawnTimer, this, &ACustomerSpawner::OnSpawnTimer, FirstSpawnDelay, false);
 		}
 	}
-	GetWorldTimerManager().SetTimer(SpawnTimer, this, &ACustomerSpawner::OnSpawnTimer, SpawnInterval, true);
+	ScheduleNextSpawn();
+}
+
+float ACustomerSpawner::GetSpawnIntervalAt(float ElapsedSeconds) const
+{
+	const float Alpha = SpawnRampTime > 0.f ? FMath::Clamp(ElapsedSeconds / SpawnRampTime, 0.f, 1.f) : 1.f;
+	return FMath::Max(FMath::Lerp(SpawnIntervalStart, SpawnIntervalEnd, Alpha), 0.1f);
+}
+
+void ACustomerSpawner::ScheduleNextSpawn()
+{
+	// 越來越快（#31）：用「現在營業了幾秒」決定下一位隔多久來，所以每次都重新設定一次性的計時器
+	const URestaurantLevelSubsystem* Level = GetWorld()->GetSubsystem<URestaurantLevelSubsystem>();
+	const float Elapsed = Level ? Level->GetElapsedTime() : 0.f;
+	GetWorldTimerManager().SetTimer(SpawnTimer, this, &ACustomerSpawner::OnRegularSpawnTimer, GetSpawnIntervalAt(Elapsed), false);
+}
+
+void ACustomerSpawner::OnRegularSpawnTimer()
+{
+	OnSpawnTimer();
+	if (IsLevelPlaying()) // 打烊或失敗後就不再排下一位
+	{
+		ScheduleNextSpawn();
+	}
 }
 
 void ACustomerSpawner::StopSpawning()
