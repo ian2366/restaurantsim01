@@ -8,6 +8,7 @@ void ARestaurantGameMode::BeginPlay()
 	Super::BeginPlay();
 	Rating = InitialRating;
 	bGameOver = false;
+	bRecipeVisible = false;
 	OnRatingChanged.Broadcast(Rating, 0);
 }
 
@@ -43,6 +44,7 @@ void ARestaurantGameMode::AddRating(int32 Delta)
 	if (Rating <= 0)
 	{
 		bGameOver = true;
+		SetRecipeVisible(false);
 		HandleGameOver();
 		OnGameOver.Broadcast();
 	}
@@ -66,6 +68,10 @@ bool ARestaurantGameMode::SetRestaurantPaused(bool bPaused)
 	{
 		return false;
 	}
+	if (bPaused)
+	{
+		SetRecipeVisible(false); // 暫停選單跟配方畫面不要疊在一起
+	}
 	UE_LOG(LogTemp, Log, TEXT("Restaurant: %s"), bPaused ? TEXT("paused") : TEXT("resumed"));
 	OnPauseChanged.Broadcast(bPaused);
 	return true;
@@ -79,6 +85,27 @@ void ARestaurantGameMode::TogglePause()
 bool ARestaurantGameMode::IsRestaurantPaused() const
 {
 	return UGameplayStatics::IsGamePaused(this);
+}
+
+bool ARestaurantGameMode::SetRecipeVisible(bool bVisible)
+{
+	if (bVisible && (bGameOver || IsRestaurantPaused()))
+	{
+		return false;
+	}
+	if (bVisible == bRecipeVisible)
+	{
+		return true;
+	}
+	bRecipeVisible = bVisible;
+	UE_LOG(LogTemp, Log, TEXT("Restaurant: recipe %s"), bVisible ? TEXT("shown") : TEXT("hidden"));
+	OnRecipeVisibilityChanged.Broadcast(bVisible);
+	return true;
+}
+
+void ARestaurantGameMode::ToggleRecipe()
+{
+	SetRecipeVisible(!bRecipeVisible);
 }
 
 ARestaurantGameMode* ARestaurantGameMode::GetRestaurantGameMode(const UObject* WorldContextObject)

@@ -23,6 +23,7 @@ URestaurantPlayerInputComponent::URestaurantPlayerInputComponent()
 	NextSlotKeys = { FKey(TEXT("Vive_Right_Trackpad_Click")), EKeys::Tab };
 	PreviousSlotKeys = { FKey(TEXT("Vive_Left_Trackpad_Click")), EKeys::Q };
 	MenuKeys = { FKey(TEXT("Vive_Left_Menu_Click")), EKeys::M };
+	RecipeKeys = { FKey(TEXT("Vive_Right_Menu_Click")), EKeys::R }; // #31：右手選單鍵看配方
 }
 
 void URestaurantPlayerInputComponent::BeginPlay()
@@ -39,6 +40,7 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	NextSlotAction = MakeAction(TEXT("IA_Restaurant_NextSlot"));
 	PreviousSlotAction = MakeAction(TEXT("IA_Restaurant_PreviousSlot"));
 	MenuAction = MakeAction(TEXT("IA_Restaurant_Menu"));
+	RecipeAction = MakeAction(TEXT("IA_Restaurant_Recipe")); // 暫停中不觸發：暫停時配方畫面打不開
 	MenuAction->bTriggerWhenPaused = true; // 暫停中也要能按選單鍵繼續
 	InteractAction->bTriggerWhenPaused = true; // 暫停選單的按鈕也能扳機選（光線暫停中只認暫停選單，見 URestaurantPointerComponent）
 
@@ -47,6 +49,7 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	for (const FKey& Key : NextSlotKeys)      { MappingContext->MapKey(NextSlotAction, Key); }
 	for (const FKey& Key : PreviousSlotKeys)  { MappingContext->MapKey(PreviousSlotAction, Key); }
 	for (const FKey& Key : MenuKeys)          { MappingContext->MapKey(MenuAction, Key); }
+	for (const FKey& Key : RecipeKeys)        { MappingContext->MapKey(RecipeAction, Key); }
 
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
@@ -106,7 +109,9 @@ void URestaurantPlayerInputComponent::Setup(APlayerController* PC)
 	InputComp->BindAction(InteractAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnInteract);
 	InputComp->BindAction(NextSlotAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnNextSlot);
 	InputComp->BindAction(PreviousSlotAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnPreviousSlot);
-	InputComp->BindAction(MenuAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnMenu);	PC->PushInputComponent(InputComp);
+	InputComp->BindAction(MenuAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnMenu);
+	InputComp->BindAction(RecipeAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnRecipe);
+	PC->PushInputComponent(InputComp);
 
 	BoundController = PC;
 }
@@ -183,6 +188,14 @@ void URestaurantPlayerInputComponent::OnMenu(const FInputActionValue& Value)
 	if (ARestaurantGameMode* GameMode = ARestaurantGameMode::GetRestaurantGameMode(this))
 	{
 		GameMode->TogglePause();
+	}
+}
+
+void URestaurantPlayerInputComponent::OnRecipe(const FInputActionValue& Value)
+{
+	if (ARestaurantGameMode* GameMode = ARestaurantGameMode::GetRestaurantGameMode(this))
+	{
+		GameMode->ToggleRecipe();
 	}
 }
 

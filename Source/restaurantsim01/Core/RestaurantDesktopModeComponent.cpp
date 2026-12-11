@@ -243,7 +243,7 @@ void URestaurantDesktopModeComponent::UpdateMove(APlayerController* PC, float De
 
 void URestaurantDesktopModeComponent::UpdateKeys(APlayerController* PC)
 {
-	// E / Tab / Q 已經由 URestaurantPlayerInputComponent 處理（光線現在在相機上，E 就能互動）
+	// E / Tab / Q / R / M 已經由 URestaurantPlayerInputComponent 處理（光線現在在相機上，E 就能互動）
 	if (PC->WasInputKeyJustPressed(EKeys::LeftMouseButton))
 	{
 		Punch();
@@ -324,7 +324,7 @@ void URestaurantDesktopModeComponent::DrawHud() const
 	}
 
 	GEngine->AddOnScreenDebugMessage(HelpMessageKey, 0.f, FColor::Cyan,
-		TEXT("[電腦測試模式] 滑鼠 轉視角｜WASD 走路（Shift 快跑）｜E 互動｜左鍵 出拳｜1～5 / Tab / Q 物品欄｜M 暫停"));
+		TEXT("[電腦測試模式] 滑鼠 轉視角｜WASD 走路（Shift 快跑）｜E 互動｜左鍵 出拳｜1～5 / Tab / Q 物品欄｜R 配方｜M 暫停"));
 
 	const ERestaurantItem Held = Inventory ? Inventory->GetSelectedItem() : ERestaurantItem::None;
 	FString HoverText = TEXT("指著：（沒有可互動的東西）");
