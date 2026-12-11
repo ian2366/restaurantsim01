@@ -45,6 +45,12 @@
   - 新增 `A_SitAngry`：坐著舉拳搥吧台兩下、揮拳大叫，1.33 秒（左手固定靠在吧台上）
   - `ABP_Customer` 加 `State` 8 SitAngry：坐著、沒吃飯、黃燈；「已經坐著」的判斷（原本 2～4）加上 8，不然會跳回 SitDown、離座時不播 StandUp
   - 主地圖實測：坐著 Walk→SitDown→SitIdle→黃燈 SitAngry→紅燈 StandUp→Walk；排隊黃燈 Angry；被打倒 KnockedOut；沒有在 2／8 之間來回跳
+- [x] 托盤、水槽、吃飯動作（2026-12-11，#45 #46，分支 `rayyo/tray-sink-eat`），說明在 `Content/Developers/rayyo/ArtNotes/tray-v1.md`、`sink-v2.md`、`customer-v3.md`
+  - 食材托盤 `Art/Kitchen/SM_Tray`：30 × 30 × 2.6 cm，ian 的 `AItemStorageSlot` 會自動套用；在 `L_Ian_Test` 實測 4 格，食材放在托盤正中間
+  - 水槽變色：水槽盆改深灰、水龍頭／把手改金屬灰（只改色票 UV，形狀和 Socket 不變）
+  - 吃飯動作重做（#46）：照主地圖碗的位置（凳子中心前 70 cm）前傾、送到嘴邊、左手放吧台，46 幀循環；依菜色拿餐具：`A_Eat` 湯匙（蛋炒飯、牛腩飯）、`A_Eat_Chopsticks` 筷子（醬炒肉）、`A_Eat_Fork` 叉子（生菜沙拉），餐具是 `SK_Customer` 的 3 根骨頭，平常藏在前臂裡；`ABP_Customer` 新增 State 9、10
+  - 主地圖實測：3 種餐具都會依菜色出現，走路、排隊、生氣、被打倒時都藏著；手肘不會插進胸口，身體不會穿過吧台
+  - #32 複查：3 個座位所有姿勢的腳和小腿都沒有插進吧台（座位 1 凹槽 17 cm、座位 2、3 是 32 cm）
 
 ## 進行中
 
