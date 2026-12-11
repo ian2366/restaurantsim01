@@ -12,6 +12,9 @@
 #include "Systems/Customer.h"
 #include "Systems/ItemNameLibrary.h"
 #include "UI/RestaurantHUDSubsystem.h"
+#include "UI/PauseMenuActor.h"
+#include "UI/ResultsActor.h"
+#include "UI/StartMenuActor.h"
 
 #include "Camera/CameraComponent.h"
 #include "EngineUtils.h"
@@ -99,7 +102,34 @@ void ARestaurantHUDActor::Tick(float DeltaSeconds)
 #endif
 	UpdateWidgets(DeltaSeconds);
 	UpdateInventoryPlacement();
+	UpdateInventoryVisibility();
 	UpdateGazePanel(DeltaSeconds);
+}
+
+bool ARestaurantHUDActor::IsAnyMenuOpen() const
+{
+	const URestaurantHUDSubsystem* HUD = GetWorld() ? GetWorld()->GetSubsystem<URestaurantHUDSubsystem>() : nullptr;
+	if (!HUD)
+	{
+		return false;
+	}
+	const ARestaurantStartMenuActor* StartMenu = HUD->GetStartMenu();
+	const ARestaurantPauseMenuActor* PauseMenu = HUD->GetPauseMenu();
+	const ARestaurantResultsActor* Results = HUD->GetResults();
+	return (StartMenu && StartMenu->IsMenuOpen())
+		|| (PauseMenu && PauseMenu->IsMenuOpen())
+		|| (Results && Results->IsResultsOpen());
+}
+
+void ARestaurantHUDActor::UpdateInventoryVisibility()
+{
+	// 選單開著時不能拿東西，物品欄藏起來；不然電腦模式下物品欄會蓋住選單下緣（材質不做深度測試，永遠畫在最上面）
+	const bool bShow = !IsAnyMenuOpen();
+	if (InventoryPanel && InventoryPanel->IsVisible() != bShow)
+	{
+		InventoryPanel->SetVisibility(bShow);
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: inventory panel %s"), bShow ? TEXT("shown (menus closed)") : TEXT("hidden (menu open)"));
+	}
 }
 
 URestaurantGazeComponent* ARestaurantHUDActor::GetPlayerGaze() const
@@ -397,6 +427,8 @@ void ARestaurantHUDActor::ApplyDebugActions()
 	const bool bSelectNext = bDebugSelectNextSlot;
 	const bool bToggleOrder = bDebugToggleNearestOrder;
 	const bool bDamageCustomer = bDebugDamageNearestCustomer;
+	const bool bServeCustomer = bDebugServeNearestCustomer;
+	const bool bWrongItemCustomer = bDebugWrongItemNearestCustomer;
 
 	DebugRatingDelta = 0;
 	DebugGiveItem = ERestaurantItem::None;
@@ -410,6 +442,8 @@ void ARestaurantHUDActor::ApplyDebugActions()
 	bDebugSelectNextSlot = false;
 	bDebugToggleNearestOrder = false;
 	bDebugDamageNearestCustomer = false;
+	bDebugServeNearestCustomer = false;
+	bDebugWrongItemNearestCustomer = false;
 
 #if !UE_BUILD_SHIPPING
 	if (bToggleOrder)
@@ -445,6 +479,37 @@ void ARestaurantHUDActor::ApplyDebugActions()
 		else
 		{
 			UE_LOG(LogRestaurantUI, Warning, TEXT("HUD debug: no customer to damage"));
+		}
+	}
+
+	if (bServeCustomer || bWrongItemCustomer)
+	{
+		// 跟 ian 的 restaurant.Serve / restaurant.WrongItem 一樣直接呼叫 ACustomer::ReceiveItem
+		if (ACustomer* Customer = FindNearestCustomer(/*bMustBeGazeable*/ true))
+		{
+			const ERestaurantItem Dish = Customer->GetOrderedDish();
+			if (bServeCustomer)
+			{
+				const bool bWantsCoffee = Customer->WantsCoffee();
+				Customer->ReceiveItem(Dish);
+				if (bWantsCoffee && IsValid(Customer) && !Customer->IsLeaving() && !Customer->IsEating())
+				{
+					Customer->ReceiveItem(ERestaurantItem::Coffee);
+				}
+				UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: served %s%s to %s"), *UItemNameLibrary::GetItemCodeName(Dish),
+					bWantsCoffee ? TEXT(" + Coffee") : TEXT(""), *Customer->GetName());
+			}
+			else
+			{
+				const ERestaurantItem Wrong = Dish == ERestaurantItem::Salad ? ERestaurantItem::EggFriedRice : ERestaurantItem::Salad;
+				Customer->ReceiveItem(Wrong);
+				UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: gave wrong item %s to %s (ordered %s)"), *UItemNameLibrary::GetItemCodeName(Wrong),
+					*Customer->GetName(), *UItemNameLibrary::GetItemCodeName(Dish));
+			}
+		}
+		else
+		{
+			UE_LOG(LogRestaurantUI, Warning, TEXT("HUD debug: no seated customer waiting for food"));
 		}
 	}
 

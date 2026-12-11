@@ -167,6 +167,12 @@
   - 自動化測試 `Restaurant.UI.InventoryFlyout`（冰箱、砧板、保底、被拿走、過期 6 種情況）通過；neil 的 `Restaurant.Neil.Flyout`／`FlyoutSlot` 也通過
   - 測試工具：`Debug Give Item With Flyout`（隨機物品從相機前方飛進物品欄）
 
+- [x] 選單開著時藏起物品欄＋音效全部驗證（2026-12-11，分支 `kuoyc/ui-polish`）
+  - 開始選單、暫停選單、結算畫面開著時物品欄自動藏起來，關掉就恢復（之前電腦模式下物品欄會蓋住結算畫面下緣）
+  - 新增測試工具 `Debug Serve Nearest Customer`、`Debug Wrong Item Nearest Customer`（跟 `restaurant.Serve`／`restaurant.WrongItem` 一樣呼叫 `ACustomer::ReceiveItem`），不用主控台也能測上菜
+  - PIE 驗證（Log 篩 `Audio: play`，主控台 `log LogRestaurantUI Verbose`）：暫停／繼續、出拳、受傷、打倒、上菜道謝、加分、上錯菜、扣分、生氣離開、打烊鐘、過關、黑心名廚結局音效都有播
+  - 還沒用耳朵確認：暫停時音樂變小聲的程度（程式路徑有跑到）
+
 ## 遇到的問題 / 需要協助
 
 **給 neil（#43）：** 物品欄等飛入動畫的 API 好了，請在你的檔案加呼叫：
@@ -285,4 +291,4 @@
 8. Output Log：`Audio: ready in L_Restaurant (... 23 sounds loaded)`、`Audio: bound to ...`；要看每次播放，主控台打 `log LogRestaurantUI Verbose`，會出現 `Audio: play ...`。
 
 ## 更新日期
-2026-12-10
+2026-12-11
