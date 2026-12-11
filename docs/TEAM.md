@@ -48,7 +48,7 @@
   - **凝視**（冰箱拿取鍵、咖啡機、客人點單、選單）：最簡單是加一個 `Restaurant Gaze Button` 元件，擺到按鈕位置、調大小。
     要自己處理的（例如客人）就實作 `IRestaurantGazeTarget`。玩家身上的 `URestaurantGazeComponent` 會自動加上，不用另外掛。
     目標要擋 Visibility 通道，視線才打得到。
-  - **暫停選單**（PLAN 6.1）：選單鍵（PICO 左手 Menu、鍵盤 M）會暫停整個遊戲。綁 GameMode 的 `OnPauseChanged`：true 顯示選單、false 收起；
+  - **暫停選單**（PLAN 6.1）：選單鍵（Vive 左手 Menu、鍵盤 M）會暫停整個遊戲。綁 GameMode 的 `OnPauseChanged`：true 顯示選單、false 收起；
     「繼續」按鈕呼叫 `TogglePause` 或 `SetRestaurantPaused(false)`。暫停中只有勾了 **Tick Even When Paused** 的 Actor 能被凝視
     （Class Defaults → Actor Tick），暫停選單 Actor 記得勾。
   - **沒有頭盔時測試**：直接按 Play 就是電腦測試模式；看著凝視目標不動約 1 秒就會觸發，左上角會顯示凝視進度。

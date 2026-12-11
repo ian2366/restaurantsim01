@@ -58,7 +58,7 @@ public:
 	bool IsGameOver() const { return bGameOver; }
 
 	// ---- 暫停（PLAN 6.1：選單鍵開啟暫停選單） ----
-	// 選單鍵（PICO 左手 Menu、鍵盤 M）會呼叫 TogglePause。暫停時整個世界停住：客人、耐心、關卡倒數都不動。
+	// 選單鍵（Vive 左手 Menu、鍵盤 M）會呼叫 TogglePause。暫停時整個世界停住：客人、耐心、關卡倒數都不動。
 	// 暫停中凝視還能用，但只對「Tick Even When Paused」打勾的 Actor 有效（暫停選單 Actor 要勾，
 	// Class Defaults → Actor Tick → Tick Even When Paused），所以不會凝視到冰箱、咖啡機。
 

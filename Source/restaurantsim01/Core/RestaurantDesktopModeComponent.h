@@ -1,6 +1,6 @@
 // 電腦測試模式（組長維護）。沒有 VR 頭盔時，用鍵盤滑鼠測試餐廳玩法。
 // 不用手動掛：URestaurantPlayerInputComponent 在 BeginPlay 偵測到沒有頭盔時會自動加上這個元件。
-// 有頭盔（VR Preview、打包到 PICO）時完全不會啟動。
+// 有頭盔（VR Preview、Vive）時完全不會啟動。
 //
 // 操作：
 //   滑鼠          轉視角
@@ -56,7 +56,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
 	bool bShowHelpText = true;
 
-	/** 目前是不是用 VR 頭盔在看（VR Preview、PICO 實機 = true；一般 Play = false） */
+	/** 目前是不是用 VR 頭盔在看（VR Preview、Vive = true；一般 Play = false） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Desktop")
 	static bool IsVRActive();
 
