@@ -115,8 +115,18 @@
   - Cast Shadow 關掉、NoCollision、Movable（不用烘焙光照）
   - PIE：托盤顯示正常、文字標記不見、窗外看得到街景，log 沒有錯誤
 
+### 2026-12-12
+- [x] Vive 手把按鍵修正（#19，分支 `alex/vive-input`）
+  - **發現：頭盔上我們的按鍵全部收不到。** OpenXR 只為 Project Settings 的 Default Mapping Contexts 建立手把動作（引擎 `OpenXRInput.cpp`），
+    `RestaurantPlayerInputComponent` 原本在執行時 `NewObject` 建 IMC → 扳機互動、切格子、暫停、看配方在 Vive 上都沒反應；電腦測試模式走鍵盤所以測不出來
+  - 模板 `IMC_Default` 的衝突：右觸控板一碰就瞄準瞬移、左觸控板一碰就轉向、左右 Menu 會開模板的 `BP_Menu`
+  - 新增 `Content/Core/Input/`：`IMC_Restaurant`（Vive＋鍵盤）、`IMC_RestaurantVR`（取代 `IMC_Default`，只留瞬移）、7 個 `IA_Restaurant_*`；`DefaultInput.ini` 改列這兩個；`BP_RestaurantPawn` BeginPlay 改加 `IMC_RestaurantVR`
+  - 按鍵分配：右扳機＝互動、**右握把／左握把＝下一格／上一格**、左 Menu＝暫停、右 Menu＝看配方、**左觸控板按左右＝快速轉向 45°**（以頭為中心，C++）、**右觸控板按下＝瞬移**（只碰到不會動）
+  - 握把鍵原本是模板的抓取，主地圖和 neil 的互動都沒有用到 `GrabComponent`
+  - 新測試 `Restaurant.Alex.Input.ViveMapping`（每個 Vive 鍵只設定一次、`IMC_Default` 沒有回來）、`Restaurant.Alex.Input.SnapTurn`；`Restaurant` 自動化測試 40 個全過
+
 ## 進行中
-- [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單、看配方鍵（初代 Vive，ian 跟老師約時間借頭盔，#19）
+- [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單、左 Menu 暫停、右 Menu 看配方、握把切格子、左觸控板轉向、右觸控板瞬移（初代 Vive，ian 跟老師約時間借頭盔，#19）
 
 ## 等其他人
 - [ ] 配方畫面（#31）：等 kuoyc 綁 `OnRecipeVisibilityChanged`
@@ -128,4 +138,4 @@
 - **pull 之後一定要重建模組**：12/9 很多 C++ 進 main，沒重建的話會出現 `BP_BloodStain`、`ABP_Customer` load error，冰箱的 `Glow_*` 按鈕也不會出現。這時**不要存檔**，關掉 UE 重新編譯再開。
 
 ## 更新日期
-2026-12-11
+2026-12-12
