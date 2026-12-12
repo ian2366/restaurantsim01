@@ -5,7 +5,7 @@
 | `alex` | 組長 / 技術組長 | 共用區塊：`Content/Core/`、`Content/Maps/`、`Config/`、`Source/`、`Plugins/`、`.uproject`、團隊規則（`CLAUDE.md`、`.claude/`、`.githooks/`） | VR Pawn 基底、GameMode、輸入設定、主地圖整合、建置設定 |
 | `ian` | 遊戲系統 | `Content/Systems/`、`Source/restaurantsim01/Systems/` | 點餐 / 出餐流程、料理狀態、計時與關卡進程、存檔 |
 | `neil` | 場景互動 | `Content/Interaction/`、`Content/Environment/`、`Source/restaurantsim01/Interaction/` | 可抓取物件、廚具互動、場景擺設、互動觸發 |
-| `kuoyc` | UI / 經濟 | `Content/UI/`、`Content/Economy/`、`Source/restaurantsim01/UI/`、`Source/restaurantsim01/Economy/` | VR 選單、HUD、價格 / 收入 / 升級系統、經濟數值表 |
+| `kuoyc` | UI / 經濟 | `Content/UI/`、`Content/Economy/`、`Source/restaurantsim01/UI/`、`Source/restaurantsim01/Economy/` | VR 選單（開始／暫停／結算）、HUD（評分條、物品欄、凝視圈）、客人點單與血條、配方畫面、音效（經濟系統決定不做，#14） |
 | `rayyo` | 美術 | `Content/Art/` | 模型、材質、貼圖、動畫、特效 |
 | `achen` | 企劃 | `docs/PLAN.md`、`docs/design/` | 遊戲規劃、關卡與數值設計文件 |
 
