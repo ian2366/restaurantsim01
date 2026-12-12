@@ -6,6 +6,7 @@
 #include "UI/ResultsActor.h"
 #include "UI/RestaurantHUDActor.h"
 #include "UI/RecipeBoardActor.h"
+#include "UI/RecipeViewActor.h"
 #include "UI/RestaurantUIStyle.h"
 #include "Core/RestaurantGameMode.h"
 
@@ -50,6 +51,9 @@ void URestaurantHUDSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 
 	PointerHint = InWorld.SpawnActor<ARestaurantPointerHintActor>(ARestaurantPointerHintActor::StaticClass(), FTransform::Identity, Params);
 	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), PointerHint ? *PointerHint->GetName() : TEXT("pointer hint (failed)"));
+
+	RecipeView = InWorld.SpawnActor<ARestaurantRecipeViewActor>(ARestaurantRecipeViewActor::StaticClass(), FTransform::Identity, Params);
+	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: spawned %s"), RecipeView ? *RecipeView->GetName() : TEXT("recipe view (failed)"));
 
 	// 配方圖：地圖裡已經放了就不再生成
 	for (TActorIterator<ARestaurantRecipeBoardActor> It(&InWorld); It; ++It)

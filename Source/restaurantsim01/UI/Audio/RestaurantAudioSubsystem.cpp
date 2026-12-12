@@ -1,6 +1,7 @@
 ﻿#include "UI/Audio/RestaurantAudioSubsystem.h"
 
 #include "UI/PauseMenuActor.h"
+#include "UI/RecipeViewActor.h"
 #include "UI/ResultsActor.h"
 #include "UI/RestaurantHUDSubsystem.h"
 #include "UI/StartMenuActor.h"
@@ -347,18 +348,20 @@ void URestaurantAudioSubsystem::BindGameMode()
 	BoundGameMode = GameMode;
 	GameMode->OnRatingChanged.AddUniqueDynamic(this, &URestaurantAudioSubsystem::HandleRatingChanged);
 	GameMode->OnPauseChanged.AddUniqueDynamic(this, &URestaurantAudioSubsystem::HandlePauseChanged);
+	GameMode->OnRecipeVisibilityChanged.AddUniqueDynamic(this, &URestaurantAudioSubsystem::HandleRecipeVisibilityChanged);
 	GameMode->OnGameOver.AddUniqueDynamic(this, &URestaurantAudioSubsystem::HandleGameOver);
 }
 
 void URestaurantAudioSubsystem::BindMenuButtons()
 {
-	// 開始、暫停、結算選單（URestaurantHUDSubsystem 生成）的按鈕：凝視看滿和光線＋扳機都會觸發這個事件
+	// 開始、暫停、結算選單、配方畫面（URestaurantHUDSubsystem 生成）的按鈕：凝視看滿和光線＋扳機都會觸發這個事件
 	int32 MenuCount = 0;
 	int32 ButtonCount = 0;
 	for (TActorIterator<AActor> It(GetWorld()); It; ++It)
 	{
 		AActor* Actor = *It;
-		if (!Actor->IsA<ARestaurantStartMenuActor>() && !Actor->IsA<ARestaurantPauseMenuActor>() && !Actor->IsA<ARestaurantResultsActor>())
+		if (!Actor->IsA<ARestaurantStartMenuActor>() && !Actor->IsA<ARestaurantPauseMenuActor>() && !Actor->IsA<ARestaurantResultsActor>()
+			&& !Actor->IsA<ARestaurantRecipeViewActor>())
 		{
 			continue;
 		}
@@ -590,6 +593,18 @@ void URestaurantAudioSubsystem::HandlePauseChanged(bool bPaused)
 	}
 	PlayCue(bPaused ? ERestaurantSoundCue::Pause : ERestaurantSoundCue::Resume, FVector::ZeroVector, false);
 	SetMusicDucked(bPaused);
+}
+
+void URestaurantAudioSubsystem::HandleRecipeVisibilityChanged(bool bVisible)
+{
+	// 暫停、評分扣到 0 時 GameMode 會順便關掉配方畫面：那時有暫停、倒閉的音效，這裡不出聲。
+	// 關卡結束後按看配方鍵（打不開，下一幀就關回去）也不出聲
+	const ARestaurantGameMode* GameMode = BoundGameMode.Get();
+	if (bLevelOver || !IsLevelRunning() || (GameMode && (GameMode->IsRestaurantPaused() || GameMode->IsGameOver())))
+	{
+		return;
+	}
+	PlayCue(ERestaurantSoundCue::SlotSelect, FVector::ZeroVector, false);
 }
 
 void URestaurantAudioSubsystem::HandleClosingStarted()

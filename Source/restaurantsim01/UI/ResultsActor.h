@@ -10,7 +10,8 @@
 // - 關卡結束後遊戲不會暫停（客人動畫照跑），所以不需要 Tick Even When Paused，但還是勾著，以防之後改成暫停。
 // - 擺放方式跟暫停選單一樣（FRestaurantUIStyle::ComputeFloatingMenuPlacement）：眼睛高度、正前方、固定在世界中。
 //   玩家轉頭或走開、超過 RecenterDelay 秒看不到結算畫面時，會重新擺到面前，不會找不到。
-// - 結算畫面出現時，暫停選單不會再打開（見 ARestaurantPauseMenuActor::HandlePauseChanged）。
+// - 結算畫面出現時，暫停選單不會再打開（見 ARestaurantPauseMenuActor::HandlePauseChanged），
+//   看配方的畫面也會關掉（SetRecipeVisible(false)，alex 交代的：GameMode 不知道 ian 的關卡結束）。
 
 #pragma once
 
@@ -65,15 +66,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "0"))
 	int32 OneStarServed = 3;
 
-	/** 打人結局（#36）：打烊時打死幾位以上變成黑心名廚／警察查封／都市傳說（越多越優先）。倒閉不受影響 */
+	/** 打人結局（#36）：打烊時打死幾位以上變成黑心名廚／警察查封／都市傳說（越多越優先）。倒閉不受影響。
+	 *  achen 12/11（#31）：一局改成 5 分鐘、約 26 位客人，門檻從 5／15／30 改成 5／12／20 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "1"))
 	int32 VillainKills = 5;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "1"))
-	int32 PoliceKills = 15;
+	int32 PoliceKills = 12;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Results", meta = (ClampMin = "1"))
-	int32 LegendKills = 30;
+	int32 LegendKills = 20;
 
 	/** 依是否過關和打死人數決定結局 */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Results")

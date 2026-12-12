@@ -151,8 +151,8 @@
 
 ## 進行中
 
-- [x] 打人結局（#36，achen 2026-12-10 確認照提議做，門檻 5／15／30 先這樣，試玩後再調）
-  - 過關時依打死人數：≥ 5 黑心名廚（黃）、≥ 15 警察查封（紅）、≥ 30 都市傳說（紫）；倒閉不變
+- [x] 打人結局（#36，achen 2026-12-10 確認照提議做；2026-12-12 照 achen 12/11 #31 的決定把門檻從 5／15／30 改成 5／12／20）
+  - 過關時依打死人數：≥ 5 黑心名廚（黃）、≥ 12 警察查封（紅）、≥ 20 都市傳說（紫）；倒閉不變
   - 標題換成結局名稱，星星下面那行換成結局說明；星星和統計照常顯示
   - 門檻在 `RestaurantResultsActor` 的 `Villain Kills`／`Police Kills`／`Legend Kills`（**Restaurant → Results**）
   - 專屬音效：`UI_EndingVillain`／`UI_EndingPolice`／`UI_EndingLegend`，還沒有音效檔時播過關音效
@@ -172,6 +172,18 @@
   - 新增測試工具 `Debug Serve Nearest Customer`、`Debug Wrong Item Nearest Customer`（跟 `restaurant.Serve`／`restaurant.WrongItem` 一樣呼叫 `ACustomer::ReceiveItem`），不用主控台也能測上菜
   - PIE 驗證（Log 篩 `Audio: play`，主控台 `log LogRestaurantUI Verbose`）：暫停／繼續、出拳、受傷、打倒、上菜道謝、加分、上錯菜、扣分、生氣離開、打烊鐘、過關、黑心名廚結局音效都有播
   - 還沒用耳朵確認：暫停時音樂變小聲的程度（程式路徑有跑到）
+
+- [x] 看配方的畫面（#31，achen 12/11 決定，2026-12-12，分支 `kuoyc/recipe-view`）
+  - 按看配方鍵（Vive 右手 Menu、電腦模式 `R`，alex 做的 `ToggleRecipe`）→ 配方出現在眼前 1.6 公尺、100 cm 寬，再按一次收起來
+  - 內容跟廚房後牆的配方圖一樣（`URecipeViewWidget` 裡放一個 `URecipeBoardWidget`），配方改了兩邊一起變
+  - **不會暫停**：客人照樣在等，物品欄照常顯示；畫面固定在世界中（VR 比較不暈），轉頭超過 70° 或走到 2.8 公尺外、2 秒後就重新擺到面前（開著配方邊走邊做菜也會跟過來）
+  - 右下「關閉」按鈕：看 1 秒或用光線按扳機（電腦模式準心對著按 E）
+  - 會自動收起：暫停、評分扣到 0（GameMode 自動關）、關卡結束（時間到打烊完、服務滿 9 位提早過關：結算畫面和配方畫面都會呼叫 `SetRecipeVisible(false)`）；結束後再按也打不開
+  - 打開／收起有輕的 UI 音效（跟換格子同一個），暫停、倒閉、結束時不出聲
+  - 新增：`UI/RecipeViewActor`、`UI/RecipeViewWidget`（`URestaurantHUDSubsystem` 自動生成，不用改地圖）
+  - 自動化測試 `Restaurant.UI.RecipeView`（開、關、關閉按鈕、轉身／走遠重新擺放、提早過關自動收起、結束後打不開）、`Restaurant.UI.EndingThresholds`（5／12／20）通過；`Restaurant` 全部 42 個通過（合進最新 main `1d1ccca` 後）
+  - PIE 測過：版面（沒擋到評分條、物品欄）、準心看「關閉」1 秒收起、轉身／走遠移回眼前、暫停和評分扣到 0 自動收起
+  - 還沒測：Vive 實機的右手 Menu（alex 的按鍵 `1d1ccca` 已在 main，等 ian 借頭盔試）
 
 ## 遇到的問題 / 需要協助
 
@@ -195,9 +207,19 @@
 
 **~~main 從乾淨狀態編譯會失敗~~（#21）：** ian 已修好並合進 main（`87933c2`），合併後不加 `-BytesPerUnityCPP=1` 也能正常編譯（2026-12-08 確認）。
 
+## 怎麼測試看配方的畫面
+1. 打開 `L_Restaurant` 按 Play，盯著「開始營業」開始。
+2. 按 `R`（Vive：右手 Menu）→ 眼前出現配方表，下面有「關閉」按鈕；客人照樣在動、物品欄還在。
+3. 再按一次 `R` → 收起。再打開，準心對著「關閉」看 1 秒（或按 E）→ 收起。
+4. 打開後轉身去冰箱，約 2 秒後配方會移到面前；用 `S` 往後退 3 公尺左右也會跟過來。
+5. 打開後按 `M` 暫停 → 配方收起、出現暫停選單；繼續後要再按 `R` 才會打開。
+6. 結算畫面出現時配方自動收起，之後按 `R` 打不開。
+7. 不能按鍵時：`Shift+F1` → Outliner 選 `RestaurantRecipeViewActor_0` → **Restaurant → Debug** 勾 `Debug Toggle Recipe`／`Debug Press Close`。
+8. Output Log 篩選 `LogRestaurantUI`：`RecipeView: placed 160 cm in front of the player`、`RecipeView: opened`、`RecipeView: closed`。
+
 ## 怎麼測試打人結局
 1. Play → `Shift+F1` → Outliner 選 `RestaurantResultsActor_0`。
-2. Details 的 **Restaurant → Debug**：`Debug Preview Killed Count` 填 5（或 15、30），再勾 `Debug Preview Cleared`。
+2. Details 的 **Restaurant → Debug**：`Debug Preview Killed Count` 填 5（或 12、20），再勾 `Debug Preview Cleared`。
 3. 看到「黑心名廚／警察查封／都市傳說」標題和說明，聽到結局音效；Log：`Results: CLEARED (Police), ...`。
 4. `Debug Preview Killed Count` 改回 -1 就是用真的打死人數。
 
@@ -291,4 +313,4 @@
 8. Output Log：`Audio: ready in L_Restaurant (... 23 sounds loaded)`、`Audio: bound to ...`；要看每次播放，主控台打 `log LogRestaurantUI Verbose`，會出現 `Audio: play ...`。
 
 ## 更新日期
-2026-12-11
+2026-12-12

@@ -1,4 +1,4 @@
-﻿// kuoyc：遊戲開始時自動生成 VR HUD（ARestaurantHUDActor）、暫停選單、結算畫面、開始選單、光線互動提示，
+﻿// kuoyc：遊戲開始時自動生成 VR HUD（ARestaurantHUDActor）、暫停選單、結算畫面、開始選單、光線互動提示、配方畫面，
 // 不用改 Pawn、GameMode 或地圖。
 //
 // 只在遊戲世界（PIE、打包後的遊戲）而且 GameMode 是 ARestaurantGameMode 時才生成；
@@ -16,6 +16,7 @@ class ARestaurantResultsActor;
 class ARestaurantStartMenuActor;
 class ARestaurantPointerHintActor;
 class ARestaurantRecipeBoardActor;
+class ARestaurantRecipeViewActor;
 
 UCLASS()
 class RESTAURANTSIM01_API URestaurantHUDSubsystem : public UWorldSubsystem
@@ -34,6 +35,7 @@ public:
 	ARestaurantStartMenuActor* GetStartMenu() const { return StartMenu; }
 	ARestaurantPointerHintActor* GetPointerHint() const { return PointerHint; }
 	ARestaurantRecipeBoardActor* GetRecipeBoard() const { return RecipeBoard; }
+	ARestaurantRecipeViewActor* GetRecipeView() const { return RecipeView; }
 
 protected:
 	virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const override;
@@ -57,4 +59,8 @@ private:
 	/** 牆上的配方圖：地圖裡有放就用那個，沒有的話在 L_Restaurant 自動生成 */
 	UPROPERTY(Transient)
 	TObjectPtr<ARestaurantRecipeBoardActor> RecipeBoard;
+
+	/** 看配方鍵叫出來的配方畫面（#31） */
+	UPROPERTY(Transient)
+	TObjectPtr<ARestaurantRecipeViewActor> RecipeView;
 };
