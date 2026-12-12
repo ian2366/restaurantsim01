@@ -124,6 +124,12 @@
   - 按鍵分配：右扳機＝互動、**右握把／左握把＝下一格／上一格**、左 Menu＝暫停、右 Menu＝看配方、**左觸控板按左右＝快速轉向 45°**（以頭為中心，C++）、**右觸控板按下＝瞬移**（只碰到不會動）
   - 握把鍵原本是模板的抓取，主地圖和 neil 的互動都沒有用到 `GrabComponent`
   - 新測試 `Restaurant.Alex.Input.ViveMapping`（每個 Vive 鍵只設定一次、`IMC_Default` 沒有回來）、`Restaurant.Alex.Input.SnapTurn`；`Restaurant` 自動化測試 40 個全過
+  - 已合進 main（`3996770`）
+- [x] 清掉 Android 設定（分支 `alex/cleanup-config`）：
+  - `.uproject` 關掉引擎預設開啟的 `AndroidFileServer` 插件；不關的話編輯器每次啟動都會把 `DefaultEngine.ini` 的 `AndroidFileServerRuntimeSettings` 段落（含隨機 token）寫回去
+  - 刪掉 `DefaultEngine.ini` 的那段設定、刪掉 `Config/Android/AndroidEngine.ini`（模板給一體機的設定，我們只打包 Windows）
+  - `DefaultEngine.ini` 的 `r.Mobile.*`、`vr.MobileMultiView` 是 VR 模板預設，PC 上不會用到但也沒影響，保留；`LinuxTargetSettings` 的 Vulkan 是 Linux 用的，不是 Android
+- [x] `docs/TEAM.md` kuoyc 那行拿掉「價格 / 收入 / 升級系統、經濟數值表」（#14 決定不做經濟系統），改成實際在做的 UI 項目
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單、左 Menu 暫停、右 Menu 看配方、握把切格子、左觸控板轉向、右觸控板瞬移（初代 Vive，ian 跟老師約時間借頭盔，#19）
