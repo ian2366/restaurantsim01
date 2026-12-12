@@ -3,7 +3,7 @@
 // - 監聽別人程式已經公開的事件，有事件就播 URestaurantSoundSet 裡設定的音效：
 //     客人（ian 的 ACustomer）：點餐、變黃、離開（道謝／生氣／給錯／被打倒）、扣血（拳頭聲＋慘叫）、進門門鈴
 //     玩家（alex 的元件）：凝視觸發（只有選單按鈕和客人；冰箱、咖啡機有 neil 的音效）、光線指到東西、物品進物品欄、換格子
-//     GameMode：加分、扣分、暫停、繼續；關卡：開始營業、打烊提醒、過關、倒閉
+//     GameMode：加分、扣分、暫停、繼續、打開／收起配方畫面（跟換格子同一個音效）；關卡：開始營業、打烊提醒、過關、倒閉
 //     背景音樂、環境音：遊戲開始就循環，暫停時變小聲，結束時淡出
 // - 客人、拳頭、門鈴是 3D 音效（從那個位置發出來，VR 裡轉頭就知道在哪）；其他是 2D。
 // - 廚房動作（切菜、洗碗、咖啡、冰箱）不在這裡：那是 neil 機器上的音效欄位，換成正式音效時在他的藍圖選檔案。
@@ -97,6 +97,7 @@ private:
 	// GameMode / 關卡
 	UFUNCTION() void HandleRatingChanged(int32 NewRating, int32 Delta);
 	UFUNCTION() void HandlePauseChanged(bool bPaused);
+	UFUNCTION() void HandleRecipeVisibilityChanged(bool bVisible);
 	UFUNCTION() void HandleGameOver();
 	UFUNCTION() void HandleClosingStarted();
 	UFUNCTION() void HandleLevelEnded(ERestaurantLevelState Result);

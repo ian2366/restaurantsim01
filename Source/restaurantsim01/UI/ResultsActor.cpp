@@ -196,10 +196,15 @@ void ARestaurantResultsActor::HandleLevelEnded(ERestaurantLevelState Result)
 
 void ARestaurantResultsActor::ShowResults(const FRestaurantResultsData& Data)
 {
-	// 暫停選單開著的話先收起（例如失敗剛好發生在暫停前一刻）
-	if (ARestaurantGameMode* GameMode = ARestaurantGameMode::GetRestaurantGameMode(this); GameMode && GameMode->IsRestaurantPaused())
+	if (ARestaurantGameMode* GameMode = ARestaurantGameMode::GetRestaurantGameMode(this))
 	{
-		GameMode->SetRestaurantPaused(false);
+		// 暫停選單開著的話先收起（例如失敗剛好發生在暫停前一刻）
+		if (GameMode->IsRestaurantPaused())
+		{
+			GameMode->SetRestaurantPaused(false);
+		}
+		// 看配方的畫面也收起來（#31）：GameMode 只知道評分扣到 0，不知道時間到、提早過關
+		GameMode->SetRecipeVisible(false);
 	}
 
 	if (!PlaceInFrontOfPlayer())
