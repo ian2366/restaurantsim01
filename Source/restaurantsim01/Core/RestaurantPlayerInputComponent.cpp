@@ -5,6 +5,7 @@
 #include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPointerComponent.h"
+#include "Camera/CameraComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
@@ -17,39 +18,69 @@ URestaurantPlayerInputComponent::URestaurantPlayerInputComponent()
 {
 	PrimaryComponentTick.bCanEverTick = false;
 
-	// 預設按鍵：Vive 手把 + 鍵盤（沒有頭盔時測試用）
-	// Vive 手把沒有 A/X 鍵，換物品欄改用觸控板按下
-	InteractKeys = { FKey(TEXT("Vive_Right_Trigger_Click")), EKeys::E };
-	NextSlotKeys = { FKey(TEXT("Vive_Right_Trackpad_Click")), EKeys::Tab };
-	PreviousSlotKeys = { FKey(TEXT("Vive_Left_Trackpad_Click")), EKeys::Q };
-	MenuKeys = { FKey(TEXT("Vive_Left_Menu_Click")), EKeys::M };
-	RecipeKeys = { FKey(TEXT("Vive_Right_Menu_Click")), EKeys::R }; // #31：右手選單鍵看配方
+	// 按鍵在資源裡改（/Game/Core/Input/IMC_Restaurant），見 .h 開頭的說明
+	MappingContextAsset = TSoftObjectPtr<UInputMappingContext>(FSoftObjectPath(TEXT("/Game/Core/Input/IMC_Restaurant.IMC_Restaurant")));
+	InteractActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_Interact.IA_Restaurant_Interact")));
+	NextSlotActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_NextSlot.IA_Restaurant_NextSlot")));
+	PreviousSlotActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_PreviousSlot.IA_Restaurant_PreviousSlot")));
+	MenuActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_Menu.IA_Restaurant_Menu")));
+	RecipeActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_Recipe.IA_Restaurant_Recipe")));
+	TurnPressActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnPress.IA_Restaurant_TurnPress")));
+	TurnAxisActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnAxis.IA_Restaurant_TurnAxis")));
+}
+
+bool URestaurantPlayerInputComponent::LoadInputAssets()
+{
+	MappingContext = MappingContextAsset.LoadSynchronous();
+	InteractAction = InteractActionAsset.LoadSynchronous();
+	NextSlotAction = NextSlotActionAsset.LoadSynchronous();
+	PreviousSlotAction = PreviousSlotActionAsset.LoadSynchronous();
+	MenuAction = MenuActionAsset.LoadSynchronous();
+	RecipeAction = RecipeActionAsset.LoadSynchronous();
+	TurnPressAction = TurnPressActionAsset.LoadSynchronous();
+	TurnAxisAction = TurnAxisActionAsset.LoadSynchronous();
+	return MappingContext && InteractAction && NextSlotAction && PreviousSlotAction && MenuAction && RecipeAction
+		&& TurnPressAction && TurnAxisAction;
+}
+
+void URestaurantPlayerInputComponent::BuildFallbackInput()
+{
+	// 資源載入失敗時的備用：執行時建立，只有鍵盤有用（OpenXR 不認執行時建立的 IMC，頭盔收不到）
+	UE_LOG(LogTemp, Warning, TEXT("RestaurantInput: /Game/Core/Input 的按鍵資源載入失敗，改用執行時建立的鍵盤按鍵；VR 手把會沒反應"));
+
+	auto MakeAction = [this](const TCHAR* Name, EInputActionValueType Type)
+	{
+		UInputAction* Action = NewObject<UInputAction>(this, Name);
+		Action->ValueType = Type;
+		return Action;
+	};
+	InteractAction = MakeAction(TEXT("IA_Restaurant_Interact"), EInputActionValueType::Boolean);
+	NextSlotAction = MakeAction(TEXT("IA_Restaurant_NextSlot"), EInputActionValueType::Boolean);
+	PreviousSlotAction = MakeAction(TEXT("IA_Restaurant_PreviousSlot"), EInputActionValueType::Boolean);
+	MenuAction = MakeAction(TEXT("IA_Restaurant_Menu"), EInputActionValueType::Boolean);
+	RecipeAction = MakeAction(TEXT("IA_Restaurant_Recipe"), EInputActionValueType::Boolean); // 暫停中不觸發：暫停時配方畫面打不開
+	TurnPressAction = MakeAction(TEXT("IA_Restaurant_TurnPress"), EInputActionValueType::Boolean);
+	TurnAxisAction = MakeAction(TEXT("IA_Restaurant_TurnAxis"), EInputActionValueType::Axis1D);
+	MenuAction->bTriggerWhenPaused = true; // 暫停中也要能按選單鍵繼續
+	InteractAction->bTriggerWhenPaused = true; // 暫停選單的按鈕也能扳機選（光線暫停中只認暫停選單，見 URestaurantPointerComponent）
+
+	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Restaurant"));
+	MappingContext->MapKey(InteractAction, EKeys::E);
+	MappingContext->MapKey(NextSlotAction, EKeys::Tab);
+	MappingContext->MapKey(PreviousSlotAction, EKeys::Q);
+	MappingContext->MapKey(MenuAction, EKeys::M);
+	MappingContext->MapKey(RecipeAction, EKeys::R);
 }
 
 void URestaurantPlayerInputComponent::BeginPlay()
 {
 	Super::BeginPlay();
 
-	auto MakeAction = [this](const TCHAR* Name)
+	bUsingInputAssets = LoadInputAssets();
+	if (!bUsingInputAssets)
 	{
-		UInputAction* Action = NewObject<UInputAction>(this, Name);
-		Action->ValueType = EInputActionValueType::Boolean;
-		return Action;
-	};
-	InteractAction = MakeAction(TEXT("IA_Restaurant_Interact"));
-	NextSlotAction = MakeAction(TEXT("IA_Restaurant_NextSlot"));
-	PreviousSlotAction = MakeAction(TEXT("IA_Restaurant_PreviousSlot"));
-	MenuAction = MakeAction(TEXT("IA_Restaurant_Menu"));
-	RecipeAction = MakeAction(TEXT("IA_Restaurant_Recipe")); // 暫停中不觸發：暫停時配方畫面打不開
-	MenuAction->bTriggerWhenPaused = true; // 暫停中也要能按選單鍵繼續
-	InteractAction->bTriggerWhenPaused = true; // 暫停選單的按鈕也能扳機選（光線暫停中只認暫停選單，見 URestaurantPointerComponent）
-
-	MappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Restaurant"));
-	for (const FKey& Key : InteractKeys)      { MappingContext->MapKey(InteractAction, Key); }
-	for (const FKey& Key : NextSlotKeys)      { MappingContext->MapKey(NextSlotAction, Key); }
-	for (const FKey& Key : PreviousSlotKeys)  { MappingContext->MapKey(PreviousSlotAction, Key); }
-	for (const FKey& Key : MenuKeys)          { MappingContext->MapKey(MenuAction, Key); }
-	for (const FKey& Key : RecipeKeys)        { MappingContext->MapKey(RecipeAction, Key); }
+		BuildFallbackInput();
+	}
 
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
@@ -111,6 +142,8 @@ void URestaurantPlayerInputComponent::Setup(APlayerController* PC)
 	InputComp->BindAction(PreviousSlotAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnPreviousSlot);
 	InputComp->BindAction(MenuAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnMenu);
 	InputComp->BindAction(RecipeAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnRecipe);
+	InputComp->BindAction(TurnPressAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnTurnPress);
+	InputComp->BindActionValue(TurnAxisAction); // 按下觸控板時讀左右位置
 	PC->PushInputComponent(InputComp);
 
 	BoundController = PC;
@@ -197,6 +230,47 @@ void URestaurantPlayerInputComponent::OnRecipe(const FInputActionValue& Value)
 	{
 		GameMode->ToggleRecipe();
 	}
+}
+
+float URestaurantPlayerInputComponent::GetSnapTurnDegreesForTrackpad(float TrackpadX) const
+{
+	if (FMath::Abs(TrackpadX) < TurnTrackpadThreshold)
+	{
+		return 0.f; // 按在中間：不轉
+	}
+	return TrackpadX > 0.f ? SnapTurnDegrees : -SnapTurnDegrees;
+}
+
+void URestaurantPlayerInputComponent::OnTurnPress(const FInputActionValue& Value)
+{
+	if (!InputComp || !TurnAxisAction)
+	{
+		return;
+	}
+	const float TrackpadX = InputComp->GetBoundActionValue(TurnAxisAction).Get<float>();
+	const float Degrees = GetSnapTurnDegreesForTrackpad(TrackpadX);
+	if (Degrees != 0.f)
+	{
+		SnapTurn(Degrees);
+	}
+}
+
+void URestaurantPlayerInputComponent::SnapTurn(float Degrees)
+{
+	AActor* Owner = GetOwner();
+	if (!Owner || Degrees == 0.f)
+	{
+		return;
+	}
+
+	// 以頭為中心轉：VR 裡相機不在 Pawn 原點，只轉 Actor 的話人會被甩到旁邊
+	const UCameraComponent* Camera = Owner->FindComponentByClass<UCameraComponent>();
+	const FVector Pivot = Camera ? Camera->GetComponentLocation() : Owner->GetActorLocation();
+
+	const FRotator Delta(0.f, Degrees, 0.f);
+	const FVector NewLocation = Pivot + Delta.RotateVector(Owner->GetActorLocation() - Pivot);
+	const FRotator NewRotation = (Delta.Quaternion() * Owner->GetActorQuat()).Rotator();
+	Owner->SetActorLocationAndRotation(NewLocation, NewRotation, /*bSweep=*/false, nullptr, ETeleportType::TeleportPhysics);
 }
 
 void URestaurantPlayerInputComponent::OnPreviousSlot(const FInputActionValue& Value)

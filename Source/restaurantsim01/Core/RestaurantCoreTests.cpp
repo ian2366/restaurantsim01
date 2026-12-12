@@ -8,7 +8,13 @@
 #include "Engine/World.h"
 #include "GameFramework/WorldSettings.h"
 #include "Tests/AutomationCommon.h"
+#include "Camera/CameraComponent.h"
+#include "Components/SceneComponent.h"
+#include "EnhancedInputDeveloperSettings.h"
+#include "InputAction.h"
+#include "InputMappingContext.h"
 #include "Core/RestaurantGameMode.h"
+#include "Core/RestaurantPlayerInputComponent.h"
 
 namespace AlexCoreTests
 {
@@ -64,6 +70,124 @@ bool FAlexTestRecipeToggle::RunTest(const FString& Parameters)
 	TestFalse(TEXT("遊戲結束後打不開"), GameMode->SetRecipeVisible(true));
 	GameMode->ToggleRecipe();
 	TestFalse(TEXT("遊戲結束後按看配方鍵也打不開"), GameMode->IsRecipeVisible());
+	return true;
+}
+
+// #19：OpenXR 只認 Default Mapping Contexts 裡的 IMC。檢查 Vive 手把每個按鍵都有設定、沒有重複，模板的 IMC_Default 沒有回來
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestViveInputMapping, "Restaurant.Alex.Input.ViveMapping",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestViveInputMapping::RunTest(const FString& Parameters)
+{
+	const URestaurantPlayerInputComponent* Defaults = GetDefault<URestaurantPlayerInputComponent>();
+	UInputMappingContext* Restaurant = Defaults->MappingContextAsset.LoadSynchronous();
+	UInputMappingContext* Movement = LoadObject<UInputMappingContext>(nullptr, TEXT("/Game/Core/Input/IMC_RestaurantVR.IMC_RestaurantVR"));
+	if (!TestNotNull(TEXT("IMC_Restaurant 載入成功"), Restaurant) || !TestNotNull(TEXT("IMC_RestaurantVR 載入成功"), Movement))
+	{
+		return false;
+	}
+
+	// 1. 兩個 IMC 都在 Default Mapping Contexts，模板的 IMC_Default 不在（不然 Menu 鍵會開模板選單、觸控板一碰就瞬移）
+	bool bHasRestaurant = false, bHasMovement = false, bHasTemplateDefault = false;
+	for (const FDefaultContextSetting& Setting : GetDefault<UEnhancedInputDeveloperSettings>()->DefaultMappingContexts)
+	{
+		const FString Path = Setting.InputMappingContext.ToSoftObjectPath().ToString();
+		bHasRestaurant |= Path == TEXT("/Game/Core/Input/IMC_Restaurant.IMC_Restaurant");
+		bHasMovement |= Path == TEXT("/Game/Core/Input/IMC_RestaurantVR.IMC_RestaurantVR");
+		bHasTemplateDefault |= Path == TEXT("/Game/XRFramework/Input/IMC_Default.IMC_Default");
+	}
+	TestTrue(TEXT("IMC_Restaurant 在 Default Mapping Contexts"), bHasRestaurant);
+	TestTrue(TEXT("IMC_RestaurantVR 在 Default Mapping Contexts"), bHasMovement);
+	TestFalse(TEXT("模板 IMC_Default 不在 Default Mapping Contexts"), bHasTemplateDefault);
+
+	// 2. 每個 Vive 按鍵對到正確的動作，而且只出現一次
+	TMap<FName, FString> ViveKeyToAction;
+	auto Collect = [this, &ViveKeyToAction](const UInputMappingContext* Context)
+	{
+		for (const FEnhancedActionKeyMapping& Mapping : Context->GetMappings())
+		{
+			const FName Key = Mapping.Key.GetFName();
+			if (!Mapping.Action || !Key.ToString().StartsWith(TEXT("Vive_")))
+			{
+				continue;
+			}
+			TestFalse(FString::Printf(TEXT("%s 只設定一次"), *Key.ToString()), ViveKeyToAction.Contains(Key));
+			ViveKeyToAction.Add(Key, Mapping.Action->GetName());
+		}
+	};
+	Collect(Restaurant);
+	Collect(Movement);
+
+	const TPair<const TCHAR*, const TCHAR*> Expected[] = {
+		{ TEXT("Vive_Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
+		{ TEXT("Vive_Right_Grip_Click"), TEXT("IA_Restaurant_NextSlot") },
+		{ TEXT("Vive_Left_Grip_Click"), TEXT("IA_Restaurant_PreviousSlot") },
+		{ TEXT("Vive_Left_Menu_Click"), TEXT("IA_Restaurant_Menu") },
+		{ TEXT("Vive_Right_Menu_Click"), TEXT("IA_Restaurant_Recipe") },
+		{ TEXT("Vive_Left_Trackpad_Click"), TEXT("IA_Restaurant_TurnPress") },
+		{ TEXT("Vive_Left_Trackpad_X"), TEXT("IA_Restaurant_TurnAxis") },
+		{ TEXT("Vive_Right_Trackpad_Click"), TEXT("IA_Move") },
+	};
+	for (const TPair<const TCHAR*, const TCHAR*>& Pair : Expected)
+	{
+		const FString* Action = ViveKeyToAction.Find(FName(Pair.Key));
+		TestEqual(FString::Printf(TEXT("%s → %s"), Pair.Key, Pair.Value), Action ? *Action : FString(TEXT("(沒有設定)")), FString(Pair.Value));
+	}
+	TestFalse(TEXT("右觸控板只碰到不會瞬移（Vive_Right_Trackpad_Y 沒有設定）"), ViveKeyToAction.Contains(FName(TEXT("Vive_Right_Trackpad_Y"))));
+
+	// 3. 暫停中：選單鍵、扳機要能用；看配方不行
+	TestTrue(TEXT("選單鍵暫停中也觸發"), Defaults->MenuActionAsset.LoadSynchronous()->bTriggerWhenPaused);
+	TestTrue(TEXT("扳機暫停中也觸發"), Defaults->InteractActionAsset.LoadSynchronous()->bTriggerWhenPaused);
+	TestFalse(TEXT("看配方暫停中不觸發"), Defaults->RecipeActionAsset.LoadSynchronous()->bTriggerWhenPaused);
+
+	// 4. 鍵盤（電腦測試模式）也在同一個 IMC
+	TSet<FKey> Keys;
+	for (const FEnhancedActionKeyMapping& Mapping : Restaurant->GetMappings())
+	{
+		Keys.Add(Mapping.Key);
+	}
+	for (const FKey& Key : { EKeys::E, EKeys::Tab, EKeys::Q, EKeys::M, EKeys::R })
+	{
+		TestTrue(FString::Printf(TEXT("鍵盤 %s 有設定"), *Key.ToString()), Keys.Contains(Key));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestSnapTurn, "Restaurant.Alex.Input.SnapTurn",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestSnapTurn::RunTest(const FString& Parameters)
+{
+	AlexCoreTests::FAlexTestWorld W;
+	AActor* Player = W.World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("生成測試玩家"), Player))
+	{
+		return false;
+	}
+	USceneComponent* Root = NewObject<USceneComponent>(Player, TEXT("Root"));
+	Player->SetRootComponent(Root);
+	Root->RegisterComponent();
+	UCameraComponent* Camera = NewObject<UCameraComponent>(Player, TEXT("Camera"));
+	Camera->SetupAttachment(Root);
+	Camera->RegisterComponent();
+	Camera->SetRelativeLocation(FVector(50.f, 30.f, 170.f)); // VR 裡人不一定站在 Pawn 原點
+	Player->SetActorLocation(FVector(1000.f, 500.f, 0.f));
+
+	// 不註冊：不跑 BeginPlay（不會加電腦測試模式、不綁按鍵），只測轉身
+	URestaurantPlayerInputComponent* Input = NewObject<URestaurantPlayerInputComponent>(Player);
+
+	TestEqual(TEXT("按在中間不轉"), Input->GetSnapTurnDegreesForTrackpad(0.2f), 0.f);
+	TestEqual(TEXT("按右邊轉 +45"), Input->GetSnapTurnDegreesForTrackpad(0.9f), 45.f);
+	TestEqual(TEXT("按左邊轉 -45"), Input->GetSnapTurnDegreesForTrackpad(-0.6f), -45.f);
+
+	const FVector HeadBefore = Camera->GetComponentLocation();
+	Input->SnapTurn(90.f);
+	TestTrue(TEXT("轉身後頭的位置不變"), Camera->GetComponentLocation().Equals(HeadBefore, 0.1f));
+	TestEqual(TEXT("轉了 90 度"), FRotator::NormalizeAxis(Player->GetActorRotation().Yaw), 90.0, 0.1);
+
+	Input->SnapTurn(-45.f);
+	TestEqual(TEXT("再往左轉 45 度"), FRotator::NormalizeAxis(Player->GetActorRotation().Yaw), 45.0, 0.1);
+	TestTrue(TEXT("頭的位置還是不變"), Camera->GetComponentLocation().Equals(HeadBefore, 0.1f));
 	return true;
 }
 
