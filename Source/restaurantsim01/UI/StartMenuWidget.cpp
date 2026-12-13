@@ -18,15 +18,16 @@
 namespace StartMenu
 {
 	constexpr float Width = 860.f;
-	constexpr float Height = 640.f;
+	constexpr float Height = 782.f;
 	constexpr float HowToTop = 202.f;   // 第一行操作說明的中心
-	constexpr float HowToStep = 46.f;
-	constexpr float KeyColumnX = 200.f; // 按鍵那一欄的左邊（整塊說明置中）
-	constexpr float DescColumnX = 430.f;
+	constexpr float HowToStep = 42.f;   // 8 行（Vive 按鍵表 #19），字 26 不縮小
+	constexpr float KeyColumnX = 175.f; // 按鍵那一欄的左邊（整塊說明置中）
+	constexpr float DescColumnX = 415.f;
 	constexpr float ButtonWidth = 300.f;
 	constexpr float ButtonHeight = 140.f;
 	constexpr float ButtonGap = 40.f;
-	constexpr float ButtonTop = 458.f;
+	constexpr float ButtonTop = 600.f;
+	constexpr float HintY = ButtonTop - 48.f;
 	constexpr float FillHeight = 10.f;
 	constexpr float OpenDuration = 0.25f;
 
@@ -105,19 +106,29 @@ void UStartMenuWidget::BuildWidgetTree()
 	SubtitleText->SetColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.85f, 0.88f, 1.f)));
 	SetLevelDuration(600.f);
 
-	// 操作說明：左邊按鍵（黃）、右邊做什麼（白）
+	// 操作說明：按鍵（黃）＋做什麼（白），Vive 按鍵照 alex 的 #19 按鍵表（main 3996770）
 	const FText Keys[] = {
 		LOCTEXT("KeyGaze", "看著客人 1 秒"),
 		LOCTEXT("KeyTrigger", "光線＋扳機"),
+		LOCTEXT("KeyGrip", "握把"),
 		LOCTEXT("KeySwing", "揮動手把"),
-		LOCTEXT("KeyMenu", "選單鍵"),
+		LOCTEXT("KeyMenu", "左手選單鍵"),
+		LOCTEXT("KeyRecipe", "右手選單鍵"),
+		LOCTEXT("KeyTeleport", "右觸控板按下"),
+		LOCTEXT("KeyTurn", "左觸控板左右"),
 	};
 	const FText Descs[] = {
 		LOCTEXT("DescGaze", "查看點單和耐心"),
 		LOCTEXT("DescTrigger", "拿取、放入、出餐"),
+		LOCTEXT("DescGrip", "換物品欄"),
 		LOCTEXT("DescSwing", "打客人（不扣分）"),
 		LOCTEXT("DescMenu", "暫停遊戲"),
+		LOCTEXT("DescRecipe", "看配方"),
+		LOCTEXT("DescTeleport", "瞬間移動"),
+		LOCTEXT("DescTurn", "轉向"),
 	};
+	static_assert(UE_ARRAY_COUNT(Keys) == UE_ARRAY_COUNT(Descs), "Keys and Descs must match");
+	static_assert(HowToTop + (UE_ARRAY_COUNT(Keys) - 1) * HowToStep + HowToStep < HintY, "How-to rows must end above the hint");
 	for (int32 Index = 0; Index < UE_ARRAY_COUNT(Keys); ++Index)
 	{
 		const float Y = HowToTop + Index * HowToStep;
@@ -128,7 +139,7 @@ void UStartMenuWidget::BuildWidgetTree()
 		Desc->SetText(Descs[Index]);
 	}
 
-	UTextBlock* Hint = AddText(HintFontSize, false, FVector2D(Width * 0.5f, 410.f), FVector2D(0.5f, 0.5f), ETextJustify::Center);
+	UTextBlock* Hint = AddText(HintFontSize, false, FVector2D(Width * 0.5f, HintY), FVector2D(0.5f, 0.5f), ETextJustify::Center);
 	Hint->SetText(LOCTEXT("Hint", "看著按鈕，或用光線指著按扳機"));
 	Hint->SetColorAndOpacity(FSlateColor(FRestaurantUIStyle::TextDim));
 
