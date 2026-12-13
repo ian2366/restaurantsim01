@@ -133,14 +133,18 @@
 
 ### 2026-12-13
 - [x] 審核並合併 achen 的 `achen/plan-1213`（PLAN.md：Vive 按鍵、左手配方卡、手上看得到物品，`306eba8`）
-- [ ] 手上看得到物品（#31、PLAN 4.5，分支 `alex/held-item`，**還沒編譯**）：
+- [x] 手上看得到物品（#31、PLAN 4.5，PR #52，**已合進 main `466eae2`**）：
   - 新增 `Core/RestaurantHeldItemComponent`：物品欄選到的那一格掛在右手 `MotionControllerRightGrip`；電腦測試模式掛在相機右下方；空格就空手
   - 模型用 neil 的 `UNeilItemVisuals::ApplyItemMesh`，模型中心對準手；大小：食材／咖啡 12 cm、菜 18 cm、拖把 70 cm（`SizeOverrides` 可以個別調）
   - 沒有碰撞，不擋光線、出拳、凝視；`RestaurantPlayerInputComponent` 自動加上，`BP_RestaurantPawn` 不用改
   - 新測試 `Restaurant.Alex.HeldItem.FollowsSelectedSlot`
   - 待確認：VR 握把的位置和角度要戴頭盔調（`HandOffset`、`HandRotation`）
   - 已推上 origin（`2b229c8`），在 #31 留言通知大家；問 kuoyc 能不能加「物品欄這一格現在顯示什麼」的函式，讓手上的模型等飛入動畫到了再換
-  - 開 PR #52（`alex/held-item` → `main`），在 #31 通知大家；**等在有 UE 的電腦上編譯、跑 `Restaurant` 自動化測試、PIE 看大小，都過了才合併**
+  - 開 PR #52（`alex/held-item` → `main`），在 #31 通知大家
+  - 這台電腦的 UE 在 `C:/Users/alex9/Epic Games/UE_5.8`：命令列編譯成功，`Restaurant` 自動化測試 43 個全過
+  - PIE 截圖（MCP，用 kuoyc HUD 的 `DebugGiveItem`）：電腦測試模式原本太低（蛋炒飯只看得到上半部）→ `DesktopOffset` 改成 (50, 22, -13)，新增 `RotationOverrides`，拖把往前傾 25 度（`52bf404`）；蛋、咖啡、蛋炒飯、拖把都正常
+  - PR #52 合進 main（`466eae2`），在 #31 通知大家 pull 後要重建模組
+  - 還沒做：VR 實機看右手位置（等 ian，#19）；飛入動畫還沒到右手就先拿著（等 kuoyc 的 HUD 函式）
 - [x] 關閉 #43（neil 的試玩回報）：水槽和櫃台重疊（12/10 修好）、物品欄提早彈一下（kuoyc `bca3337`＋neil `03460ab`）、洗過的菜模型（rayyo PR #49）都處理完了
 - [x] #19 提醒 ian 借頭盔實機測試：附上 9 項測試清單（光線、扳機、揮拳、握把、左右 Menu、左右觸控板、開始選單）和回報方式
 
