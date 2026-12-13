@@ -139,6 +139,9 @@
   - 沒有碰撞，不擋光線、出拳、凝視；`RestaurantPlayerInputComponent` 自動加上，`BP_RestaurantPawn` 不用改
   - 新測試 `Restaurant.Alex.HeldItem.FollowsSelectedSlot`
   - 待確認：VR 握把的位置和角度要戴頭盔調（`HandOffset`、`HandRotation`）
+  - 已推上 origin（`2b229c8`），在 #31 留言通知大家；問 kuoyc 能不能加「物品欄這一格現在顯示什麼」的函式，讓手上的模型等飛入動畫到了再換
+- [x] 關閉 #43（neil 的試玩回報）：水槽和櫃台重疊（12/10 修好）、物品欄提早彈一下（kuoyc `bca3337`＋neil `03460ab`）、洗過的菜模型（rayyo PR #49）都處理完了
+- [x] #19 提醒 ian 借頭盔實機測試：附上 9 項測試清單（光線、扳機、揮拳、握把、左右 Menu、左右觸控板、開始選單）和回報方式
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單、左 Menu 暫停、右 Menu 看配方、握把切格子、左觸控板轉向、右觸控板瞬移（初代 Vive，ian 跟老師約時間借頭盔，#19）
