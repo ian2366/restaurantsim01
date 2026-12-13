@@ -3,6 +3,7 @@
 #include "Core/RestaurantDesktopModeComponent.h"
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantGazeComponent.h"
+#include "Core/RestaurantHeldItemComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPointerComponent.h"
 #include "Camera/CameraComponent.h"
@@ -101,6 +102,13 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	{
 		URestaurantGazeComponent* Gaze = NewObject<URestaurantGazeComponent>(GetOwner(), TEXT("RestaurantGaze"));
 		Gaze->RegisterComponent();
+	}
+
+	// 手上看得到物品（PLAN 4.5、#31）：物品欄選到的那一格掛在右手；藍圖沒有掛的話自動加一個
+	if (GetOwner() && !GetOwner()->FindComponentByClass<URestaurantHeldItemComponent>())
+	{
+		URestaurantHeldItemComponent* HeldItem = NewObject<URestaurantHeldItemComponent>(GetOwner(), TEXT("RestaurantHeldItem"));
+		HeldItem->RegisterComponent();
 	}
 }
 

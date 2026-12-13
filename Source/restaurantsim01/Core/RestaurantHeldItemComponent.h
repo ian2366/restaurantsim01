@@ -1,0 +1,107 @@
+// 手上看得到物品（組長維護，PLAN 4.5、#31）。
+//
+// 物品欄選到哪一格，右手就拿著那一格東西的模型；空格就空手。只是看得到，玩法不變（還是光線＋扳機交付）。
+// 全部掛右手：食材、咖啡、拖把、做好的菜（rayyo 的菜模型本身就裝在碗裡）。左手留給 kuoyc 的配方卡。
+//
+// - VR：掛在右手的 MotionControllerRightGrip 底下
+// - 電腦測試模式（沒有頭盔）：掛在相機右下方，像第一人稱遊戲拿在手上
+// - 模型用 neil 的 UNeilItemVisuals::ApplyItemMesh（rayyo 的 /Game/Art/Props），模型中心對準手
+//
+// URestaurantPlayerInputComponent 會自動加這個元件，藍圖不用改。
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Components/ActorComponent.h"
+#include "Core/RestaurantTypes.h"
+#include "RestaurantHeldItemComponent.generated.h"
+
+class USceneComponent;
+class UStaticMeshComponent;
+class URestaurantInventoryComponent;
+
+UCLASS(ClassGroup = (Restaurant), meta = (BlueprintSpawnableComponent))
+class RESTAURANTSIM01_API URestaurantHeldItemComponent : public UActorComponent
+{
+	GENERATED_BODY()
+
+public:
+	URestaurantHeldItemComponent();
+
+	/** 右手要掛在哪個元件底下（BP_RestaurantPawn 的元件名稱） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	FName RightHandComponentName = TEXT("MotionControllerRightGrip");
+
+	/** VR：模型相對右手握把的位置（cm，X 往前、Y 往右、Z 往上）和角度 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	FVector HandOffset = FVector(6.f, 0.f, -2.f);
+
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	FRotator HandRotation = FRotator::ZeroRotator;
+
+	/** 電腦測試模式：模型相對相機的位置（右下方），不擋到畫面中央的準心 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	FVector DesktopOffset = FVector(45.f, 22.f, -20.f);
+
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	FRotator DesktopRotation = FRotator(0.f, -20.f, 0.f);
+
+	/** 食材、咖啡縮放到最長邊幾公分 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem", meta = (ClampMin = "1"))
+	float IngredientSize = 12.f;
+
+	/** 做好的菜（碗）最長邊幾公分 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem", meta = (ClampMin = "1"))
+	float DishSize = 18.f;
+
+	/** 拖把最長邊幾公分（VR 裡太長會一直插進櫃台，所以比實際短） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem", meta = (ClampMin = "1"))
+	float CleaningToolSize = 70.f;
+
+	/** 個別物品要另外調大小時填這裡（最長邊公分，會蓋過上面的預設） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	TMap<ERestaurantItem, float> SizeOverrides;
+
+	/** 目前手上顯示的物品（None = 空手） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
+	ERestaurantItem GetDisplayedItem() const { return DisplayedItem; }
+
+	/** 手上的模型元件（還沒建立時是 nullptr） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
+	UStaticMeshComponent* GetHeldMesh() const { return HeldMesh; }
+
+	/** 物品要縮放到最長邊幾公分（食材／菜／拖把，或 SizeOverrides） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
+	float GetSizeForItem(ERestaurantItem Item) const;
+
+	/** 依物品欄目前選的格子重新顯示（物品欄變動時會自動呼叫） */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|HeldItem")
+	void Refresh();
+
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
+
+protected:
+	virtual void BeginPlay() override;
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+
+private:
+	UFUNCTION()
+	void HandleInventoryChanged();
+
+	UFUNCTION()
+	void HandleSelectedSlotChanged(int32 SelectedSlot);
+
+	/** 掛到右手（VR）或相機（電腦測試模式）；換了回傳 true */
+	bool UpdateAttachment();
+	USceneComponent* FindRightHand() const;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> HeldMesh;
+
+	UPROPERTY(Transient)
+	TObjectPtr<URestaurantInventoryComponent> Inventory;
+
+	TWeakObjectPtr<USceneComponent> AttachedParent;
+	bool bAttachedToHand = false;
+	ERestaurantItem DisplayedItem = ERestaurantItem::None;
+};

@@ -13,7 +13,10 @@
 #include "EnhancedInputDeveloperSettings.h"
 #include "InputAction.h"
 #include "InputMappingContext.h"
+#include "Components/StaticMeshComponent.h"
 #include "Core/RestaurantGameMode.h"
+#include "Core/RestaurantHeldItemComponent.h"
+#include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPlayerInputComponent.h"
 
 namespace AlexCoreTests
@@ -188,6 +191,62 @@ bool FAlexTestSnapTurn::RunTest(const FString& Parameters)
 	Input->SnapTurn(-45.f);
 	TestEqual(TEXT("再往左轉 45 度"), FRotator::NormalizeAxis(Player->GetActorRotation().Yaw), 45.0, 0.1);
 	TestTrue(TEXT("頭的位置還是不變"), Camera->GetComponentLocation().Equals(HeadBefore, 0.1f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestHeldItem, "Restaurant.Alex.HeldItem.FollowsSelectedSlot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestHeldItem::RunTest(const FString& Parameters)
+{
+	AlexCoreTests::FAlexTestWorld W;
+	AActor* Player = W.World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("生成測試玩家"), Player))
+	{
+		return false;
+	}
+	USceneComponent* Root = NewObject<USceneComponent>(Player, TEXT("Root"));
+	Player->SetRootComponent(Root);
+	Root->RegisterComponent();
+	UCameraComponent* Camera = NewObject<UCameraComponent>(Player, TEXT("Camera"));
+	Camera->SetupAttachment(Root);
+	Camera->RegisterComponent();
+	URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Player, TEXT("Inventory"));
+	Inventory->RegisterComponent();
+	URestaurantHeldItemComponent* Held = NewObject<URestaurantHeldItemComponent>(Player, TEXT("HeldItem"));
+	Held->RegisterComponent(); // 世界已經開始，註冊時會跑 BeginPlay
+
+	UStaticMeshComponent* Mesh = Held->GetHeldMesh();
+	if (!TestNotNull(TEXT("建立了手上的模型元件"), Mesh))
+	{
+		return false;
+	}
+	TestTrue(TEXT("沒有頭盔：掛在相機底下"), Mesh->GetAttachParent() == Camera);
+	TestEqual(TEXT("一開始空手"), Held->GetDisplayedItem(), ERestaurantItem::None);
+	TestFalse(TEXT("空手時看不到模型"), Mesh->IsVisible());
+
+	Inventory->SetSelectedSlot(0);
+	Inventory->AddItem(ERestaurantItem::Egg); // 放進第 0 格（選中的那格）
+	TestEqual(TEXT("拿到蛋：手上是蛋"), Held->GetDisplayedItem(), ERestaurantItem::Egg);
+	TestTrue(TEXT("看得到蛋的模型"), Mesh->IsVisible() && Mesh->GetStaticMesh() != nullptr);
+
+	Inventory->AddItem(ERestaurantItem::Coffee); // 第 1 格，不是選中的那格
+	TestEqual(TEXT("放進別格：手上還是蛋"), Held->GetDisplayedItem(), ERestaurantItem::Egg);
+
+	Inventory->SelectNextSlot();
+	TestEqual(TEXT("換到下一格：手上是咖啡"), Held->GetDisplayedItem(), ERestaurantItem::Coffee);
+
+	Inventory->SelectNextSlot();
+	TestEqual(TEXT("換到空格：空手"), Held->GetDisplayedItem(), ERestaurantItem::None);
+	TestFalse(TEXT("空格時看不到模型"), Mesh->IsVisible());
+
+	Inventory->SetSelectedSlot(0);
+	Inventory->TakeItemAt(0); // 例如交給客人
+	TestEqual(TEXT("拿走選中的東西：空手"), Held->GetDisplayedItem(), ERestaurantItem::None);
+
+	TestEqual(TEXT("菜用菜的大小"), Held->GetSizeForItem(ERestaurantItem::Salad), Held->DishSize);
+	TestEqual(TEXT("拖把用拖把的大小"), Held->GetSizeForItem(ERestaurantItem::CleaningTool), Held->CleaningToolSize);
+	TestEqual(TEXT("食材用食材的大小"), Held->GetSizeForItem(ERestaurantItem::Rice), Held->IngredientSize);
 	return true;
 }
 

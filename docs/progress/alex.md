@@ -131,11 +131,20 @@
   - `DefaultEngine.ini` 的 `r.Mobile.*`、`vr.MobileMultiView` 是 VR 模板預設，PC 上不會用到但也沒影響，保留；`LinuxTargetSettings` 的 Vulkan 是 Linux 用的，不是 Android
 - [x] `docs/TEAM.md` kuoyc 那行拿掉「價格 / 收入 / 升級系統、經濟數值表」（#14 決定不做經濟系統），改成實際在做的 UI 項目
 
+### 2026-12-13
+- [x] 審核並合併 achen 的 `achen/plan-1213`（PLAN.md：Vive 按鍵、左手配方卡、手上看得到物品，`306eba8`）
+- [ ] 手上看得到物品（#31、PLAN 4.5，分支 `alex/held-item`，**還沒編譯**）：
+  - 新增 `Core/RestaurantHeldItemComponent`：物品欄選到的那一格掛在右手 `MotionControllerRightGrip`；電腦測試模式掛在相機右下方；空格就空手
+  - 模型用 neil 的 `UNeilItemVisuals::ApplyItemMesh`，模型中心對準手；大小：食材／咖啡 12 cm、菜 18 cm、拖把 70 cm（`SizeOverrides` 可以個別調）
+  - 沒有碰撞，不擋光線、出拳、凝視；`RestaurantPlayerInputComponent` 自動加上，`BP_RestaurantPawn` 不用改
+  - 新測試 `Restaurant.Alex.HeldItem.FollowsSelectedSlot`
+  - 待確認：VR 握把的位置和角度要戴頭盔調（`HandOffset`、`HandRotation`）
+
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單、左 Menu 暫停、右 Menu 看配方、握把切格子、左觸控板轉向、右觸控板瞬移（初代 Vive，ian 跟老師約時間借頭盔，#19）
 
 ## 等其他人
-- [ ] 配方畫面（#31）：等 kuoyc 綁 `OnRecipeVisibilityChanged`
+- [ ] 左手配方卡（#31，PLAN 12/13 改的）：kuoyc 做，綁 `OnRecipeVisibilityChanged`
 
 
 ## 遇到的問題 / 需要協助
@@ -144,4 +153,4 @@
 - **pull 之後一定要重建模組**：12/9 很多 C++ 進 main，沒重建的話會出現 `BP_BloodStain`、`ABP_Customer` load error，冰箱的 `Glow_*` 按鈕也不會出現。這時**不要存檔**，關掉 UE 重新編譯再開。
 
 ## 更新日期
-2026-12-12
+2026-12-13
