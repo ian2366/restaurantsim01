@@ -113,7 +113,7 @@ void UPauseMenuWidget::BuildWidgetTree()
 
 	AddCenteredText(LOCTEXT("Title", "暫停中"), TitleFontSize, true, FRestaurantUIStyle::TextPrimary, 62.f);
 	InfoText = AddCenteredText(FText::GetEmpty(), InfoFontSize, true, FRestaurantUIStyle::TextPrimary, 140.f);
-	AddCenteredText(LOCTEXT("Hint", "看著按鈕或用光線按扳機選擇，再按一次選單鍵繼續"), HintFontSize, false, FRestaurantUIStyle::TextDim, 208.f);
+	AddCenteredText(LOCTEXT("Hint", "看著按鈕或用光線按扳機選擇，再按一次左手選單鍵繼續"), HintFontSize, false, FRestaurantUIStyle::TextDim, 208.f);
 
 	// 按鈕
 	ButtonFrames.Reset();
