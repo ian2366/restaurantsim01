@@ -147,12 +147,20 @@
   - 還沒做：VR 實機看右手位置（等 ian，#19）；飛入動畫還沒到右手就先拿著（等 kuoyc 的 HUD 函式）
 - [x] 關閉 #43（neil 的試玩回報）：水槽和櫃台重疊（12/10 修好）、物品欄提早彈一下（kuoyc `bca3337`＋neil `03460ab`）、洗過的菜模型（rayyo PR #49）都處理完了
 - [x] #19 提醒 ian 借頭盔實機測試：附上 9 項測試清單（光線、扳機、揮拳、握把、左右 Menu、左右觸控板、開始選單）和回報方式
+- [x] Windows 打包（PC VR，Development）：`RunUAT BuildCookRun` 成功，10 分 48 秒，cook 沒有錯誤和警告（只有 Visual Studio 版本比建議的新）
+  - 輸出在 repo 外：`Documents/restaurantsim01_builds/Windows/restaurantsim01.exe`（約 1.1 GB），整個資料夾複製過去就能跑，不用裝 UE
+  - 沒頭盔自動進電腦測試模式；開 SteamVR + Vive 就是 VR 模式，ian 借到頭盔可以直接用這個測
+- [x] 查 Message Log 的 `M_Art_Palette` 地圖檢查警告：rayyo 的材質沒勾 `Used with Static Lighting`（12/10 開始出現），開 #53 請 rayyo 修，附上修法；材質是 rayyo 的區塊，我們沒改
+- [x] 清分支：本機 34 個已合進 main 的 `alex/*` 分支用 `git branch -d` 刪掉；origin 上 7 個已合併的 alex 分支要在 GitHub 或自己下指令刪
 
 ## 進行中
 - [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單、左 Menu 暫停、右 Menu 看配方、握把切格子、左觸控板轉向、右觸控板瞬移（初代 Vive，ian 跟老師約時間借頭盔，#19）
+- [ ] 試玩打包版：場景顏色（#53 材質）、整局流程
 
 ## 等其他人
 - [ ] 左手配方卡（#31，PLAN 12/13 改的）：kuoyc 做，綁 `OnRecipeVisibilityChanged`
+- [ ] `M_Art_Palette` 勾 `Used with Static Lighting`（#53）：rayyo 修好後重新打包
+- [ ] HUD「物品欄這一格現在顯示什麼」函式（#31）：kuoyc 做，讓手上的模型等飛入動畫到了再換
 
 
 ## 遇到的問題 / 需要協助
