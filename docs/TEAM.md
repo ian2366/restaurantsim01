@@ -39,6 +39,7 @@
   | `Core/RestaurantGazeTarget.h` | 凝視目標介面 `IRestaurantGazeTarget`：`CanGaze`、`GetGazeText`、`OnGazeBegin`／`OnGazeEnd`／`OnGazeTriggered`（看滿約 1 秒） | ian（客人展開點單）、kuoyc（選單按鈕） |
   | `Core/RestaurantGazeButtonComponent.h` | 現成的凝視按鈕（方塊範圍）：設 `Give Item` 看 1 秒就放進物品欄，或綁 `On Gaze Triggered` | neil（冰箱 6 個拿取鍵、咖啡機） |
   | `Core/RestaurantGazeComponent.h` | 玩家的凝視（PLAN 6.2）：從頭部打射線、計時、畫面中央準心。`GetGazeProgress()`（0～1）、`GetGazeText()`、`OnGazeTargetChanged` | kuoyc（凝視進度圈） |
+  | `Core/RestaurantHeldItemComponent.h` | 手上看得到物品（PLAN 4.5、#31）：物品欄選到的那一格掛在右手（`MotionControllerRightGrip`），電腦測試模式在相機右下方；空格就空手。模型用 neil 的 `UNeilItemVisuals::ApplyItemMesh`，大小調 `IngredientSize`／`DishSize`／`CleaningToolSize`。玩家身上自動加上 | 不用呼叫；rayyo 換模型會自動更新 |
   | `Core/RestaurantDesktopModeComponent.h` | 電腦測試模式：沒有頭盔時自動開啟，滑鼠轉視角、WASD 走路、準心 + E 互動、左鍵出拳、1～5 物品欄 | 全部（沒有頭盔時測試） |
 
 - 玩家（`Content/Core/BP_RestaurantPawn`）已經掛好以上元件，大家要接的方式：
