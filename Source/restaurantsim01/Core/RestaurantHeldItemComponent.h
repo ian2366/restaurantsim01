@@ -41,7 +41,7 @@ public:
 
 	/** 電腦測試模式：模型相對相機的位置（右下方），不擋到畫面中央的準心 */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
-	FVector DesktopOffset = FVector(45.f, 22.f, -20.f);
+	FVector DesktopOffset = FVector(50.f, 22.f, -13.f);
 
 	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
 	FRotator DesktopRotation = FRotator(0.f, -20.f, 0.f);
@@ -57,6 +57,10 @@ public:
 	/** 拖把最長邊幾公分（VR 裡太長會一直插進櫃台，所以比實際短） */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem", meta = (ClampMin = "1"))
 	float CleaningToolSize = 70.f;
+
+	/** 個別物品要另外轉的角度（加在 HandRotation／DesktopRotation 上）。預設拖把往前傾 25 度 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	TMap<ERestaurantItem, FRotator> RotationOverrides;
 
 	/** 個別物品要另外調大小時填這裡（最長邊公分，會蓋過上面的預設） */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")

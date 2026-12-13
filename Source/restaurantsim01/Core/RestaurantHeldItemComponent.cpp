@@ -14,6 +14,8 @@ URestaurantHeldItemComponent::URestaurantHeldItemComponent()
 	// 只用來檢查 VR 有沒有晚一點才開（VR Preview 可能比 BeginPlay 晚開立體畫面），不用每幀
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.TickInterval = 0.5f;
+
+	RotationOverrides.Add(ERestaurantItem::CleaningTool, FRotator(-25.f, 0.f, 0.f));
 }
 
 void URestaurantHeldItemComponent::BeginPlay()
@@ -178,7 +180,11 @@ void URestaurantHeldItemComponent::Refresh()
 
 	// ApplyItemMesh 已經設好縮放；模型的軸心不一定在中間（rayyo 的模型多半在底部），改成模型中心對準手
 	const FVector Offset = bAttachedToHand ? HandOffset : DesktopOffset;
-	const FRotator Rotation = bAttachedToHand ? HandRotation : DesktopRotation;
+	FRotator Rotation = bAttachedToHand ? HandRotation : DesktopRotation;
+	if (const FRotator* Extra = RotationOverrides.Find(Item))
+	{
+		Rotation = (FQuat(Rotation) * FQuat(*Extra)).Rotator();
+	}
 	const FVector Center = HeldMesh->GetStaticMesh()->GetBoundingBox().GetCenter() * HeldMesh->GetRelativeScale3D();
 	HeldMesh->SetRelativeLocationAndRotation(Offset - Rotation.RotateVector(Center), Rotation);
 }
