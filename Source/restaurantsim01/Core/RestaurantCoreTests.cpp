@@ -157,6 +157,105 @@ bool FAlexTestViveInputMapping::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #19：蘑菇頭＋ABXY 手把。Focus 3／Cosmos 有自己的按鍵（Plugins/RestaurantXRControllers），
+// 執行環境不支援時用 OculusTouch_*／ValveIndex_* 對應過去，最後還有 SimpleController_*。每個按鍵對到正確的動作、只出現一次
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestThumbstickInputMapping, "Restaurant.Alex.Input.ThumbstickMapping",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
+{
+	const URestaurantPlayerInputComponent* Defaults = GetDefault<URestaurantPlayerInputComponent>();
+	UInputMappingContext* Restaurant = Defaults->MappingContextAsset.LoadSynchronous();
+	UInputMappingContext* Movement = LoadObject<UInputMappingContext>(nullptr, TEXT("/Game/Core/Input/IMC_RestaurantVR.IMC_RestaurantVR"));
+	if (!TestNotNull(TEXT("IMC_Restaurant 載入成功"), Restaurant) || !TestNotNull(TEXT("IMC_RestaurantVR 載入成功"), Movement)
+		|| !TestNotNull(TEXT("IA_Restaurant_TurnStick 載入成功"), Defaults->TurnStickActionAsset.LoadSynchronous()))
+	{
+		return false;
+	}
+
+	TMap<FName, FString> KeyToAction;
+	auto Collect = [this, &KeyToAction](const UInputMappingContext* Context)
+	{
+		for (const FEnhancedActionKeyMapping& Mapping : Context->GetMappings())
+		{
+			const FName Key = Mapping.Key.GetFName();
+			const FString KeyName = Key.ToString();
+			if (!Mapping.Action || !(KeyName.StartsWith(TEXT("OculusTouch_")) || KeyName.StartsWith(TEXT("ValveIndex_"))
+				|| KeyName.StartsWith(TEXT("ViveFocus3_")) || KeyName.StartsWith(TEXT("ViveCosmos_")) || KeyName.StartsWith(TEXT("SimpleController_"))))
+			{
+				continue;
+			}
+			TestFalse(FString::Printf(TEXT("%s 只設定一次"), *KeyName), KeyToAction.Contains(Key));
+			TestTrue(FString::Printf(TEXT("%s 是有效的按鍵"), *KeyName), Mapping.Key.IsValid());
+			KeyToAction.Add(Key, Mapping.Action->GetName());
+		}
+	};
+	Collect(Restaurant);
+	Collect(Movement);
+
+	const TPair<const TCHAR*, const TCHAR*> Expected[] = {
+		{ TEXT("OculusTouch_Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
+		{ TEXT("OculusTouch_Right_Grip_Axis"), TEXT("IA_Restaurant_NextSlot") },
+		{ TEXT("OculusTouch_Left_Grip_Axis"), TEXT("IA_Restaurant_PreviousSlot") },
+		{ TEXT("OculusTouch_Left_Menu_Click"), TEXT("IA_Restaurant_Menu") },
+		{ TEXT("OculusTouch_Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
+		{ TEXT("OculusTouch_Left_Thumbstick_X"), TEXT("IA_Restaurant_TurnStick") },
+		{ TEXT("OculusTouch_Right_Thumbstick_Y"), TEXT("IA_Move") },
+		{ TEXT("ValveIndex_Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
+		{ TEXT("ValveIndex_Right_Grip_Axis"), TEXT("IA_Restaurant_NextSlot") },
+		{ TEXT("ValveIndex_Left_Grip_Axis"), TEXT("IA_Restaurant_PreviousSlot") },
+		{ TEXT("ValveIndex_Left_B_Click"), TEXT("IA_Restaurant_Menu") },
+		{ TEXT("ValveIndex_Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
+		{ TEXT("ValveIndex_Left_Thumbstick_X"), TEXT("IA_Restaurant_TurnStick") },
+		{ TEXT("ValveIndex_Right_Thumbstick_Y"), TEXT("IA_Move") },
+		{ TEXT("SimpleController_Right_Select_Click"), TEXT("IA_Restaurant_Interact") },
+		{ TEXT("SimpleController_Left_Select_Click"), TEXT("IA_Restaurant_NextSlot") },
+		{ TEXT("SimpleController_Left_Menu_Click"), TEXT("IA_Restaurant_Menu") },
+	};
+	for (const TCHAR* Prefix : { TEXT("ViveFocus3"), TEXT("ViveCosmos") })
+	{
+		const TPair<const TCHAR*, const TCHAR*> HTC[] = {
+			{ TEXT("Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
+			{ TEXT("Right_Grip_Click"), TEXT("IA_Restaurant_NextSlot") },
+			{ TEXT("Left_Grip_Click"), TEXT("IA_Restaurant_PreviousSlot") },
+			{ TEXT("Left_Menu_Click"), TEXT("IA_Restaurant_Menu") },
+			{ TEXT("Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
+			{ TEXT("Left_Thumbstick_X"), TEXT("IA_Restaurant_TurnStick") },
+			{ TEXT("Right_Thumbstick_Y"), TEXT("IA_Move") },
+		};
+		for (const TPair<const TCHAR*, const TCHAR*>& Pair : HTC)
+		{
+			const FString Key = FString::Printf(TEXT("%s_%s"), Prefix, Pair.Key);
+			const FString* Action = KeyToAction.Find(FName(*Key));
+			TestEqual(FString::Printf(TEXT("%s → %s"), *Key, Pair.Value), Action ? *Action : FString(TEXT("(沒有設定)")), FString(Pair.Value));
+		}
+	}
+	for (const TPair<const TCHAR*, const TCHAR*>& Pair : Expected)
+	{
+		const FString* Action = KeyToAction.Find(FName(Pair.Key));
+		TestEqual(FString::Printf(TEXT("%s → %s"), Pair.Key, Pair.Value), Action ? *Action : FString(TEXT("(沒有設定)")), FString(Pair.Value));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestTurnStick, "Restaurant.Alex.Input.TurnStick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestTurnStick::RunTest(const FString& Parameters)
+{
+	URestaurantPlayerInputComponent* Input = NewObject<URestaurantPlayerInputComponent>(GetTransientPackage());
+	TestEqual(TEXT("輕推不轉"), Input->UpdateTurnStick(0.5f), 0.f);
+	TestEqual(TEXT("推到右邊轉 +45"), Input->UpdateTurnStick(0.9f), 45.f);
+	TestEqual(TEXT("一直推著不會連續轉"), Input->UpdateTurnStick(1.f), 0.f);
+	TestEqual(TEXT("還沒回到中間不能再轉"), Input->UpdateTurnStick(0.5f), 0.f);
+	TestEqual(TEXT("回到中間"), Input->UpdateTurnStick(0.1f), 0.f);
+	TestEqual(TEXT("推到左邊轉 -45"), Input->UpdateTurnStick(-0.8f), -45.f);
+	TestEqual(TEXT("直接從左甩到右也要先回中間"), Input->UpdateTurnStick(0.9f), 0.f);
+	TestEqual(TEXT("放開"), Input->UpdateTurnStick(0.f), 0.f);
+	TestEqual(TEXT("放開後可以再轉"), Input->UpdateTurnStick(0.9f), 45.f);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestSnapTurn, "Restaurant.Alex.Input.SnapTurn",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 

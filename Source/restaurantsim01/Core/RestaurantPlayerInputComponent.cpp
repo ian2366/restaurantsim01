@@ -9,7 +9,9 @@
 #include "Camera/CameraComponent.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
+#include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
+#include "IXRTrackingSystem.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "GameFramework/Pawn.h"
@@ -30,6 +32,7 @@ URestaurantPlayerInputComponent::URestaurantPlayerInputComponent()
 	RecipeActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_Recipe.IA_Restaurant_Recipe")));
 	TurnPressActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnPress.IA_Restaurant_TurnPress")));
 	TurnAxisActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnAxis.IA_Restaurant_TurnAxis")));
+	TurnStickActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnStick.IA_Restaurant_TurnStick")));
 }
 
 bool URestaurantPlayerInputComponent::LoadInputAssets()
@@ -42,6 +45,7 @@ bool URestaurantPlayerInputComponent::LoadInputAssets()
 	RecipeAction = RecipeActionAsset.LoadSynchronous();
 	TurnPressAction = TurnPressActionAsset.LoadSynchronous();
 	TurnAxisAction = TurnAxisActionAsset.LoadSynchronous();
+	TurnStickAction = TurnStickActionAsset.LoadSynchronous(); // 選用：沒有也能玩
 	return MappingContext && InteractAction && NextSlotAction && PreviousSlotAction && MenuAction && RecipeAction
 		&& TurnPressAction && TurnAxisAction;
 }
@@ -118,6 +122,47 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	{
 		GetWorld()->GetTimerManager().SetTimer(VRStartupTimer, this, &URestaurantPlayerInputComponent::CheckVRStartup, 0.1f, /*bLoop=*/true);
 	}
+
+	// 實機除錯（#19）：手把的 interaction profile 要等執行環境綁好才知道，前 60 秒每秒看一次，換了才寫 log
+	if (GetWorld())
+	{
+		GetWorld()->GetTimerManager().SetTimer(XRDeviceLogTimer, this, &URestaurantPlayerInputComponent::LogXRDevices, 1.f, /*bLoop=*/true);
+	}
+}
+
+void URestaurantPlayerInputComponent::LogXRDevices()
+{
+	XRDeviceLogElapsed += 1.f;
+	if (XRDeviceLogElapsed > 60.f && GetWorld())
+	{
+		GetWorld()->GetTimerManager().ClearTimer(XRDeviceLogTimer);
+	}
+
+	IXRTrackingSystem* XR = GEngine ? GEngine->XRSystem.Get() : nullptr;
+	if (!XR || !URestaurantDesktopModeComponent::IsVRActive())
+	{
+		return;
+	}
+
+	auto GetProfile = [this, XR](EControllerHand Hand)
+	{
+		FXRMotionControllerState State;
+		XR->GetMotionControllerState(this, EXRSpaceType::UnrealWorldSpace, Hand, EXRControllerPoseType::Grip, State);
+		return State.DeviceName.IsNone() ? FString(TEXT("(none yet)")) : State.DeviceName.ToString();
+	};
+	const FString Left = GetProfile(EControllerHand::Left);
+	const FString Right = GetProfile(EControllerHand::Right);
+	if (Left == LoggedLeftProfile && Right == LoggedRightProfile)
+	{
+		return;
+	}
+	if (LoggedLeftProfile.IsEmpty())
+	{
+		UE_LOG(LogTemp, Log, TEXT("RestaurantPlayerInput: XR system %s, runtime %s"), *XR->GetSystemName().ToString(), *XR->GetVersionString());
+	}
+	LoggedLeftProfile = Left;
+	LoggedRightProfile = Right;
+	UE_LOG(LogTemp, Log, TEXT("RestaurantPlayerInput: left controller profile %s, right controller profile %s"), *Left, *Right);
 }
 
 void URestaurantPlayerInputComponent::CheckVRStartup()
@@ -169,6 +214,7 @@ void URestaurantPlayerInputComponent::EndPlay(const EEndPlayReason::Type EndPlay
 	if (UWorld* World = GetWorld())
 	{
 		World->GetTimerManager().ClearTimer(VRStartupTimer);
+		World->GetTimerManager().ClearTimer(XRDeviceLogTimer);
 	}
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
@@ -207,6 +253,11 @@ void URestaurantPlayerInputComponent::Setup(APlayerController* PC)
 	InputComp->BindAction(RecipeAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnRecipe);
 	InputComp->BindAction(TurnPressAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnTurnPress);
 	InputComp->BindActionValue(TurnAxisAction); // 按下觸控板時讀左右位置
+	if (TurnStickAction)
+	{
+		InputComp->BindAction(TurnStickAction, ETriggerEvent::Triggered, this, &URestaurantPlayerInputComponent::OnTurnStick);
+		InputComp->BindAction(TurnStickAction, ETriggerEvent::Completed, this, &URestaurantPlayerInputComponent::OnTurnStickReleased);
+	}
 	PC->PushInputComponent(InputComp);
 
 	BoundController = PC;
@@ -316,6 +367,39 @@ void URestaurantPlayerInputComponent::OnTurnPress(const FInputActionValue& Value
 	{
 		SnapTurn(Degrees);
 	}
+}
+
+float URestaurantPlayerInputComponent::UpdateTurnStick(float StickX)
+{
+	const float Magnitude = FMath::Abs(StickX);
+	if (bTurnStickLatched)
+	{
+		if (Magnitude < TurnStickResetThreshold)
+		{
+			bTurnStickLatched = false; // 回到中間：下次可以再轉
+		}
+		return 0.f;
+	}
+	if (Magnitude < TurnStickThreshold)
+	{
+		return 0.f;
+	}
+	bTurnStickLatched = true;
+	return StickX > 0.f ? SnapTurnDegrees : -SnapTurnDegrees;
+}
+
+void URestaurantPlayerInputComponent::OnTurnStick(const FInputActionValue& Value)
+{
+	const float Degrees = UpdateTurnStick(Value.Get<float>());
+	if (Degrees != 0.f)
+	{
+		SnapTurn(Degrees);
+	}
+}
+
+void URestaurantPlayerInputComponent::OnTurnStickReleased(const FInputActionValue& Value)
+{
+	UpdateTurnStick(0.f); // 放開（值變 0）時 Triggered 不會再來，在這裡解除
 }
 
 void URestaurantPlayerInputComponent::SnapTurn(float Degrees)

@@ -152,9 +152,19 @@
   - 沒頭盔自動進電腦測試模式；開 SteamVR + Vive 就是 VR 模式，ian 借到頭盔可以直接用這個測
 - [x] 查 Message Log 的 `M_Art_Palette` 地圖檢查警告：rayyo 的材質沒勾 `Used with Static Lighting`（12/10 開始出現），開 #53 請 rayyo 修，附上修法；材質是 rayyo 的區塊，我們沒改
 - [x] 清分支：本機 34 個已合進 main 的 `alex/*` 分支用 `git branch -d` 刪掉；origin 上 7 個已合併的 alex 分支要在 GitHub 或自己下指令刪
+- [x] 12/14 Focus 3 實測手把完全沒反應（#19）→ `alex/focus3-input`：任何 HTC 頭盔都能玩
+  - 原因：IMC 只有 `Vive_*`（初代觸控板手把），UE 5.8 內建 OpenXR 不認得 Focus 3／Cosmos 手把
+  - 新外掛 `Plugins/RestaurantXRControllers`：註冊 Focus 3、Cosmos 的 interaction profile（HTC 的 OpenXR 擴充，選用：執行環境不支援就跳過）和 KHR Simple Controller 的按鍵
+  - IMC 加上 `ViveFocus3_*`、`ViveCosmos_*`、`OculusTouch_*`、`ValveIndex_*`、`SimpleController_*`：右扳機互動、握把換格、左 Menu 暫停、B 看配方、右蘑菇頭瞬移（`IA_Move`）、左蘑菇頭轉向（新的 `IA_Restaurant_TurnStick`，推一次轉 45°，回中間才能再轉）
+  - log 會寫執行環境和手把的 interaction profile（`RestaurantPlayerInput: left/right controller profile ...`）
+  - **MSVC 14.52 的坑**：`IModularFeature` 是空的基底，14.52 轉指標時位移 7、Epic 編的 OpenXRHMD 用 8 → 外掛一載入就當機。改成自己算位移註冊（見外掛裡 `GetFeaturePointer` 的註解）
+  - `Tools/Release/StartVR_SteamVR.bat`：自動找 SteamVR，用 `XR_RUNTIME_JSON` 讓遊戲用 SteamVR 的 OpenXR（不改電腦設定）；**只能用 ASCII**（UTF-8 中文 cmd 會讀錯），路徑有 `(x86)` 要用 `goto`＋延遲展開
+  - 打包加 `bIncludeAppLocalPrerequisites`／`bIncludePrerequisites`：VC++ DLL（14.50）放在 exe 旁邊，確認過涵蓋 exe（14.52 編譯）用到的全部函式，測試電腦不用另外裝
+  - `Tools/Release/README_VR.txt`：測試電腦需求、怎麼開、按鍵、出問題帶回哪個 log
+  - 新測試 `Restaurant.Alex.Input.ThumbstickMapping`、`Restaurant.Alex.Input.TurnStick`
 
 ## 進行中
-- [ ] VR 實機測試：光線方向、揮拳速度門檻、扳機選選單、左 Menu 暫停、右 Menu 看配方、握把切格子、左觸控板轉向、右觸控板瞬移（初代 Vive，ian 跟老師約時間借頭盔，#19）
+- [ ] VR 實機測試（頭盔每次不一定，可能是 Focus 3／Cosmos／初代 Vive）：用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、右蘑菇頭瞬移、左蘑菇頭轉向，帶回 log 看 interaction profile（#19）
 - [ ] 試玩打包版：場景顏色（#53 材質）、整局流程
 
 ## 等其他人
@@ -169,4 +179,4 @@
 - **pull 之後一定要重建模組**：12/9 很多 C++ 進 main，沒重建的話會出現 `BP_BloodStain`、`ABP_Customer` load error，冰箱的 `Glow_*` 按鈕也不會出現。這時**不要存檔**，關掉 UE 重新編譯再開。
 
 ## 更新日期
-2026-12-13
+2026-12-14
