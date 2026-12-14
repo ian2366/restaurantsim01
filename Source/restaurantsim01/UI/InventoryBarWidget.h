@@ -83,6 +83,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|UI")
 	int32 GetSlotCount() const { return SlotWidgets.Num() > 0 ? SlotWidgets.Num() : DefaultSlotCount; }
 
+	/** 格子建好了、也綁到物品欄了（Widget 第一次畫之前還沒有格子，GetDisplayedItem 不能用） */
+	bool IsReady() const { return SlotWidgets.Num() > 0 && BoundInventory.IsValid(); }
+
 	UFUNCTION(BlueprintPure, Category = "Restaurant|UI")
 	URestaurantInventoryComponent* GetBoundInventory() const { return BoundInventory.Get(); }
 

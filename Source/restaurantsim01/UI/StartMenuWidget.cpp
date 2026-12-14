@@ -20,9 +20,9 @@ namespace StartMenu
 	constexpr float Width = 860.f;
 	constexpr float Height = 782.f;
 	constexpr float HowToTop = 202.f;   // 第一行操作說明的中心
-	constexpr float HowToStep = 42.f;   // 8 行（Vive 按鍵表 #19），字 26 不縮小
-	constexpr float KeyColumnX = 175.f; // 按鍵那一欄的左邊（整塊說明置中）
-	constexpr float DescColumnX = 415.f;
+	constexpr float HowToStep = 42.f;   // 8 行（按鍵表 #60），字 26 不縮小
+	constexpr float KeyColumnX = 60.f;  // 按鍵那一欄的左邊（整塊說明置中）
+	constexpr float DescColumnX = 300.f;
 	constexpr float ButtonWidth = 300.f;
 	constexpr float ButtonHeight = 140.f;
 	constexpr float ButtonGap = 40.f;
@@ -106,16 +106,16 @@ void UStartMenuWidget::BuildWidgetTree()
 	SubtitleText->SetColorAndOpacity(FSlateColor(FLinearColor(0.85f, 0.85f, 0.88f, 1.f)));
 	SetLevelDuration(600.f);
 
-	// 操作說明：按鍵（黃）＋做什麼（白），Vive 按鍵照 alex 的 #19 按鍵表（main 3996770）
+	// 操作說明：按鍵（黃）＋做什麼（白），照 alex 的按鍵表（#60）：Focus 3／Cosmos（蘑菇頭＋ABXY）為主，初代 Vive 不一樣的寫在括號裡
 	const FText Keys[] = {
 		LOCTEXT("KeyGaze", "看著客人 1 秒"),
 		LOCTEXT("KeyTrigger", "光線＋扳機"),
 		LOCTEXT("KeyGrip", "握把"),
 		LOCTEXT("KeySwing", "揮動手把"),
 		LOCTEXT("KeyMenu", "左手選單鍵"),
-		LOCTEXT("KeyRecipe", "右手選單鍵"),
-		LOCTEXT("KeyTeleport", "右觸控板按下"),
-		LOCTEXT("KeyTurn", "左觸控板左右"),
+		LOCTEXT("KeyRecipe", "右手 B 鍵"),
+		LOCTEXT("KeyTeleport", "右蘑菇頭前推"),
+		LOCTEXT("KeyTurn", "左蘑菇頭左右"),
 	};
 	const FText Descs[] = {
 		LOCTEXT("DescGaze", "查看點單和耐心"),
@@ -123,9 +123,9 @@ void UStartMenuWidget::BuildWidgetTree()
 		LOCTEXT("DescGrip", "換物品欄"),
 		LOCTEXT("DescSwing", "打客人（不扣分）"),
 		LOCTEXT("DescMenu", "暫停遊戲"),
-		LOCTEXT("DescRecipe", "看配方"),
-		LOCTEXT("DescTeleport", "瞬間移動"),
-		LOCTEXT("DescTurn", "轉向"),
+		LOCTEXT("DescRecipe", "看配方（初代 Vive 右選單鍵）"),
+		LOCTEXT("DescTeleport", "放開瞬移（初代 Vive 右觸控板）"),
+		LOCTEXT("DescTurn", "轉向（初代 Vive 左觸控板）"),
 	};
 	static_assert(UE_ARRAY_COUNT(Keys) == UE_ARRAY_COUNT(Descs), "Keys and Descs must match");
 	static_assert(HowToTop + (UE_ARRAY_COUNT(Keys) - 1) * HowToStep + HowToStep < HintY, "How-to rows must end above the hint");

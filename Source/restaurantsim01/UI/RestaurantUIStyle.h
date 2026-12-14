@@ -105,4 +105,14 @@ struct RESTAURANTSIM01_API FRestaurantUIStyle
 	 */
 	static bool ComputeFloatingMenuPlacement(const UObject* WorldContext, const AActor* IgnoreActor, const FVector2D& DesignSize,
 		float WorldWidth, float Distance, float MinDistance, float GazePixelY, FFloatingMenuPlacement& Out);
+
+	// ---- 掛在左手旁邊的面板（物品欄、配方卡，#59）共用的擺放方式 ----
+
+	/**
+	 * 面板中心放在「從眼睛看過去」手的右邊 RightCm、上方 UpCm，正面（+X）朝向眼睛、字不會歪。
+	 * 只用眼睛和手的位置算，不用手把自己的座標軸：Vive／Cosmos／Focus 3 的 Grip 軸向不一樣，
+	 * 照手把的軸放的話「上方」在實機會變成下面。
+	 * CameraRight：相機的右方向（世界座標）。歪頭不影響（只取水平方向）。
+	 */
+	static FTransform ComputeHandPanelTransform(const FVector& Eye, const FVector& CameraRight, const FVector& Hand, float RightCm, float UpCm);
 };
