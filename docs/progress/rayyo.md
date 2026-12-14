@@ -58,6 +58,10 @@
   - 窗外街景 `Art/Environment/SM_Backdrop_Street`（地面＋對面一排店面，`MI_Backdrop_Street` 的 Glow 0.8），主地圖由 alex 擺
   - 驗證：`L_Rayyo_KitDemo` 左牆外擺街景，從門口看得到街道、門檻沒有黑縫、字是正的（地圖沒存）；主地圖 Play 物品欄圖示是新的，客人點沙拉時叉子伸得到碗裡
   - 窗戶牆 `SM_Wall_Window_200` 拿掉不透明玻璃（留反光線，窗洞有碰撞），從窗戶也看得到街景（批次 `window-v2`，說明在 `Content/Developers/rayyo/ArtNotes/window-v2.md`）
+- [x] 女性客人、蔥末裝碗（2026-12-14，#50 #31，分支 `rayyo/customer-f-scallion`），說明在 `Content/Developers/rayyo/ArtNotes/customer-f-v1.md`、`polish-v2.md`
+  - 女性客人 `Art/Characters/Customer/SK_Customer_F`：同一副骨架 `SK_Customer_Skeleton`，`ABP_Customer` 和全部動畫（含 3 種吃飯＋餐具）直接共用；身高（161.7 cm）、手臂跟男生一樣，吃飯碰得到碗；材質共用 `MI_Customer_A～D`、Physics Asset 共用 `SK_Customer_PhysicsAsset`；匯入腳本 `Scripts/import_customer_f.py`
+  - 蔥末 `SM_Ing_ChoppedScallion` 改成小碗裝蔥花（10.8 × 7.1 cm，跟 `SM_CleanBowl` 同款白碗藍邊），圖示 `T_Icon_ChoppedScallion` 重畫（#31 ian 12/13 回饋：手上拿著像一片盤子）
+  - 驗證：主地圖 Play 時把客人換成女生（只改 Play 裡的複本），座位 1 筷子、座位 3 叉子吃飯：右手離碗口 10.7～12.3 cm（男生 11.1），裙子、腳、身體沒穿過吧台，只有吃飯那一根餐具露出來；蔥末放在托盤上底部剛好貼齊（+0.0 cm）、物品欄圖示和手上都是碗裝的；骨架沒有被改到
 
 ## 進行中
 
@@ -76,4 +80,4 @@
 - 坐著的客人變黃燈會播 `A_SitAngry`（`State` 8）；排隊黃燈仍然播站姿的 `A_Angry`
 
 ## 更新日期
-2026-12-10
+2026-12-14
