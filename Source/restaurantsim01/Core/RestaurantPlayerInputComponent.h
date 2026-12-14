@@ -7,6 +7,12 @@
 // Vive 手把（#19，PLAN 6.1）：
 //   右扳機 = 互動、右握把 = 下一格、左握把 = 上一格、左 Menu = 暫停、右 Menu = 看配方、
 //   左觸控板按下左／右 = 快速轉向（這個元件處理）、右觸控板按下 = 瞬移（模板 IA_Move，在 IMC_RestaurantVR）
+//
+// 蘑菇頭＋ABXY 手把（Vive Focus 3／Cosmos，#19）：UE 內建 OpenXR 沒有這兩支的按鍵，
+// 所以用 OculusTouch_*（同樣是蘑菇頭＋ABXY）讓執行環境對應過去，另外也加了 ValveIndex_*：
+//   右扳機 = 互動、右握把 = 下一格、左握把 = 上一格、左 Menu = 暫停、B = 看配方、
+//   左蘑菇頭左／右 = 快速轉向（IA_Restaurant_TurnStick，這個元件處理）、右蘑菇頭往前推→放開 = 瞬移（IA_Move）
+// 實際用了哪個 interaction profile 會寫在 log：「RestaurantPlayerInput: left/right controller profile ...」
 
 #pragma once
 
@@ -64,6 +70,18 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	TSoftObjectPtr<UInputAction> TurnAxisActionAsset;
 
+	/** 快速轉向：蘑菇頭左右（Axis1D，-1 左 ～ 1 右）。推過 TurnStickThreshold 轉一次，回到中間才能再轉。沒有這個資源也能玩（只是不能用蘑菇頭轉） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	TSoftObjectPtr<UInputAction> TurnStickActionAsset;
+
+	/** 蘑菇頭推多遠才轉（0～1） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "0.1", ClampMax = "1"))
+	float TurnStickThreshold = 0.7f;
+
+	/** 蘑菇頭回到多中間才能再轉一次（0～1，要比 TurnStickThreshold 小） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "0", ClampMax = "1"))
+	float TurnStickResetThreshold = 0.3f;
+
 	/** 快速轉向一次轉幾度（模板也是 45） */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "1", ClampMax = "180"))
 	float SnapTurnDegrees = 45.f;
@@ -95,6 +113,13 @@ public:
 	/** 以頭（相機）為中心轉身。正數往右、負數往左 */
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Input")
 	void SnapTurn(float Degrees);
+
+	/**
+	 * 蘑菇頭左右推的值（每次輸入更新時呼叫）要轉幾度：推過門檻且已回過中間 → 轉一次；回到中間 → 下次可以再轉。
+	 * 不轉回傳 0。藍圖／測試也可以直接呼叫。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Input")
+	float UpdateTurnStick(float StickX);
 
 	/** 觸控板按下時的位置要轉幾度：中間（小於門檻）回傳 0 */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Input")
@@ -128,6 +153,11 @@ private:
 	void OnMenu(const FInputActionValue& Value);
 	void OnRecipe(const FInputActionValue& Value);
 	void OnTurnPress(const FInputActionValue& Value);
+	void OnTurnStick(const FInputActionValue& Value);
+	void OnTurnStickReleased(const FInputActionValue& Value);
+
+	/** 記錄頭盔、OpenXR 執行環境和左右手把的 interaction profile（換了才再記一次），方便看實機用了哪組按鍵 */
+	void LogXRDevices();
 
 	URestaurantInventoryComponent* GetInventory() const;
 	URestaurantPointerComponent* GetPointer() const;
@@ -157,6 +187,9 @@ private:
 	TObjectPtr<UInputAction> TurnAxisAction;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> TurnStickAction;
+
+	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> InputComp;
 
 	TWeakObjectPtr<APlayerController> BoundController;
@@ -166,4 +199,12 @@ private:
 	void CheckVRStartup();
 	FTimerHandle VRStartupTimer;
 	float VRStartupElapsed = 0.f;
+
+	/** 蘑菇頭轉向：已經轉過、等回到中間 */
+	bool bTurnStickLatched = false;
+
+	FTimerHandle XRDeviceLogTimer;
+	float XRDeviceLogElapsed = 0.f;
+	FString LoggedLeftProfile;
+	FString LoggedRightProfile;
 };

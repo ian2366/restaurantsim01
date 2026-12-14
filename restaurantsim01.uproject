@@ -47,6 +47,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "RestaurantXRControllers",
+			"Enabled": true
+		},
+		{
 			"Name": "AndroidFileServer",
 			"Enabled": false
 		}
