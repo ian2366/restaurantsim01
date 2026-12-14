@@ -8,6 +8,8 @@
 #include "GameFramework/CharacterMovementComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Engine/DamageEvents.h"
+#include "Engine/SkeletalMesh.h"
+#include "Misc/PackageName.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "Core/RestaurantRecipeLibrary.h"
@@ -36,6 +38,22 @@ ACustomer::ACustomer()
 	OrderBubble->SetDrawAtDesiredSize(true);                     // 大小配合文字
 	OrderBubble->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	OrderBubble->SetVisibility(false);                           // 點餐前先藏起來
+
+	// rayyo 的男女客人模型（#50）：資源存在才載入，還沒進 main 的時候不會噴錯
+	static const TCHAR* BodyMeshPaths[] = {
+		TEXT("/Game/Art/Characters/Customer/SK_Customer.SK_Customer"),
+		TEXT("/Game/Art/Characters/Customer/SK_Customer_F.SK_Customer_F"),
+	};
+	for (const TCHAR* Path : BodyMeshPaths)
+	{
+		if (FPackageName::DoesPackageExist(FPackageName::ObjectPathToPackageName(FString(Path))))
+		{
+			if (USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, Path))
+			{
+				BodyMeshes.Add(Body);
+			}
+		}
+	}
 }
 
 void ACustomer::Tick(float DeltaSeconds)
@@ -50,6 +68,15 @@ void ACustomer::BeginPlay()
 	Super::BeginPlay();
 	Health = MaxHealth;
 	ExitLocation = GetActorLocation(); // 生成的位置 = 門口
+
+	// 隨機男女（rayyo：SK_Customer、SK_Customer_F）。要在套顏色之前換
+	if (BodyMeshes.Num() > 0)
+	{
+		if (USkeletalMesh* Body = BodyMeshes[FMath::RandRange(0, BodyMeshes.Num() - 1)])
+		{
+			GetMesh()->SetSkeletalMeshAsset(Body);
+		}
+	}
 
 	// 隨機身體顏色（rayyo：MI_Customer_A～D）
 	if (BodyMaterials.Num() > 0)
