@@ -14,6 +14,7 @@
 #include "InputAction.h"
 #include "InputMappingContext.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantHeldItemComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
@@ -247,6 +248,60 @@ bool FAlexTestHeldItem::RunTest(const FString& Parameters)
 	TestEqual(TEXT("菜用菜的大小"), Held->GetSizeForItem(ERestaurantItem::Salad), Held->DishSize);
 	TestEqual(TEXT("拖把用拖把的大小"), Held->GetSizeForItem(ERestaurantItem::CleaningTool), Held->CleaningToolSize);
 	TestEqual(TEXT("食材用食材的大小"), Held->GetSizeForItem(ERestaurantItem::Rice), Held->IngredientSize);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestSnapToFloor, "Restaurant.Alex.Input.SnapToFloor",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestSnapToFloor::RunTest(const FString& Parameters)
+{
+	AlexCoreTests::FAlexTestWorld W;
+
+	// 地板：引擎的 1m 方塊，上表面在 z = 0
+	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	AActor* Floor = W.World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("載入方塊"), Cube) || !TestNotNull(TEXT("生成地板"), Floor))
+	{
+		return false;
+	}
+	UStaticMeshComponent* FloorMesh = NewObject<UStaticMeshComponent>(Floor, TEXT("FloorMesh"));
+	FloorMesh->SetStaticMesh(Cube);
+	FloorMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
+	FloorMesh->SetCollisionResponseToAllChannels(ECR_Block);
+	Floor->SetRootComponent(FloorMesh);
+	FloorMesh->RegisterComponent();
+	Floor->SetActorLocation(FVector(1000.f, 500.f, -50.f));
+	Floor->SetActorScale3D(FVector(10.f, 10.f, 1.f));
+
+	// 玩家原點離地 92cm（PlayerStart 的高度），自己身上的元件不能被當成地板
+	AActor* Player = W.World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("生成測試玩家"), Player))
+	{
+		return false;
+	}
+	USceneComponent* Root = NewObject<USceneComponent>(Player, TEXT("Root"));
+	Player->SetRootComponent(Root);
+	Root->RegisterComponent();
+	UStaticMeshComponent* Body = NewObject<UStaticMeshComponent>(Player, TEXT("Body"));
+	Body->SetStaticMesh(Cube);
+	Body->SetCollisionResponseToAllChannels(ECR_Block);
+	Body->SetupAttachment(Root);
+	Body->RegisterComponent();
+	Body->SetRelativeLocation(FVector(0.f, 0.f, -40.f)); // 擋在玩家腳下
+	Player->SetActorLocation(FVector(1000.f, 500.f, 92.f));
+
+	// 不註冊：不跑 BeginPlay，只測移到地板
+	URestaurantPlayerInputComponent* Input = NewObject<URestaurantPlayerInputComponent>(Player);
+
+	TestTrue(TEXT("離地時會移動"), Input->SnapOwnerToFloor());
+	TestEqual(TEXT("移到地板上"), Player->GetActorLocation().Z, 0.0, 0.5);
+	TestEqual(TEXT("X 不變"), Player->GetActorLocation().X, 1000.0, 0.1);
+	TestFalse(TEXT("已經在地板上：不動"), Input->SnapOwnerToFloor());
+
+	Player->SetActorLocation(FVector(5000.f, 5000.f, 92.f)); // 地板外面
+	TestFalse(TEXT("下面沒有地板：不動"), Input->SnapOwnerToFloor());
+	TestEqual(TEXT("高度不變"), Player->GetActorLocation().Z, 92.0, 0.1);
 	return true;
 }
 

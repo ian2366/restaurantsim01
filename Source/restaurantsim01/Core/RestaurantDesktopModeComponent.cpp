@@ -13,6 +13,8 @@
 #include "GameFramework/DamageType.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "IHeadMountedDisplay.h"
+#include "IXRTrackingSystem.h"
 #include "Kismet/GameplayStatics.h"
 #include "StereoRendering.h"
 #include "UObject/UnrealType.h"
@@ -66,6 +68,16 @@ bool URestaurantDesktopModeComponent::IsVRActive()
 	return GEngine && GEngine->StereoRenderingDevice.IsValid() && GEngine->StereoRenderingDevice->IsStereoEnabled();
 }
 
+bool URestaurantDesktopModeComponent::IsHMDConnected()
+{
+	if (!GEngine || !GEngine->XRSystem.IsValid())
+	{
+		return false;
+	}
+	IHeadMountedDisplay* HMD = GEngine->XRSystem->GetHMDDevice();
+	return HMD && HMD->IsHMDConnected();
+}
+
 void URestaurantDesktopModeComponent::BeginPlay()
 {
 	Super::BeginPlay();
@@ -89,7 +101,7 @@ FRotator URestaurantDesktopModeComponent::GetViewRotation() const
 	return FRotator(Pitch, Yaw, 0.f);
 }
 
-bool URestaurantDesktopModeComponent::TryActivate()
+bool URestaurantDesktopModeComponent::TryActivate(float DeltaTime)
 {
 	AActor* Owner = GetOwner();
 	APlayerController* PC = GetPlayerController();
@@ -103,6 +115,22 @@ bool URestaurantDesktopModeComponent::TryActivate()
 		return false;
 	}
 
+	// 打包版（bStartInVR）：頭盔有接，但 SteamVR 還沒開始顯示 → 先等，不要第一幀就進電腦模式（#19）
+	// 編輯器的一般 Play 不等：頭盔插著也是想用鍵盤測；VR Preview 晚開啟由 TickComponent 的退出處理
+	if (!GetWorld()->IsPlayInEditor() && IsHMDConnected() && HmdWaitElapsed < HmdStartupWaitSeconds)
+	{
+		if (HmdWaitElapsed == 0.f)
+		{
+			UE_LOG(LogTemp, Log, TEXT("RestaurantDesktopMode: HMD connected but not displaying yet, waiting up to %.0fs"), HmdStartupWaitSeconds);
+		}
+		HmdWaitElapsed += FMath::Max(DeltaTime, KINDA_SMALL_NUMBER);
+		return false;
+	}
+	if (HmdWaitElapsed > 0.f)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RestaurantDesktopMode: HMD connected but stereo never started after %.1fs, using desktop mode"), HmdWaitElapsed);
+	}
+
 	Camera = Owner->FindComponentByClass<UCameraComponent>();
 	Pointer = Owner->FindComponentByClass<URestaurantPointerComponent>();
 	Inventory = Owner->FindComponentByClass<URestaurantInventoryComponent>();
@@ -111,6 +139,17 @@ bool URestaurantDesktopModeComponent::TryActivate()
 		UE_LOG(LogTemp, Warning, TEXT("RestaurantDesktopMode: %s has no camera, desktop mode disabled"), *Owner->GetName());
 		SetComponentTickEnabled(false);
 		return false;
+	}
+
+	// 記下原本的狀態，之後頭盔開始顯示時才能還原（Deactivate）
+	SavedCameraRelative = Camera->GetRelativeTransform();
+	if (Pointer)
+	{
+		SavedPointerParent = Pointer->GetAttachParent();
+		SavedPointerSocket = Pointer->GetAttachSocketName();
+		SavedPointerRelative = Pointer->GetRelativeTransform();
+		bSavedShowBeam = Pointer->bShowBeam;
+		SavedPointerMaxDistance = Pointer->MaxDistance;
 	}
 
 	// 沒有頭盔時相機停在地板附近：往下找地面，把相機抬到眼睛高度
@@ -129,6 +168,7 @@ bool URestaurantDesktopModeComponent::TryActivate()
 	// （這個屬性是 protected、沒有 setter，藍圖可寫，所以用反射設定）
 	if (FBoolProperty* FullTickWhenPaused = FindFProperty<FBoolProperty>(APlayerController::StaticClass(), TEXT("bShouldPerformFullTickWhenPaused")))
 	{
+		bSavedFullTickWhenPaused = FullTickWhenPaused->GetPropertyValue_InContainer(PC);
 		FullTickWhenPaused->SetPropertyValue_InContainer(PC, true);
 	}
 
@@ -148,13 +188,63 @@ bool URestaurantDesktopModeComponent::TryActivate()
 	return true;
 }
 
+void URestaurantDesktopModeComponent::Deactivate()
+{
+	bActive = false;
+	SetComponentTickEnabled(false);
+
+	// 相機：還原相對位置（之後由頭盔追蹤每幀覆蓋）
+	if (Camera)
+	{
+		Camera->SetRelativeTransform(SavedCameraRelative);
+	}
+
+	// 光線：掛回原本的手、重新顯示、距離還原
+	if (Pointer)
+	{
+		if (USceneComponent* Parent = SavedPointerParent.Get())
+		{
+			Pointer->AttachToComponent(Parent, FAttachmentTransformRules::KeepRelativeTransform, SavedPointerSocket);
+		}
+		Pointer->SetRelativeTransform(SavedPointerRelative);
+		Pointer->bShowBeam = bSavedShowBeam;
+		Pointer->MaxDistance = SavedPointerMaxDistance;
+	}
+
+	if (APlayerController* PC = GetPlayerController())
+	{
+		if (FBoolProperty* FullTickWhenPaused = FindFProperty<FBoolProperty>(APlayerController::StaticClass(), TEXT("bShouldPerformFullTickWhenPaused")))
+		{
+			FullTickWhenPaused->SetPropertyValue_InContainer(PC, bSavedFullTickWhenPaused);
+		}
+	}
+
+	// 清掉畫面左上角的電腦模式提示（頭盔裡看得到）
+	if (GEngine)
+	{
+		for (const uint64 Key : { HelpMessageKey, HoverMessageKey, InventoryMessageKey, PunchMessageKey, GazeMessageKey })
+		{
+			GEngine->RemoveOnScreenDebugMessage(Key);
+		}
+	}
+
+	UE_LOG(LogTemp, Log, TEXT("RestaurantDesktopMode: HMD started displaying, desktop test mode off (camera and pointer restored)"));
+}
+
 void URestaurantDesktopModeComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
 {
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
+	// 已經進了電腦模式，頭盔才開始顯示（SteamVR 晚開、VR Preview 晚開立體畫面）→ 退出（#19）
+	if (bActive && IsVRActive())
+	{
+		Deactivate();
+		return;
+	}
+
 	if (!bActive)
 	{
-		bActive = TryActivate();
+		bActive = TryActivate(DeltaTime);
 		if (!bActive)
 		{
 			return;

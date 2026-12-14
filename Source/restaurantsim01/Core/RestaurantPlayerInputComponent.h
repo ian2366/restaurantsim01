@@ -76,6 +76,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	bool bEnableDesktopMode = true;
 
+	/**
+	 * VR：頭盔開始顯示時，把玩家（Pawn 原點）放到腳下的地板上。
+	 * BP_RestaurantPawn 用地板當追蹤原點（LocalFloor），Pawn 原點如果離地（PlayerStart 通常離地約 90cm），
+	 * 眼睛就會變成「真實身高 + 離地高度」（#19 打包版卡天花板）。
+	 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	bool bSnapToFloorInVR = true;
+
 	/** Mapping Context 優先順序（比模板的 0 高，避免被蓋掉） */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	int32 MappingPriority = 1;
@@ -91,6 +99,10 @@ public:
 	/** 觸控板按下時的位置要轉幾度：中間（小於門檻）回傳 0 */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Input")
 	float GetSnapTurnDegreesForTrackpad(float TrackpadX) const;
+
+	/** 把玩家（Pawn 原點）移到正下方的地板；有移動回傳 true。VR 開始顯示時會自動呼叫一次（bSnapToFloorInVR） */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Input")
+	bool SnapOwnerToFloor();
 
 	/** 是否用了 IMC_Restaurant 資源（false = 資源載入失敗，只剩執行時建立的鍵盤按鍵，頭盔收不到） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Input")
@@ -149,4 +161,9 @@ private:
 
 	TWeakObjectPtr<APlayerController> BoundController;
 	bool bUsingInputAssets = false;
+
+	/** 每 0.1 秒檢查頭盔開始顯示了沒，開始了就 SnapOwnerToFloor 一次 */
+	void CheckVRStartup();
+	FTimerHandle VRStartupTimer;
+	float VRStartupElapsed = 0.f;
 };
