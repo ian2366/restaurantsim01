@@ -162,6 +162,12 @@
   - 打包加 `bIncludeAppLocalPrerequisites`／`bIncludePrerequisites`：VC++ DLL（14.50）放在 exe 旁邊，確認過涵蓋 exe（14.52 編譯）用到的全部函式，測試電腦不用另外裝
   - `Tools/Release/README_VR.txt`：測試電腦需求、怎麼開、按鍵、出問題帶回哪個 log
   - 新測試 `Restaurant.Alex.Input.ThumbstickMapping`、`Restaurant.Alex.Input.TurnStick`
+  - 新 Release `focus3-2026-12-14`、開 #60 給 ian（打包版操作說明＋測試清單）
+- [x] 合 rayyo 的 PR #56（女性客人、蔥末裝碗）、#57（街景彩蛋）：衝突只在 `docs/progress/rayyo.md`，兩邊的內容都保留，沒改文字
+- [x] 手上物品（#31 ian 12/13 回饋，`alex/held-bowl-mop`）
+  - 做好的菜放在碗裡：菜下面加 `SM_CleanBowl`（跟上菜點一樣疊法），菜＋碗一起縮放到 `DishSize`
+  - 清血漬時出現兩支拖把：neil 的拖地動畫（`ABloodStain::IsMopping`）播放中，手上的拖把先藏起來，播完再出現；neil 的程式沒改
+  - `Restaurant.Alex.HeldItem.FollowsSelectedSlot` 加碗、拖把的檢查；遊戲截圖確認蛋炒飯在碗裡
 
 ## 進行中
 - [ ] VR 實機測試（頭盔每次不一定，可能是 Focus 3／Cosmos／初代 Vive）：用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、右蘑菇頭瞬移、左蘑菇頭轉向，帶回 log 看 interaction profile（#19）
