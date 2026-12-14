@@ -58,6 +58,11 @@
   - 窗外街景 `Art/Environment/SM_Backdrop_Street`（地面＋對面一排店面，`MI_Backdrop_Street` 的 Glow 0.8），主地圖由 alex 擺
   - 驗證：`L_Rayyo_KitDemo` 左牆外擺街景，從門口看得到街道、門檻沒有黑縫、字是正的（地圖沒存）；主地圖 Play 物品欄圖示是新的，客人點沙拉時叉子伸得到碗裡
   - 窗戶牆 `SM_Wall_Window_200` 拿掉不透明玻璃（留反光線，窗洞有碰撞），從窗戶也看得到街景（批次 `window-v2`，說明在 `Content/Developers/rayyo/ArtNotes/window-v2.md`）
+- [x] 材質勾 Used with Static Lighting（2026-12-14，#53，分支 `rayyo/palette-static-lighting`）：打包版才不會變灰格子
+  - `M_Art_Palette`：主地圖 Map Check 的 `missing the usage flag StaticLighting` 警告（12/10 起每次都有）
+  - `M_Art_Face`：菜單板 `MI_MenuBoard` 每次開 UE 都有 `needed to set usage flag StaticLighting`（Display，不在 Map Check 清單裡，同樣的問題），勾在母材質上，`MI_Backdrop_Street`、按鈕、海報等子材質一起修好
+  - 只勾這個選項，其他設定沒動；重開 UE 載入 `L_Restaurant` 後兩個訊息都沒了
+  - `MI_Backdrop_Street` 的 Glow 確認是 0.8（有覆寫在材質實例上），不用改
 
 ## 進行中
 
@@ -76,4 +81,4 @@
 - 坐著的客人變黃燈會播 `A_SitAngry`（`State` 8）；排隊黃燈仍然播站姿的 `A_Angry`
 
 ## 更新日期
-2026-12-10
+2026-12-14
