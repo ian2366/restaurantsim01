@@ -1,6 +1,8 @@
 // 電腦測試模式（組長維護）。沒有 VR 頭盔時，用鍵盤滑鼠測試餐廳玩法。
 // 不用手動掛：URestaurantPlayerInputComponent 在 BeginPlay 偵測到沒有頭盔時會自動加上這個元件。
 // 有頭盔（VR Preview、Vive）時完全不會啟動。
+// 打包版：SteamVR 可能比遊戲第一幀晚準備好，頭盔有接時會先等 HmdStartupWaitSeconds 秒；
+// 已經進了電腦測試模式、之後頭盔才開始顯示 → 自動退出，相機和光線還原（#19）。
 //
 // 操作：
 //   滑鼠          轉視角
@@ -21,6 +23,7 @@ class APlayerController;
 class UCameraComponent;
 class URestaurantInventoryComponent;
 class URestaurantPointerComponent;
+class USceneComponent;
 
 UCLASS(ClassGroup = (Restaurant), meta = (BlueprintSpawnableComponent))
 class RESTAURANTSIM01_API URestaurantDesktopModeComponent : public UActorComponent
@@ -57,9 +60,17 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop")
 	bool bShowHelpText = true;
 
+	/** 打包版／Standalone：頭盔有接、但還沒開始顯示時，最多等幾秒才進電腦測試模式（編輯器 Play 不等） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Desktop", meta = (ClampMin = "0"))
+	float HmdStartupWaitSeconds = 15.f;
+
 	/** 目前是不是用 VR 頭盔在看（VR Preview、Vive = true；一般 Play = false） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Desktop")
 	static bool IsVRActive();
+
+	/** 有沒有接頭盔（OpenXR 找得到頭盔，但不一定已經開始顯示） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Desktop")
+	static bool IsHMDConnected();
 
 	/** 目前是否在電腦測試模式（沒有頭盔） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Desktop")
@@ -71,7 +82,9 @@ protected:
 	virtual void BeginPlay() override;
 
 private:
-	bool TryActivate();
+	bool TryActivate(float DeltaTime);
+	/** 頭盔晚開始顯示：退出電腦測試模式，把相機、光線、暫停設定還原成 TryActivate 之前的樣子 */
+	void Deactivate();
 	void UpdateLook(APlayerController* PC);
 	void UpdateMove(APlayerController* PC, float DeltaTime);
 	void UpdateKeys(APlayerController* PC);
@@ -93,4 +106,16 @@ private:
 	bool bActive = false;
 	float Yaw = 0.f;
 	float Pitch = 0.f;
+
+	/** 已經等頭盔多久（秒） */
+	float HmdWaitElapsed = 0.f;
+
+	// TryActivate 改動前的狀態，Deactivate 用來還原
+	FTransform SavedCameraRelative;
+	TWeakObjectPtr<USceneComponent> SavedPointerParent;
+	FName SavedPointerSocket;
+	FTransform SavedPointerRelative;
+	bool bSavedShowBeam = true;
+	float SavedPointerMaxDistance = 0.f;
+	bool bSavedFullTickWhenPaused = false;
 };

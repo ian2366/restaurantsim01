@@ -10,6 +10,8 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Engine/LocalPlayer.h"
+#include "Engine/World.h"
+#include "TimerManager.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
@@ -110,11 +112,64 @@ void URestaurantPlayerInputComponent::BeginPlay()
 		URestaurantHeldItemComponent* HeldItem = NewObject<URestaurantHeldItemComponent>(GetOwner(), TEXT("RestaurantHeldItem"));
 		HeldItem->RegisterComponent();
 	}
+
+	// VR 高度（#19）：頭盔可能比 BeginPlay 晚開始顯示，所以用計時器等
+	if (bSnapToFloorInVR && GetWorld())
+	{
+		GetWorld()->GetTimerManager().SetTimer(VRStartupTimer, this, &URestaurantPlayerInputComponent::CheckVRStartup, 0.1f, /*bLoop=*/true);
+	}
+}
+
+void URestaurantPlayerInputComponent::CheckVRStartup()
+{
+	VRStartupElapsed += 0.1f;
+	if (URestaurantDesktopModeComponent::IsVRActive())
+	{
+		SnapOwnerToFloor();
+		GetWorld()->GetTimerManager().ClearTimer(VRStartupTimer);
+	}
+	else if (VRStartupElapsed > 30.f)
+	{
+		GetWorld()->GetTimerManager().ClearTimer(VRStartupTimer); // 一直沒有頭盔：電腦測試模式自己處理高度
+	}
+}
+
+bool URestaurantPlayerInputComponent::SnapOwnerToFloor()
+{
+	AActor* Owner = GetOwner();
+	UWorld* World = GetWorld();
+	if (!Owner || !World)
+	{
+		return false;
+	}
+
+	const FVector Location = Owner->GetActorLocation();
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RestaurantSnapToFloor), false, Owner);
+	FHitResult Hit;
+	if (!World->LineTraceSingleByChannel(Hit, Location + FVector(0.f, 0.f, 10.f), Location - FVector(0.f, 0.f, 500.f), ECC_Visibility, Params))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("RestaurantPlayerInput: no floor under %s at %s, height not adjusted"), *Owner->GetName(), *Location.ToString());
+		return false;
+	}
+
+	const float Offset = Location.Z - Hit.ImpactPoint.Z;
+	UE_LOG(LogTemp, Log, TEXT("RestaurantPlayerInput: pawn origin %.0f cm above floor (%s)%s"),
+		Offset, *GetNameSafe(Hit.GetActor()), FMath::Abs(Offset) < 1.f ? TEXT("") : TEXT(", moved to floor"));
+	if (FMath::Abs(Offset) < 1.f)
+	{
+		return false;
+	}
+	Owner->SetActorLocation(FVector(Location.X, Location.Y, Hit.ImpactPoint.Z), /*bSweep=*/false, nullptr, ETeleportType::TeleportPhysics);
+	return true;
 }
 
 void URestaurantPlayerInputComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
 	Teardown();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(VRStartupTimer);
+	}
 	if (APawn* Pawn = Cast<APawn>(GetOwner()))
 	{
 		Pawn->ReceiveControllerChangedDelegate.RemoveDynamic(this, &URestaurantPlayerInputComponent::HandleControllerChanged);
