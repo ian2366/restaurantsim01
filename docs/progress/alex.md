@@ -173,6 +173,10 @@
 - [x] 重新打包（main `2670edc`）並更新 Release `focus3-2026-12-14` 的 zip（541 MB），#60 的連結不用換
   - 打包版截圖確認菜在碗裡、不會當機；`Restaurant` 自動化測試 45 個通過（只有 neil 的 `BloodStain` 在 nullrhi 下照舊失敗）
   - 場景顏色正常（#53 的材質修正 PR #55 已經在 main）
+- [x] 整理分支和 issue
+  - 刪掉已經合進 main 的 `alex/*` 分支：本機 3 個（`git branch -d`）、origin 4 個（`focus3-input`、`held-bowl-mop`、`progress-1214`、`vr-startup-fix`）
+  - 關閉 #50（女性客人已經跟著 PR #56 進 main）
+  - 檢查其他 open 的 issue：#60、#59、#54、#31 都還在進行，不能關；#17 大部分做完，留言問 neil 能不能關、揮手切菜／刷洗另外開新 issue
 
 ## 進行中
 - [ ] VR 實機測試（ian，#60）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、右蘑菇頭瞬移、左蘑菇頭轉向，帶回 log 看 interaction profile
@@ -184,6 +188,7 @@
 - [ ] 左手配方卡（#31，PLAN 12/13 改的）：kuoyc 做，綁 `OnRecipeVisibilityChanged`
 - [ ] 物品欄改到左手右邊、配方卡在左手上方（#59）：kuoyc
 - [ ] 打包版從冰箱拿「菜」很久才顯示（#54）：kuoyc、neil
+- [ ] #17 能不能關（揮手切菜／刷洗另外開 issue）：等 neil 回覆
 - [ ] HUD「物品欄這一格現在顯示什麼」函式（#31）：kuoyc 做，讓手上的模型等飛入動畫到了再換
 
 
