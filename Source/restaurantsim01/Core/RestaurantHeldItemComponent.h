@@ -1,7 +1,9 @@
 // 手上看得到物品（組長維護，PLAN 4.5、#31）。
 //
 // 物品欄選到哪一格，右手就拿著那一格東西的模型；空格就空手。只是看得到，玩法不變（還是光線＋扳機交付）。
-// 全部掛右手：食材、咖啡、拖把、做好的菜（rayyo 的菜模型本身就裝在碗裡）。左手留給 kuoyc 的配方卡。
+// 全部掛右手：食材、咖啡、拖把、做好的菜。左手留給 kuoyc 的配方卡。
+// - 做好的菜：rayyo 的菜模型不含碗，下面另外放 SM_CleanBowl（跟上菜點 AServingSpot 一樣，#31）
+// - 拖把：拿著拖把清血漬時，neil 的拖地動畫（ABloodStain::IsMopping）會另外生一支拖把，這段時間手上的先藏起來（#31）
 //
 // - VR：掛在右手的 MotionControllerRightGrip 底下
 // - 電腦測試模式（沒有頭盔）：掛在相機右下方，像第一人稱遊戲拿在手上
@@ -17,6 +19,7 @@
 #include "RestaurantHeldItemComponent.generated.h"
 
 class USceneComponent;
+class UStaticMesh;
 class UStaticMeshComponent;
 class URestaurantInventoryComponent;
 
@@ -58,6 +61,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem", meta = (ClampMin = "1"))
 	float CleaningToolSize = 70.f;
 
+	/** 做好的菜下面放的碗（菜和碗一起縮放到 DishSize） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	TSoftObjectPtr<UStaticMesh> BowlMeshAsset;
+
 	/** 個別物品要另外轉的角度（加在 HandRotation／DesktopRotation 上）。預設拖把往前傾 25 度 */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
 	TMap<ERestaurantItem, FRotator> RotationOverrides;
@@ -73,6 +80,17 @@ public:
 	/** 手上的模型元件（還沒建立時是 nullptr） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
 	UStaticMeshComponent* GetHeldMesh() const { return HeldMesh; }
+
+	/** 菜下面的碗（還沒建立時是 nullptr；不是菜時看不到） */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
+	UStaticMeshComponent* GetHeldBowl() const { return HeldBowl; }
+
+	/** 拖地動畫播放中，手上的拖把先藏起來（每次 Tick 會依 ABloodStain::IsMopping 自動設定，測試也可以直接呼叫） */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|HeldItem")
+	void SetHiddenWhileMopping(bool bHidden);
+
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
+	bool IsHiddenWhileMopping() const { return bHiddenWhileMopping; }
 
 	/** 物品要縮放到最長邊幾公分（食材／菜／拖把，或 SizeOverrides） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
@@ -103,7 +121,18 @@ private:
 	TObjectPtr<UStaticMeshComponent> HeldMesh;
 
 	UPROPERTY(Transient)
+	TObjectPtr<UStaticMeshComponent> HeldBowl;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> BowlMesh;
+
+	UPROPERTY(Transient)
 	TObjectPtr<URestaurantInventoryComponent> Inventory;
+
+	/** 世界上有沒有血漬正在播拖地動畫 */
+	bool IsAnyStainMopping() const;
+	void UpdateVisibility();
+	bool bHiddenWhileMopping = false;
 
 	TWeakObjectPtr<USceneComponent> AttachedParent;
 	bool bAttachedToHand = false;

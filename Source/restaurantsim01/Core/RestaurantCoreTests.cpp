@@ -344,6 +344,45 @@ bool FAlexTestHeldItem::RunTest(const FString& Parameters)
 	Inventory->TakeItemAt(0); // 例如交給客人
 	TestEqual(TEXT("拿走選中的東西：空手"), Held->GetDisplayedItem(), ERestaurantItem::None);
 
+	// #31：做好的菜放在碗裡，菜和碗合起來是 DishSize
+	UStaticMeshComponent* Bowl = Held->GetHeldBowl();
+	if (TestNotNull(TEXT("建立了碗的元件"), Bowl))
+	{
+		TestTrue(TEXT("碗掛在菜底下（一起移動、縮放）"), Bowl->GetAttachParent() == Mesh);
+		Inventory->AddItem(ERestaurantItem::EggFriedRice); // 第 0 格（選中的那格）
+		TestEqual(TEXT("拿到蛋炒飯：手上是蛋炒飯"), Held->GetDisplayedItem(), ERestaurantItem::EggFriedRice);
+		TestTrue(TEXT("菜下面有碗"), Bowl->IsVisible() && Bowl->GetStaticMesh() != nullptr);
+		if (Mesh->GetStaticMesh() && Bowl->GetStaticMesh())
+		{
+			FBox Both = Mesh->GetStaticMesh()->GetBoundingBox();
+			Both += Bowl->GetStaticMesh()->GetBoundingBox();
+			TestEqual(TEXT("菜＋碗最長邊 = DishSize"), static_cast<float>(Both.GetSize().GetMax() * Mesh->GetRelativeScale3D().X), Held->DishSize, 0.1f);
+		}
+		Inventory->TakeItemAt(0);
+		Inventory->AddItem(ERestaurantItem::Rice);
+		TestFalse(TEXT("食材不放碗"), Bowl->IsVisible());
+		Inventory->TakeItemAt(0);
+		TestFalse(TEXT("空手時沒有碗"), Bowl->IsVisible());
+	}
+
+	// #31：拖地動畫播放中，手上的拖把藏起來，播完再出現
+	Inventory->AddItem(ERestaurantItem::CleaningTool);
+	TestTrue(TEXT("拿著拖把：看得到"), Mesh->IsVisible());
+	Held->SetHiddenWhileMopping(true);
+	TestFalse(TEXT("拖地中：手上的拖把藏起來"), Mesh->IsVisible());
+	Held->Refresh();
+	TestFalse(TEXT("拖地中物品欄更新也不會跑出來"), Mesh->IsVisible());
+	Held->SetHiddenWhileMopping(false);
+	TestTrue(TEXT("拖完：拖把回到手上"), Mesh->IsVisible());
+	Held->SetHiddenWhileMopping(true);
+	Inventory->AddItem(ERestaurantItem::Egg); // 第 1 格
+	Inventory->SelectNextSlot();
+	TestTrue(TEXT("拖地中換到別的東西：照常顯示"), Mesh->IsVisible());
+	Held->SetHiddenWhileMopping(false);
+	Inventory->TakeItemAt(1);
+	Inventory->TakeItemAt(0);
+	Inventory->SetSelectedSlot(0);
+
 	TestEqual(TEXT("菜用菜的大小"), Held->GetSizeForItem(ERestaurantItem::Salad), Held->DishSize);
 	TestEqual(TEXT("拖把用拖把的大小"), Held->GetSizeForItem(ERestaurantItem::CleaningTool), Held->CleaningToolSize);
 	TestEqual(TEXT("食材用食材的大小"), Held->GetSizeForItem(ERestaurantItem::Rice), Held->IngredientSize);
