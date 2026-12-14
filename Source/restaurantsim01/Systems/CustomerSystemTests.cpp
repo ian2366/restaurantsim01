@@ -12,7 +12,9 @@
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/TargetPoint.h"
 #include "Engine/World.h"
@@ -177,6 +179,40 @@ bool FIanTestOrder::RunTest(const FString& Parameters)
 	{
 		TestEqual(TEXT("點餐單是 2 號桌"), W.Orders()->GetActiveOrders()[0].TableNumber, 2);
 	}
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestRandomBody, FTestBase, "Restaurant.Ian.Customer.RandomBody", IAN_TEST_FLAGS)
+bool FIanTestRandomBody::RunTest(const FString& Parameters)
+{
+	// C++ 預設填好 rayyo 的男女模型（#50）
+	const TArray<TObjectPtr<USkeletalMesh>>& Defaults = GetDefault<ACustomer>()->BodyMeshes;
+	const auto HasMesh = [&Defaults](const TCHAR* Name)
+	{
+		return Defaults.ContainsByPredicate([Name](const TObjectPtr<USkeletalMesh>& Mesh) { return Mesh && Mesh->GetName() == Name; });
+	};
+	TestTrue(TEXT("預設有男生 SK_Customer"), HasMesh(TEXT("SK_Customer")));
+	TestTrue(TEXT("預設有女生 SK_Customer_F"), HasMesh(TEXT("SK_Customer_F")));
+
+	// 生成 40 個客人：每個都用清單裡的模型，而且男女都會出現
+	FTestWorld W;
+	TSet<USkeletalMesh*> Used;
+	bool bAllFromList = true;
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn; // 40 個疊在同一點
+	for (int32 Index = 0; Index < 40; ++Index)
+	{
+		ACustomer* Customer = W.World->SpawnActor<ACustomer>(ACustomer::StaticClass(), FTransform::Identity, Params);
+		if (!TestNotNull(TEXT("客人生成成功"), Customer))
+		{
+			return false;
+		}
+		USkeletalMesh* Body = Customer->GetMesh()->GetSkeletalMeshAsset();
+		bAllFromList &= Defaults.Contains(Body);
+		Used.Add(Body);
+	}
+	TestTrue(TEXT("客人的模型都來自 BodyMeshes"), bAllFromList);
+	TestEqual(TEXT("40 個客人男女都有"), Used.Num(), Defaults.Num());
 	return true;
 }
 

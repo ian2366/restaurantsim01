@@ -27,6 +27,7 @@
 
 class ACustomer;
 class UMaterialInterface;
+class USkeletalMesh;
 class UWidgetComponent;
 
 UENUM(BlueprintType)
@@ -275,6 +276,11 @@ public:
 	// 空的就用模型預設的材質。
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	TArray<TObjectPtr<UMaterialInterface>> BodyMaterials;
+
+	// 身體模型：生成時從這裡隨機挑一個（男女各半，#50）。C++ 預設填好 rayyo 的 SK_Customer、SK_Customer_F
+	// （同一副骨架，ABP_Customer 和所有動作、MI_Customer_A～D 都共用）。空的就用 Mesh 原本設定的模型。
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	TArray<TObjectPtr<USkeletalMesh>> BodyMeshes;
 
 protected:
 	virtual void BeginPlay() override;
