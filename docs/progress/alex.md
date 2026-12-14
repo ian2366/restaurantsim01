@@ -168,20 +168,30 @@
   - 做好的菜放在碗裡：菜下面加 `SM_CleanBowl`（跟上菜點一樣疊法），菜＋碗一起縮放到 `DishSize`
   - 清血漬時出現兩支拖把：neil 的拖地動畫（`ABloodStain::IsMopping`）播放中，手上的拖把先藏起來，播完再出現；neil 的程式沒改
   - `Restaurant.Alex.HeldItem.FollowsSelectedSlot` 加碗、拖把的檢查；遊戲截圖確認蛋炒飯在碗裡
+  - 合進 main（`2670edc`），在 #31 通知 ian、neil、rayyo
+  - 「電腦模式拖把太長擋畫面」這次沒改，等 VR 實測看手上的位置再一起調
+- [x] 重新打包（main `2670edc`）並更新 Release `focus3-2026-12-14` 的 zip（541 MB），#60 的連結不用換
+  - 打包版截圖確認菜在碗裡、不會當機；`Restaurant` 自動化測試 45 個通過（只有 neil 的 `BloodStain` 在 nullrhi 下照舊失敗）
+  - 場景顏色正常（#53 的材質修正 PR #55 已經在 main）
 
 ## 進行中
-- [ ] VR 實機測試（頭盔每次不一定，可能是 Focus 3／Cosmos／初代 Vive）：用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、右蘑菇頭瞬移、左蘑菇頭轉向，帶回 log 看 interaction profile（#19）
-- [ ] 試玩打包版：場景顏色（#53 材質）、整局流程
+- [ ] VR 實機測試（ian，#60）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、右蘑菇頭瞬移、左蘑菇頭轉向，帶回 log 看 interaction profile
+  - 手把還是沒反應 → 看 log 的 `controller profile` 決定下一步
+- [ ] 手上物品的位置和角度（`HandOffset`、`HandRotation`）：等 VR 實測回報再調；電腦模式拖把太長也一起調
+- [ ] 用手直接抓、直接按（#31 ian 的提案）：手上的重疊球、握把抓取／放下、換物品欄改到別的鍵（例如 A／X）。等 #60 確認手把正常再開始
 
 ## 等其他人
 - [ ] 左手配方卡（#31，PLAN 12/13 改的）：kuoyc 做，綁 `OnRecipeVisibilityChanged`
-- [ ] `M_Art_Palette` 勾 `Used with Static Lighting`（#53）：rayyo 修好後重新打包
+- [ ] 物品欄改到左手右邊、配方卡在左手上方（#59）：kuoyc
+- [ ] 打包版從冰箱拿「菜」很久才顯示（#54）：kuoyc、neil
 - [ ] HUD「物品欄這一格現在顯示什麼」函式（#31）：kuoyc 做，讓手上的模型等飛入動畫到了再換
 
 
 ## 遇到的問題 / 需要協助
 - **給 neil：** 主地圖的互動物件（水槽、冰箱…）位置以新的 `L_Restaurant` 方塊為準。
 - 我沒有 VR 裝置，只能做一般 Play 測試。需要有頭盔的組員幫忙做 VR 測試（移動、抓取、出拳、扳機選選單）。
+- **12/14 起多了外掛 `RestaurantXRControllers`**：pull 之後一定要重建模組（UE 問要不要重建時按 Yes）。
+- **Visual Studio 版本**：這台是 MSVC 14.52（比 UE 5.8 建議的 14.50 新）。自己寫 OpenXR 擴充外掛時不能用 `RegisterOpenXRExtensionModularFeature()`，要照 `RestaurantXRControllers` 的寫法。
 - **pull 之後一定要重建模組**：12/9 很多 C++ 進 main，沒重建的話會出現 `BP_BloodStain`、`ABP_Customer` load error，冰箱的 `Glow_*` 按鈕也不會出現。這時**不要存檔**，關掉 UE 重新編譯再開。
 
 ## 更新日期
