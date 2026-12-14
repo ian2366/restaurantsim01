@@ -177,19 +177,26 @@
   - 刪掉已經合進 main 的 `alex/*` 分支：本機 3 個（`git branch -d`）、origin 4 個（`focus3-input`、`held-bowl-mop`、`progress-1214`、`vr-startup-fix`）
   - 關閉 #50（女性客人已經跟著 PR #56 進 main）
   - 檢查其他 open 的 issue：#60、#59、#54、#31 都還在進行，不能關；#17 大部分做完，留言問 neil 能不能關、揮手切菜／刷洗另外開新 issue
+- [x] 12/15 重新打包（main `73460d3`）並更新 Release `focus3-2026-12-14`（zip 568 MB），給明天 15:00 實機測試用
+  - 包含 kuoyc 的 #59（物品欄在左手右邊、配方卡在左手上方、開始選單 Focus 3／Cosmos 按鍵說明）、ian 的 #50（客人隨機男女）
+  - #54：`DefaultGame.ini` 加 `+DirectoriesToAlwaysCook=(Path="/Game/Art/Props")`（`alex/cook-props` → main `73460d3`）；菜、蔥的模型是執行時用路徑載入，之前沒打包進去
+  - 打包版電腦模式 `restaurant.GiveMe Vegetable`：菜馬上出現在手上、不會當機；build manifest 有 `SM_Ing_Vegetable`、`SM_Ing_Scallion`
+  - 在 #60 通知 ian、kuoyc；另外列給 ian 的操作變化：按鍵沒改，配方卡跟著左手、沒有關閉按鈕（再按一次看配方鍵收起）、暫停時自動收起
+  - 還沒在頭盔上看物品欄和配方卡的位置，等 12/15 實測
 
 ## 進行中
 - [ ] VR 實機測試（ian，#60）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、右蘑菇頭瞬移、左蘑菇頭轉向，帶回 log 看 interaction profile
   - 手把還是沒反應 → 看 log 的 `controller profile` 決定下一步
 - [ ] 手上物品的位置和角度（`HandOffset`、`HandRotation`）：等 VR 實測回報再調；電腦模式拖把太長也一起調
+- [ ] 手上的模型等飛入動畫到了再換（#31）：改用 kuoyc 的 `GetDisplayedItemAt`／`OnDisplayedItemChanged`，不急
 - [ ] 用手直接抓、直接按（#31 ian 的提案）：手上的重疊球、握把抓取／放下、換物品欄改到別的鍵（例如 A／X）。等 #60 確認手把正常再開始
 
 ## 等其他人
-- [ ] 左手配方卡（#31，PLAN 12/13 改的）：kuoyc 做，綁 `OnRecipeVisibilityChanged`
-- [ ] 物品欄改到左手右邊、配方卡在左手上方（#59）：kuoyc
-- [ ] 打包版從冰箱拿「菜」很久才顯示（#54）：kuoyc、neil
+- [x] 左手配方卡（#31，PLAN 12/13 改的）：kuoyc 做完，已在 main（`660f2d4`）
+- [x] 物品欄改到左手右邊、配方卡在左手上方（#59）：kuoyc 做完，已在 main；等 12/15 頭盔實測確認
+- [x] 打包版從冰箱拿「菜」很久才顯示（#54）：kuoyc 改物品欄＋我加 cook 資料夾，打包版確認過
 - [ ] #17 能不能關（揮手切菜／刷洗另外開 issue）：等 neil 回覆
-- [ ] HUD「物品欄這一格現在顯示什麼」函式（#31）：kuoyc 做，讓手上的模型等飛入動畫到了再換
+- [x] HUD「物品欄這一格現在顯示什麼」函式（#31）：kuoyc 做完（`GetDisplayedItemAt`、`OnDisplayedItemChanged`）
 
 
 ## 遇到的問題 / 需要協助
