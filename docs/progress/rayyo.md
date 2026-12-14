@@ -51,13 +51,14 @@
   - 吃飯動作重做（#46）：照主地圖碗的位置（凳子中心前 70 cm）前傾、送到嘴邊、左手放吧台，46 幀循環；依菜色拿餐具：`A_Eat` 湯匙（蛋炒飯、牛腩飯）、`A_Eat_Chopsticks` 筷子（醬炒肉）、`A_Eat_Fork` 叉子（生菜沙拉），餐具是 `SK_Customer` 的 3 根骨頭，平常藏在前臂裡；`ABP_Customer` 新增 State 9、10
   - 主地圖實測：3 種餐具都會依菜色出現，走路、排隊、生氣、被打倒時都藏著；手肘不會插進胸口，身體不會穿過吧台
   - #32 複查：3 個座位所有姿勢的腳和小腿都沒有插進吧台（座位 1 凹槽 17 cm、座位 2、3 是 32 cm）
-- [x] 美術修細節（2026-12-11，批次 `polish-v1`，分支 `rayyo/polish-1211`），說明在 `Content/Developers/rayyo/ArtNotes/polish-v1.md`
+- [x] 美術修細節（2026-12-11，批次 `polish-v1`，PR #49，已合進 main），說明在 `Content/Developers/rayyo/ArtNotes/polish-v1.md`
   - 洗過的菜 `SM_Ing_WashedVegetable` 重做：扁平反光貼在葉面上，取代凸出來像蟲的水珠，葉子更鮮綠；大小不變（14 × 14 × 12.4 cm）
   - 沙拉 `SM_Salad` 重做：大片亮綠生菜＋紅色小番茄，小圖跟醬炒肉分得開；一樣放在 `SM_CleanBowl` 裡，沒有穿出碗
   - 2 張圖示 `T_Icon_WashedVegetable`、`T_Icon_Salad` 用新模型重新算圖
   - 窗外街景 `Art/Environment/SM_Backdrop_Street`（地面＋對面一排店面，`MI_Backdrop_Street` 的 Glow 0.8），主地圖由 alex 擺
   - 驗證：`L_Rayyo_KitDemo` 左牆外擺街景，從門口看得到街道、門檻沒有黑縫、字是正的（地圖沒存）；主地圖 Play 物品欄圖示是新的，客人點沙拉時叉子伸得到碗裡
   - 窗戶牆 `SM_Wall_Window_200` 拿掉不透明玻璃（留反光線，窗洞有碰撞），從窗戶也看得到街景（批次 `window-v2`，說明在 `Content/Developers/rayyo/ArtNotes/window-v2.md`）
+  - 街景頂讓店門口加了一根電線杆，綁著一張褪色舊海報（彩蛋，只改 `T_Backdrop_Street`；批次 `easteregg-v1`，說明在 `Content/Developers/rayyo/ArtNotes/easteregg-v1.md`）
 - [x] 材質勾 Used with Static Lighting（2026-12-14，#53，分支 `rayyo/palette-static-lighting`）：打包版才不會變灰格子
   - `M_Art_Palette`：主地圖 Map Check 的 `missing the usage flag StaticLighting` 警告（12/10 起每次都有）
   - `M_Art_Face`：菜單板 `MI_MenuBoard` 每次開 UE 都有 `needed to set usage flag StaticLighting`（Display，不在 Map Check 清單裡，同樣的問題），勾在母材質上，`MI_Backdrop_Street`、按鈕、海報等子材質一起修好
