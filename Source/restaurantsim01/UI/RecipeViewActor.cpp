@@ -1,11 +1,10 @@
 #include "UI/RecipeViewActor.h"
 
 #include "UI/RecipeViewWidget.h"
+#include "UI/RestaurantHUDActor.h"
+#include "UI/RestaurantHUDSubsystem.h"
 #include "UI/RestaurantUIStyle.h"
 #include "Core/RestaurantGameMode.h"
-#include "Core/RestaurantGazeButtonComponent.h"
-#include "Core/RestaurantGazeComponent.h"
-#include "Core/RestaurantPointerComponent.h"
 #include "Systems/RestaurantLevelSubsystem.h"
 
 #include "Camera/CameraComponent.h"
@@ -15,22 +14,13 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInterface.h"
 
-#define LOCTEXT_NAMESPACE "RestaurantRecipeView"
-
-namespace RecipeViewActor
-{
-	// 打開時視線落在配方第 2 列附近（像素 Y 420）。100 cm 寬時下緣在眼睛下方約 13°，
-	// 電腦模式畫面下方的物品欄（約 20°）不會被蓋住；按鈕在最下面，不會一打開就誤選
-	constexpr float GazePixelY = 420.f;
-	constexpr float ButtonDepth = 1.f; // 凝視按鈕的盒子比畫面往前凸幾 cm（厚度的一半）
-}
-
 ARestaurantRecipeViewActor::ARestaurantRecipeViewActor()
 {
 	PrimaryActorTick.bCanEverTick = true;
 	PrimaryActorTick.TickGroup = TG_PostPhysics;
 	// 不用 Tick Even When Paused：暫停時 GameMode 會先把配方畫面關掉，暫停中也打不開
 	SetCanBeDamaged(false);
+	SetActorEnableCollision(false);
 	bReplicates = false;
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
@@ -42,9 +32,6 @@ ARestaurantRecipeViewActor::ARestaurantRecipeViewActor()
 	Panel->SetWidgetClass(URecipeViewWidget::StaticClass());
 	Panel->SetDrawSize(URecipeViewWidget::DesignSize);
 	Panel->SetTranslucentSortPriority(105); // 在 HUD 上面、暫停選單（110）和結算畫面（112）下面
-
-	CloseButton = CreateDefaultSubobject<URestaurantGazeButtonComponent>(TEXT("CloseButton"));
-	CloseButton->SetupAttachment(Root);
 }
 
 void ARestaurantRecipeViewActor::BeginPlay()
@@ -54,17 +41,6 @@ void ARestaurantRecipeViewActor::BeginPlay()
 	if (UMaterialInterface* NoDepth = FRestaurantUIStyle::GetNoDepthWidgetMaterial())
 	{
 		Panel->SetMaterial(0, NoDepth); // 前面有櫃台、客人也看得到
-	}
-
-	CloseButton->GiveItem = ERestaurantItem::None;
-	CloseButton->GazeText = LOCTEXT("GazeClose", "關閉配方");
-	CloseButton->DwellTime = CloseDwellTime;
-	CloseButton->OnGazeTriggeredEvent.AddUniqueDynamic(this, &ARestaurantRecipeViewActor::HandleClose);
-
-	if (URecipeViewWidget* Widget = GetViewWidget())
-	{
-		Widget->SetCloseHint(FText::Format(LOCTEXT("CloseHint", "看 {0} 秒或按扳機"),
-			FText::AsNumber(CloseButton->DwellTime, &FNumberFormattingOptions::DefaultNoGrouping())));
 	}
 
 	CloseView();
@@ -173,31 +149,27 @@ void ARestaurantRecipeViewActor::HandleLevelEnded(ERestaurantLevelState Result)
 
 void ARestaurantRecipeViewActor::OpenView()
 {
-	if (!PlaceInFrontOfPlayer())
+	if (!UpdatePlacement())
 	{
 		UE_LOG(LogRestaurantUI, Log, TEXT("RecipeView: no player camera, recipe not shown"));
 		return;
 	}
 
 	bOpen = true;
-	OutOfViewTime = 0.f;
 	SetActorHiddenInGame(false);
 	Panel->SetVisibility(true);
-	SetButtonEnabled(true);
 	if (URecipeViewWidget* Widget = GetViewWidget())
 	{
 		Widget->PlayOpen();
 	}
 	Panel->RequestRedraw();
-	UE_LOG(LogRestaurantUI, Log, TEXT("RecipeView: opened"));
+	UE_LOG(LogRestaurantUI, Log, TEXT("RecipeView: opened (%s)"), bOnHand ? TEXT("left hand") : TEXT("desktop, lower left"));
 }
 
 void ARestaurantRecipeViewActor::CloseView()
 {
 	const bool bWasOpen = bOpen;
 	bOpen = false;
-	OutOfViewTime = 0.f;
-	SetButtonEnabled(false);
 	Panel->SetVisibility(false);
 	SetActorHiddenInGame(true);
 	if (bWasOpen)
@@ -206,81 +178,43 @@ void ARestaurantRecipeViewActor::CloseView()
 	}
 }
 
-bool ARestaurantRecipeViewActor::PlaceInFrontOfPlayer()
+bool ARestaurantRecipeViewActor::UpdatePlacement()
 {
-	FRestaurantUIStyle::FFloatingMenuPlacement Placement;
-	if (!FRestaurantUIStyle::ComputeFloatingMenuPlacement(this, this, URecipeViewWidget::DesignSize, MenuWorldWidth,
-		MenuDistance, MinMenuDistance, RecipeViewActor::GazePixelY, Placement))
+	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	UCameraComponent* Camera = Pawn ? Pawn->FindComponentByClass<UCameraComponent>() : nullptr;
+	if (!Camera)
 	{
 		return false;
 	}
-	SetActorTransform(Placement.ActorTransform);
-	Panel->SetRelativeTransform(FTransform(FRotator::ZeroRotator, FVector::ZeroVector, FVector(Placement.Scale)));
-	LayoutButton(Placement.Scale);
-	UE_LOG(LogRestaurantUI, Log, TEXT("RecipeView: placed %.0f cm in front of the player%s"),
-		Placement.Distance, Placement.bMovedCloser ? TEXT(" (moved closer: wall ahead)") : TEXT(""));
+
+	// 左手跟物品欄用同一個判斷（ARestaurantHUDActor），不會一個在手上、一個在畫面上
+	const URestaurantHUDSubsystem* HUD = GetWorld()->GetSubsystem<URestaurantHUDSubsystem>();
+	const ARestaurantHUDActor* HUDActor = HUD ? HUD->GetHUDActor() : nullptr;
+	USceneComponent* Hand = HUDActor ? HUDActor->FindPanelHand() : nullptr;
+	USceneComponent* WantedParent = Hand ? Hand : Camera;
+	bOnHand = Hand != nullptr;
+
+	// 掛在手（相機）底下，而不是只設世界座標：VR 的 Late Update 才會一起修正，卡片不會慢半拍
+	if (CardParent.Get() != WantedParent)
+	{
+		Panel->AttachToComponent(WantedParent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
+		CardParent = WantedParent;
+	}
+
+	const float PixelWidth = URecipeViewWidget::DesignSize.X;
+	if (bOnHand)
+	{
+		const FTransform Placement = FRestaurantUIStyle::ComputeHandPanelTransform(Camera->GetComponentLocation(),
+			Camera->GetRightVector(), Hand->GetComponentLocation(), CardHandRight, CardHandUp);
+		Panel->SetWorldLocationAndRotation(Placement.GetLocation(), Placement.GetRotation());
+		Panel->SetWorldScale3D(FVector(CardHandWorldWidth / PixelWidth));
+	}
+	else
+	{
+		// 跟畫面平行（不轉向相機），在畫面上才是正的長方形
+		Panel->SetRelativeTransform(FTransform(FRotator(0.f, 180.f, 0.f), CardDesktopOffset, FVector(CardDesktopWorldWidth / PixelWidth)));
+	}
 	return true;
-}
-
-void ARestaurantRecipeViewActor::SetButtonEnabled(bool bEnabled)
-{
-	CloseButton->bGazeEnabled = bEnabled;
-	// 收起時連碰撞都關掉：不會擋到遊戲中的凝視、右手光線
-	CloseButton->SetCollisionEnabled(bEnabled ? ECollisionEnabled::QueryOnly : ECollisionEnabled::NoCollision);
-}
-
-void ARestaurantRecipeViewActor::LayoutButton(float Scale)
-{
-	// 跟 ARestaurantPauseMenuActor::LayoutButtons 一樣：本地 Y = Pivot.X * 寬 - 像素 X；本地 Z = Pivot.Y * 高 - 像素 Y
-	const FVector2D Size = URecipeViewWidget::DesignSize;
-	const FVector2D Pivot = Panel->GetPivot();
-	const FVector2D Pixel = URecipeViewWidget::GetCloseButtonCenter();
-	const FVector Local(RecipeViewActor::ButtonDepth, (Pivot.X * Size.X - Pixel.X) * Scale, (Pivot.Y * Size.Y - Pixel.Y) * Scale);
-	CloseButton->SetRelativeLocationAndRotation(Local, FRotator::ZeroRotator);
-	CloseButton->SetBoxExtent(FVector(RecipeViewActor::ButtonDepth,
-		URecipeViewWidget::CloseButtonSize.X * 0.5f * Scale, URecipeViewWidget::CloseButtonSize.Y * 0.5f * Scale));
-}
-
-void ARestaurantRecipeViewActor::UpdateButtonHighlight()
-{
-	URecipeViewWidget* Widget = GetViewWidget();
-	if (!Widget)
-	{
-		return;
-	}
-	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
-	const URestaurantGazeComponent* Gaze = Pawn ? Pawn->FindComponentByClass<URestaurantGazeComponent>() : nullptr;
-	const URestaurantPointerComponent* Pointer = Pawn ? Pawn->FindComponentByClass<URestaurantPointerComponent>() : nullptr;
-
-	const bool bGazing = Gaze && Gaze->GetGazeTarget() == CloseButton;
-	const bool bPointing = Pointer && Pointer->GetHoveredTarget() == CloseButton;
-	Widget->SetCloseState(bGazing || bPointing, bGazing ? Gaze->GetGazeProgress() : 0.f);
-}
-
-void ARestaurantRecipeViewActor::UpdateRecenter(float DeltaSeconds)
-{
-	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
-	const UCameraComponent* Camera = Pawn ? Pawn->FindComponentByClass<UCameraComponent>() : nullptr;
-	if (!Camera)
-	{
-		return;
-	}
-	const FVector Offset = GetActorLocation() - Camera->GetComponentLocation();
-	const float CosAngle = FVector::DotProduct(Offset.GetSafeNormal(), Camera->GetForwardVector());
-	const bool bInView = CosAngle >= FMath::Cos(FMath::DegreesToRadians(RecenterAngle));
-	const bool bNearEnough = Offset.SizeSquared() <= FMath::Square(RecenterMaxDistance);
-	if (bInView && bNearEnough)
-	{
-		OutOfViewTime = 0.f;
-		return;
-	}
-	OutOfViewTime += DeltaSeconds;
-	if (OutOfViewTime >= RecenterDelay)
-	{
-		OutOfViewTime = 0.f;
-		PlaceInFrontOfPlayer(); // 轉頭去拿食材、走到別的工作台或往後退：重新擺到面前
-		Panel->RequestRedraw();
-	}
 }
 
 void ARestaurantRecipeViewActor::Tick(float DeltaSeconds)
@@ -313,37 +247,17 @@ void ARestaurantRecipeViewActor::Tick(float DeltaSeconds)
 		return;
 	}
 
-	UpdateButtonHighlight();
-	if (bRecenterWhenOutOfView)
-	{
-		UpdateRecenter(DeltaSeconds);
-	}
+	UpdatePlacement(); // 跟著左手；頭盔晚一點才開、換 Pawn 時也會重新掛
 	if (URecipeViewWidget* Widget = GetViewWidget(); Widget && Widget->TickView(DeltaSeconds))
 	{
 		Panel->RequestRedraw();
 	}
 }
 
-void ARestaurantRecipeViewActor::HandleClose(APawn* Viewer)
-{
-	if (!bOpen)
-	{
-		return;
-	}
-	UE_LOG(LogRestaurantUI, Log, TEXT("RecipeView: Close button"));
-	if (ARestaurantGameMode* GameMode = BoundGameMode.Get())
-	{
-		GameMode->SetRecipeVisible(false); // → OnRecipeVisibilityChanged(false) → CloseView
-	}
-	CloseView();
-}
-
 void ARestaurantRecipeViewActor::ApplyDebugActions()
 {
 	const bool bToggle = bDebugToggle;
-	const bool bPressClose = bDebugPressClose;
 	bDebugToggle = false;
-	bDebugPressClose = false;
 
 #if !UE_BUILD_SHIPPING
 	if (bToggle)
@@ -353,11 +267,6 @@ void ARestaurantRecipeViewActor::ApplyDebugActions()
 			GameMode->ToggleRecipe(); // 走正式的路徑：GameMode → OnRecipeVisibilityChanged → OpenView／CloseView
 		}
 	}
-	if (bPressClose && bOpen)
-	{
-		IRestaurantGazeTarget::Execute_OnGazeTriggered(CloseButton, UGameplayStatics::GetPlayerPawn(this, 0));
-	}
 #endif
 }
 
-#undef LOCTEXT_NAMESPACE

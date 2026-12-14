@@ -192,6 +192,17 @@
   - 字的大小不變（26），面板加高（640 → 782 像素），按鈕跟著往下移；PIE 截圖確認沒重疊，凝視「開始營業」照常開始
   - 暫停選單底部改成「再按一次**左手**選單鍵繼續」
 
+- [x] 左手配方卡＋物品欄位置（#59、#31，2026-12-14，分支 `kuoyc/recipe-card`）
+  - 原因：物品欄的位置照手把 Grip 的座標軸算，實機軸向不同，「上方」變成下面
+  - 改成從玩家的眼睛看：**物品欄在左手右邊、配方卡在左手上方**，都面向眼睛、保持水平、不重疊；不管哪一種手把都一樣（`FRestaurantUIStyle::ComputeHandPanelTransform`）
+  - 配方改成 30 cm 寬的卡片跟著左手；電腦測試模式縮小放在畫面左下角。拿掉「關閉」按鈕（跟著手動會誤觸），再按一次看配方鍵收起
+  - 要調位置：`RestaurantHUDActor_0` 的 `Inventory Hand Right / Up`、`RestaurantRecipeViewActor_0` 的 `Card Hand Right / Up`、`Card Hand World Width`
+  - **還沒在頭盔上看過**：只用模擬的左手檢查過
+- [x] 給 alex（#31）：`ARestaurantHUDActor::GetDisplayedItemAt(this, 格子, Item)` 和 `OnDisplayedItemChanged`，右手的模型可以等飛入動畫到了再換
+- [x] 打包版拿菜等很久（#54）：菜、蔥的模型沒有打包進去（執行時才用路徑載入），所以沒有飛入動畫、等到逾時
+  - 物品欄這邊：沒有模型就不等，直接顯示（已改）。模型本身要 alex 在 `DefaultGame.ini` 加 cook 資料夾 `/Game/Art/Props`
+- [x] 開始選單操作說明加上 Focus 3／Cosmos 按鍵（#60，2026-12-14）：右手 B 看配方、右蘑菇頭瞬移、左蘑菇頭轉向；初代 Vive 的寫在括號裡
+
 ## 遇到的問題 / 需要協助
 
 **給 neil（#43）：** 物品欄等飛入動畫的 API 好了，請在你的檔案加呼叫：
@@ -214,15 +225,14 @@
 
 **~~main 從乾淨狀態編譯會失敗~~（#21）：** ian 已修好並合進 main（`87933c2`），合併後不加 `-BytesPerUnityCPP=1` 也能正常編譯（2026-12-08 確認）。
 
-## 怎麼測試看配方的畫面
-1. 打開 `L_Restaurant` 按 Play，盯著「開始營業」開始。
-2. 按 `R`（Vive：右手 Menu）→ 眼前出現配方表，下面有「關閉」按鈕；客人照樣在動、物品欄還在。
-3. 再按一次 `R` → 收起。再打開，準心對著「關閉」看 1 秒（或按 E）→ 收起。
-4. 打開後轉身去冰箱，約 2 秒後配方會移到面前；用 `S` 往後退 3 公尺左右也會跟過來。
-5. 打開後按 `M` 暫停 → 配方收起、出現暫停選單；繼續後要再按 `R` 才會打開。
-6. 結算畫面出現時配方自動收起，之後按 `R` 打不開。
-7. 不能按鍵時：`Shift+F1` → Outliner 選 `RestaurantRecipeViewActor_0` → **Restaurant → Debug** 勾 `Debug Toggle Recipe`／`Debug Press Close`。
-8. Output Log 篩選 `LogRestaurantUI`：`RecipeView: placed 160 cm in front of the player`、`RecipeView: opened`、`RecipeView: closed`。
+## 怎麼測試配方卡和左手的面板
+1. 打開 `L_Restaurant` 按 Play，開始營業。
+2. 按 `R` → 畫面左下角出現配方卡，沒有擋到物品欄；客人照樣在動。再按 `R` 收起來。
+3. 打開後按 `M` 暫停 → 配方收起；繼續後要再按 `R` 才會打開。結算畫面出現時也會收起，之後按 `R` 打不開。
+4. 沒有頭盔時檢查左手的位置：`Shift+F1` → Outliner 選 `RestaurantHUDActor_0` → **Restaurant → Debug** → `Debug Hand Offset` 填 (45, -15, -12)、勾 `Debug Force Hand Panels` → 物品欄在假左手的右邊、配方卡在上方。改 `Debug Hand Rotation`，位置應該都不變。
+5. VR：抬起左手，物品欄在左手右邊；按看配方鍵（Focus 3／Cosmos 右手 B、初代 Vive 右手 Menu），配方卡在左手上方。
+6. 自動化測試：`Restaurant.UI.RecipeView`、`Restaurant.UI.HandPanelPlacement`、`Restaurant.UI.DisplayedItem`。
+7. Output Log 篩選 `LogRestaurantUI`：`inventory panel on left hand`、`RecipeView: opened (left hand)`／`(desktop, lower left)`。
 
 ## 怎麼測試打人結局
 1. Play → `Shift+F1` → Outliner 選 `RestaurantResultsActor_0`。
@@ -248,7 +258,7 @@
 2. 拿東西：走到冰箱前，準心對著食材按鈕約 1 秒；或按 `Shift+F1`，在 Outliner 選 `RestaurantHUDActor_0` → Details 的 **Restaurant → Debug** → 勾 `Debug Give Random Item`。
 3. 放進去的格子會彈一下、顯示中文名稱和顏色條；按 `1`～`5`、`Tab`、`Q` 切換格子，黃框和「手上：xxx」會跟著變。
 4. 暫停測試：按 `M` 暫停，再勾 `Debug Give Random Item`，物品欄照樣更新。
-5. VR：戴上頭盔用 VR Preview 開，抬起左手看手腕，物品欄會在手腕上方面向你。
+5. VR：戴上頭盔用 VR Preview 開，抬起左手，物品欄會在左手右邊面向你（#59）。
 6. 遮擋測試：走到桌子或牆前面（1 公尺以內），物品欄和評分條都不會被擋住。
 7. Output Log 篩選 `LogRestaurantUI`：`HUD: using /Game/UI/Materials/M_HUDWidget_NoDepth...`、`Inventory: bound to ...`、`slot 1 None -> Egg`、`selected slot 2`、`inventory panel on left wrist / camera`。
 
@@ -320,4 +330,4 @@
 8. Output Log：`Audio: ready in L_Restaurant (... 23 sounds loaded)`、`Audio: bound to ...`；要看每次播放，主控台打 `log LogRestaurantUI Verbose`，會出現 `Audio: play ...`。
 
 ## 更新日期
-2026-12-12
+2026-12-14

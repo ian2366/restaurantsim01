@@ -9,6 +9,7 @@
 #include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Interaction/ItemFlyout.h"
+#include "Interaction/NeilItemVisuals.h"
 #include "Systems/Customer.h"
 #include "Systems/ItemNameLibrary.h"
 #include "UI/RestaurantHUDSubsystem.h"
@@ -36,6 +37,9 @@ ARestaurantHUDActor::ARestaurantHUDActor()
 
 	Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
+
+	DebugHand = CreateDefaultSubobject<USceneComponent>(TEXT("DebugHand"));
+	DebugHand->SetupAttachment(Root);
 
 	RatingPanel = CreateDefaultSubobject<UWidgetComponent>(TEXT("RatingPanel"));
 	RatingPanel->SetupAttachment(Root);
@@ -101,6 +105,7 @@ void ARestaurantHUDActor::Tick(float DeltaSeconds)
 	}
 #endif
 	UpdateWidgets(DeltaSeconds);
+	BroadcastDisplayedItems();
 	UpdateInventoryPlacement();
 	UpdateInventoryVisibility();
 	UpdateGazePanel(DeltaSeconds);
@@ -292,10 +297,8 @@ void ARestaurantHUDActor::UpdateInventoryPlacement()
 		return;
 	}
 
-	// 有頭盔、而且不是電腦測試模式 → 左手腕；否則 → 相機前方
-	const bool bWantWrist = URestaurantDesktopModeComponent::IsVRActive()
-		&& !Pawn->FindComponentByClass<URestaurantDesktopModeComponent>();
-	USceneComponent* LeftHand = bWantWrist ? FindLeftHandController(Pawn) : nullptr;
+	// 有頭盔、而且不是電腦測試模式 → 左手旁邊；否則 → 相機前方
+	USceneComponent* LeftHand = FindPanelHand();
 	USceneComponent* WantedParent = LeftHand ? LeftHand : Root.Get();
 
 	if (WantedParent != InventoryAttachParent.Get())
@@ -305,7 +308,6 @@ void ARestaurantHUDActor::UpdateInventoryPlacement()
 		if (bInventoryOnWrist)
 		{
 			const FVector2D DrawSize = InventoryPanel->GetDrawSize();
-			InventoryPanel->SetRelativeLocation(InventoryWristOffset);
 			InventoryPanel->SetWorldScale3D(FVector(DrawSize.X > 0.f ? InventoryWristWorldWidth / DrawSize.X : 0.03f));
 		}
 		else
@@ -315,18 +317,74 @@ void ARestaurantHUDActor::UpdateInventoryPlacement()
 		InventoryAttachParent = WantedParent;
 
 		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: inventory panel on %s (%s)"),
-			bInventoryOnWrist ? TEXT("left wrist") : TEXT("camera"),
+			bInventoryOnWrist ? TEXT("left hand") : TEXT("camera"),
 			bInventoryOnWrist ? *WantedParent->GetName() : *FString::Printf(TEXT("offset %s, %.0f cm away"),
 				*InventoryDesktopOffset.ToCompactString(), InventoryDesktopOffset.Size()));
 	}
 
-	// 手腕上：位置跟著手，但永遠轉向玩家的眼睛（保持水平，字不會歪）
+	// 左手右邊、面向眼睛。每幀用眼睛和手的位置算，不管手把的軸向（#59）
 	if (bInventoryOnWrist)
 	{
-		const FVector ToEyes = Camera->GetComponentLocation() - InventoryPanel->GetComponentLocation();
-		if (!ToEyes.IsNearlyZero())
+		const FTransform Placement = FRestaurantUIStyle::ComputeHandPanelTransform(Camera->GetComponentLocation(),
+			Camera->GetRightVector(), LeftHand->GetComponentLocation(), InventoryHandRight, InventoryHandUp);
+		InventoryPanel->SetWorldLocationAndRotation(Placement.GetLocation(), Placement.GetRotation());
+	}
+}
+
+USceneComponent* ARestaurantHUDActor::FindPanelHand() const
+{
+	APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	bool bWantHand = URestaurantDesktopModeComponent::IsVRActive()
+		&& !Pawn->FindComponentByClass<URestaurantDesktopModeComponent>();
+#if !UE_BUILD_SHIPPING
+	if (bDebugForceHandPanels)
+	{
+		if (!DebugHandOffset.IsZero())
 		{
-			InventoryPanel->SetWorldRotation(ToEyes.Rotation());
+			DebugHand->SetRelativeLocationAndRotation(DebugHandOffset, DebugHandRotation); // Root 跟著相機
+			return DebugHand;
+		}
+		bWantHand = true;
+	}
+#endif
+	return bWantHand ? FindLeftHandController(Pawn) : nullptr;
+}
+
+bool ARestaurantHUDActor::GetDisplayedItemAt(const UObject* WorldContextObject, int32 SlotIndex, ERestaurantItem& OutItem)
+{
+	OutItem = ERestaurantItem::None;
+	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull) : nullptr;
+	const URestaurantHUDSubsystem* HUD = World ? World->GetSubsystem<URestaurantHUDSubsystem>() : nullptr;
+	const ARestaurantHUDActor* HUDActor = HUD ? HUD->GetHUDActor() : nullptr;
+	const UInventoryBarWidget* Widget = HUDActor ? HUDActor->GetInventoryWidget() : nullptr;
+	if (!Widget || !Widget->IsReady() || SlotIndex < 0 || SlotIndex >= Widget->GetSlotCount())
+	{
+		return false;
+	}
+	OutItem = Widget->GetDisplayedItem(SlotIndex);
+	return true;
+}
+
+void ARestaurantHUDActor::BroadcastDisplayedItems()
+{
+	const UInventoryBarWidget* Widget = GetInventoryWidget();
+	if (!Widget || !Widget->IsReady())
+	{
+		return;
+	}
+	const int32 Count = Widget->GetSlotCount();
+	LastDisplayedItems.SetNumZeroed(Count);
+	for (int32 Index = 0; Index < Count; ++Index)
+	{
+		const ERestaurantItem Item = Widget->GetDisplayedItem(Index);
+		if (LastDisplayedItems[Index] != Item)
+		{
+			LastDisplayedItems[Index] = Item;
+			OnDisplayedItemChanged.Broadcast(Index, Item);
 		}
 	}
 }
@@ -338,6 +396,13 @@ void ARestaurantHUDActor::ExpectItemFlyout(const UObject* WorldContextObject, ER
 	const ARestaurantHUDActor* HUDActor = HUD ? HUD->GetHUDActor() : nullptr;
 	if (UInventoryBarWidget* Widget = HUDActor ? HUDActor->GetInventoryWidget() : nullptr)
 	{
+		// 沒有模型就不會有東西飛過來（AItemFlyout::Spawn 回傳 nullptr），也不會有「飛到了」的通知：不要等。
+		// 打包版漏掉模型時（#54 的菜、蔥），不然那一格會空著等到逾時
+		if (!UNeilItemVisuals::GetItemMesh(Item))
+		{
+			UE_LOG(LogRestaurantUI, Warning, TEXT("Inventory: no mesh for %s (not packaged?), showing it without the fly-in"), *UItemNameLibrary::GetItemCodeName(Item));
+			return;
+		}
 		Widget->ExpectItemFlyout(Item, MaxWaitSeconds);
 	}
 }

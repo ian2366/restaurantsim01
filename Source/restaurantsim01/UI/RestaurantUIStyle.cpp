@@ -282,3 +282,24 @@ bool FRestaurantUIStyle::ComputeFloatingMenuPlacement(const UObject* WorldContex
 	Out.ActorTransform = FTransform((-Forward).Rotation(), Eye + Forward * Out.Distance - FVector::UpVector * DropCm);
 	return true;
 }
+
+FTransform FRestaurantUIStyle::ComputeHandPanelTransform(const FVector& Eye, const FVector& CameraRight, const FVector& Hand, float RightCm, float UpCm)
+{
+	const FVector Forward = (Hand - Eye).GetSafeNormal(UE_SMALL_NUMBER, FVector::ForwardVector); // 眼睛 → 手
+
+	// 右方向：相機的右邊（拿掉歪頭），再修正成跟視線垂直。低頭看正下方的手時也算得出來
+	const FVector FlatRight = FVector(CameraRight.X, CameraRight.Y, 0.f).GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector);
+	FVector Right = FlatRight - FVector::DotProduct(FlatRight, Forward) * Forward;
+	if (!Right.Normalize(0.01f))
+	{
+		Right = FVector::CrossProduct(FVector::UpVector, Forward).GetSafeNormal(); // 手在正側邊
+	}
+	const FVector Up = FVector::CrossProduct(Forward, Right);
+
+	const FVector Location = Hand + Right * RightCm + Up * UpCm;
+
+	// 面向眼睛。平常上緣保持水平；低頭看幾乎正下方時「世界的上方」會亂轉，慢慢換成視線的上方
+	const FVector ToEye = (Eye - Location).GetSafeNormal(UE_SMALL_NUMBER, -Forward);
+	const FVector UpHint = FMath::Lerp(FVector::UpVector, Up, FMath::SmoothStep(0.8f, 0.97f, static_cast<float>(FMath::Abs(ToEye.Z))));
+	return FTransform(FRotationMatrix::MakeFromXZ(ToEye, UpHint).ToQuat(), Location);
+}
