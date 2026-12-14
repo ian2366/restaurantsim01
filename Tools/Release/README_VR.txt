@@ -2,7 +2,7 @@
 ==========================================
 
 【只要做這些】
-1. 把整個資料夾複製到測試電腦（路徑可以有中文或空白）。
+1. 把整個資料夾複製到測試電腦，放在路徑沒有中文的地方（例如 D:\restaurantsim01\）。
 2. 打開 SteamVR，確認頭盔和兩支手把都有連上（綠色）。
    - Vive / Vive Pro / Cosmos：直接接電腦。
    - Vive Focus 3：先開串流軟體（VIVE Streaming / VIVE Business Streaming）連上電腦，再開 SteamVR。
