@@ -63,6 +63,10 @@
   - `M_Art_Face`：菜單板 `MI_MenuBoard` 每次開 UE 都有 `needed to set usage flag StaticLighting`（Display，不在 Map Check 清單裡，同樣的問題），勾在母材質上，`MI_Backdrop_Street`、按鈕、海報等子材質一起修好
   - 只勾這個選項，其他設定沒動；重開 UE 載入 `L_Restaurant` 後兩個訊息都沒了
   - `MI_Backdrop_Street` 的 Glow 確認是 0.8（有覆寫在材質實例上），不用改
+- [x] 女性客人、蔥末裝碗（2026-12-14，#50 #31，分支 `rayyo/customer-f-scallion`），說明在 `Content/Developers/rayyo/ArtNotes/customer-f-v1.md`、`polish-v2.md`
+  - 女性客人 `Art/Characters/Customer/SK_Customer_F`：同一副骨架 `SK_Customer_Skeleton`，`ABP_Customer` 和全部動畫（含 3 種吃飯＋餐具）直接共用；身高（161.7 cm）、手臂跟男生一樣，吃飯碰得到碗；材質共用 `MI_Customer_A～D`、Physics Asset 共用 `SK_Customer_PhysicsAsset`；匯入腳本 `Scripts/import_customer_f.py`
+  - 蔥末 `SM_Ing_ChoppedScallion` 改成小碗裝蔥花（10.8 × 7.1 cm，跟 `SM_CleanBowl` 同款白碗藍邊），圖示 `T_Icon_ChoppedScallion` 重畫（#31 ian 12/13 回饋：手上拿著像一片盤子）
+  - 驗證：主地圖 Play 時把客人換成女生（只改 Play 裡的複本），座位 1 筷子、座位 3 叉子吃飯：右手離碗口 10.7～12.3 cm（男生 11.1），裙子、腳、身體沒穿過吧台，只有吃飯那一根餐具露出來；蔥末放在托盤上底部剛好貼齊（+0.0 cm）、物品欄圖示和手上都是碗裝的；骨架沒有被改到
 
 ## 進行中
 
