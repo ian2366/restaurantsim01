@@ -105,6 +105,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Look")
 	TSoftObjectPtr<UMaterialInterface> BurstMaterial;
 
+	/** 測試用：> 0 時每隔幾秒自動對最近的客人丟一樣食材（蛋、飯、肉、醬輪流），不用玩家、不扣物品。平常保持 0 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Debug", meta = (ClampMin = "0"))
+	float DemoInterval = 0.f;
+
 	const FFoodThrowStyle* FindStyle(ERestaurantItem Item) const { return Styles.Find(Item); }
 
 	/** DA_FoodThrow；沒有就用 C++ 預設值 */

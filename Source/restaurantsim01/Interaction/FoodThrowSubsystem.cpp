@@ -9,6 +9,7 @@
 #include "Core/RestaurantPointerComponent.h"
 #include "EnhancedInputComponent.h"
 #include "Engine/World.h"
+#include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
@@ -37,6 +38,7 @@ void UFoodThrowSubsystem::Deinitialize()
 void UFoodThrowSubsystem::Tick(float DeltaTime)
 {
 	CooldownLeft = FMath::Max(CooldownLeft - DeltaTime, 0.f);
+	TickDemo(DeltaTime);
 
 	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
 	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
@@ -137,6 +139,64 @@ AThrownFood* UFoodThrowSubsystem::ThrowAt(APawn* Pawn, ACustomer* Target)
 	}
 	CooldownLeft = UFoodThrowConfig::Get()->Cooldown;
 	return AThrownFood::Launch(GetWorld(), Item, Start, Target, Pawn);
+}
+
+namespace
+{
+	FVector DemoStart(const ACustomer* Target)
+	{
+		return AThrownFood::GetFacePoint(Target) + Target->GetActorForwardVector() * 250.f - FVector(0.f, 0.f, 20.f);
+	}
+}
+
+AThrownFood* UFoodThrowSubsystem::DemoThrow(ERestaurantItem Item, ACustomer* Target)
+{
+	if (!FFoodThrowRules::IsThrowable(Item) || !IsValid(Target) || Target->IsDead())
+	{
+		return nullptr;
+	}
+	return AThrownFood::Launch(GetWorld(), Item, FTransform(DemoStart(Target)), Target, nullptr);
+}
+
+void UFoodThrowSubsystem::TickDemo(float DeltaTime)
+{
+	const float Interval = UFoodThrowConfig::Get()->DemoInterval;
+	if (Interval <= 0.f)
+	{
+		return;
+	}
+	ACustomer* Target = nullptr;
+	for (TActorIterator<ACustomer> It(GetWorld()); It; ++It)
+	{
+		if (IsValid(*It) && !It->IsDead())
+		{
+			Target = *It;
+			break;
+		}
+	}
+	if (!Target)
+	{
+		return;
+	}
+	// 前半段顯示提示（讓截圖看得到），時間到就丟
+	DemoTimer += DeltaTime;
+	if (DemoTimer >= Interval)
+	{
+		DemoTimer = 0.f;
+		if (Prompt)
+		{
+			Prompt->HideNow();
+		}
+		static const ERestaurantItem Items[] = { ERestaurantItem::Egg, ERestaurantItem::Rice, ERestaurantItem::Meat, ERestaurantItem::Sauce };
+		DemoThrow(Items[DemoIndex++ % UE_ARRAY_COUNT(Items)], Target);
+	}
+	else if (DemoTimer >= Interval * 0.5f)
+	{
+		if (AFoodThrowPrompt* P = GetPrompt())
+		{
+			P->ShowFor(Target, DemoStart(Target), true);
+		}
+	}
 }
 
 FVector UFoodThrowSubsystem::GetViewerLocation(const APawn* Pawn)

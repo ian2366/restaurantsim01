@@ -408,4 +408,25 @@ bool FNeilFoodThrowPromptTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowDemoTest, "Restaurant.Neil.FoodThrow.Demo", NEIL_FT_FLAGS)
+bool FNeilFoodThrowDemoTest::RunTest(const FString& Parameters)
+{
+	TestEqual(TEXT("demo is off by default"), GetDefault<UFoodThrowConfig>()->DemoInterval, 0.f);
+	TestEqual(TEXT("demo is off in DA_FoodThrow"), UFoodThrowConfig::Get()->DemoInterval, 0.f);
+
+	FTestWorld W;
+	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
+	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	if (!Throw || !Customer) return false;
+	AThrownFood* Food = Throw->DemoThrow(E::Sauce, Customer);
+	if (!TestNotNull(TEXT("demo throw"), Food)) return false;
+	TestEqual(TEXT("demo item"), Food->GetItem(), E::Sauce);
+	TestTrue(TEXT("starts in front of the customer"),
+		FVector::DotProduct(Food->GetActorLocation() - Customer->GetActorLocation(), Customer->GetActorForwardVector()) > 150.f);
+	FTestWorld::TickActor(Food, 0.6f, 12);
+	TestTrue(TEXT("demo hits"), Food->HasHit());
+	TestNull(TEXT("demo refuses scallion"), Throw->DemoThrow(E::Scallion, Customer));
+	return true;
+}
+
 #endif

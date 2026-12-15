@@ -6,6 +6,7 @@
 
 #include "CoreMinimal.h"
 #include "Subsystems/WorldSubsystem.h"
+#include "Core/RestaurantTypes.h"
 #include "FoodThrowSubsystem.generated.h"
 
 class ACustomer;
@@ -45,6 +46,9 @@ public:
 	/** 提示框（第一次需要時才生成） */
 	AFoodThrowPrompt* GetPrompt();
 
+	/** 示範用：不用玩家、不扣物品，從客人正前方 250 cm 丟過去（DemoInterval > 0 時 Tick 會輪流呼叫） */
+	AThrownFood* DemoThrow(ERestaurantItem Item, ACustomer* Target);
+
 	/** 頭（相機）的位置 */
 	static FVector GetViewerLocation(const APawn* Pawn);
 
@@ -52,11 +56,14 @@ private:
 	void BindTrigger(APawn* Pawn);
 	void OnTriggerPressed();
 	void UpdatePrompt(APawn* Pawn);
+	void TickDemo(float DeltaTime);
 
 	UPROPERTY(Transient)
 	TObjectPtr<AFoodThrowPrompt> Prompt;
 
 	float CooldownLeft = 0.f;
+	float DemoTimer = 0.f;
+	int32 DemoIndex = 0;
 	TWeakObjectPtr<UEnhancedInputComponent> BoundInput;
 	uint32 TriggerHandle = 0;
 };
