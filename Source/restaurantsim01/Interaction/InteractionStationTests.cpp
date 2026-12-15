@@ -14,6 +14,7 @@
 #include "Interaction/FoodProcessorStation.h"
 #include "Interaction/ItemFlyout.h"
 #include "Interaction/DispenseFeedbackComponent.h"
+#include "Interaction/FridgeDoorComponent.h"
 #include "Interaction/GlowGazeButtonComponent.h"
 #include "Core/RestaurantGazeTarget.h"
 #include "Core/RestaurantInventoryComponent.h"
@@ -21,6 +22,7 @@
 #include "Interaction/NeilItemVisuals.h"
 #include "EngineUtils.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/MaterialBillboardComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/StaticMeshActor.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -429,6 +431,174 @@ bool FNeilFridgeDispenseTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// 冰箱自動開門（#61）：關著時看不到、拿不到裡面的食材；看門 → 門往外開、食材出現；不看了 → 關門、食材藏起來
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFridgeDoorTest, "Restaurant.Neil.Blueprint.FridgeDoor", NEIL_TEST_FLAGS)
+bool FNeilFridgeDoorTest::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	AActor* Fridge = SpawnBlueprint<AActor>(W, TEXT("/Game/Interaction/BP_Fridge"));
+	if (!TestNotNull(TEXT("BP_Fridge loads"), Fridge)) return false;
+	UFridgeDoorComponent* Door = Fridge->FindComponentByClass<UFridgeDoorComponent>();
+	UGlowGazeButtonComponent* Egg = Cast<UGlowGazeButtonComponent>(FindComp(Fridge, TEXT("Glow_Egg")));
+	USceneComponent* DoorL = FindComp(Fridge, TEXT("DoorTopL"));
+	USceneComponent* DoorR = FindComp(Fridge, TEXT("DoorTopR"));
+	if (!TestNotNull(TEXT("Fridge has Fridge Door"), Door) || !TestNotNull(TEXT("Egg button"), Egg)
+		|| !TestNotNull(TEXT("DoorL"), DoorL) || !TestNotNull(TEXT("DoorR"), DoorR)) return false;
+	TestEqual(TEXT("Both doors found"), Door->GetDoorCount(), 2);
+
+	const auto Tick = [Door](float Seconds)
+	{
+		for (int32 i = 0; i < FMath::CeilToInt(Seconds / 0.02f); ++i)
+		{
+			Door->TickComponent(0.02f, LEVELTICK_All, nullptr);
+		}
+	};
+	const FVector LClosed = DoorL->GetRelativeLocation();
+	const FVector RClosed = DoorR->GetRelativeLocation();
+	// 門的軸心就在鉸鍊旁邊，看門「內側邊」（把手那邊，離軸心 50 公分）有沒有往前甩出來
+	const auto InnerEdge = [](USceneComponent* D) { return D->GetRelativeTransform().TransformPosition(FVector(0.f, 50.f, 0.f)); };
+	const FVector LEdgeClosed = InnerEdge(DoorL);
+	const FVector REdgeClosed = InnerEdge(DoorR);
+
+	// 關著
+	TestFalse(TEXT("Closed: food hidden"), Egg->IsVisible() || FindComp(Fridge, TEXT("Face_Egg"))->IsVisible());
+	TestFalse(TEXT("Closed: food not gazeable"), Egg->IsCollisionEnabled());
+	TestTrue(TEXT("Closed: door zone blocks gaze"), Door->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Block && Door->IsCollisionEnabled());
+	TestTrue(TEXT("Closed: can gaze the door"), IRestaurantGazeTarget::Execute_CanGaze(Door, nullptr));
+
+	// 看滿 → 開門
+	IRestaurantGazeTarget::Execute_OnGazeTriggered(Door, nullptr);
+	TestTrue(TEXT("Open: is open"), Door->IsOpen());
+	TestFalse(TEXT("Open: food waits until the doors are out of the way"), FindComp(Fridge, TEXT("Face_Egg"))->IsVisible());
+	Tick(0.2f);
+	TestTrue(TEXT("Open: food shows once doors swing past"), FindComp(Fridge, TEXT("Face_Egg"))->IsVisible());
+	TestTrue(TEXT("Open: food pops in one by one"), Egg->IsRefilling());
+	TestTrue(TEXT("Open: cold mist puffs out"), Door->GetMistCount() > 0);
+	TestTrue(TEXT("Open: food gazeable"), Egg->IsCollisionEnabled());
+	TestFalse(TEXT("Open: door zone no longer blocks the food"), Door->IsCollisionEnabled());
+	TestFalse(TEXT("Open: cannot re-open"), IRestaurantGazeTarget::Execute_CanGaze(Door, nullptr));
+
+	// 回彈：中途超過開門角度，最後停在開門角度
+	float MaxAngle = 0.f;
+	for (int32 i = 0; i < 20; ++i)
+	{
+		Tick(0.02f);
+		MaxAngle = FMath::Max(MaxAngle, Door->GetCurrentDoorAngle());
+	}
+	TestTrue(TEXT("Open: door overshoots"), MaxAngle > Door->OpenAngle + 1.f);
+	TestEqual(TEXT("Open: settles at open angle"), Door->GetCurrentDoorAngle(), Door->OpenAngle, 0.5f);
+	// 門往外（+X）轉，轉軸在外側，所以兩扇門的中心都往前、往外移
+	TestTrue(TEXT("Open: left door swings out front"), InnerEdge(DoorL).X > LEdgeClosed.X + 30.f);
+	TestTrue(TEXT("Open: right door swings out front"), InnerEdge(DoorR).X > REdgeClosed.X + 30.f);
+	TestTrue(TEXT("Open: left door clears the opening"), InnerEdge(DoorL).Y > LEdgeClosed.Y + 30.f);
+	TestTrue(TEXT("Open: right door clears the opening"), InnerEdge(DoorR).Y < REdgeClosed.Y - 30.f);
+	TestTrue(TEXT("Open: doors mirror each other"), FMath::IsNearlyEqual(InnerEdge(DoorL).Y, -InnerEdge(DoorR).Y, 0.5f));
+
+	// 沒有玩家在看 → CloseDelay 秒後關門（開門那 0.6 秒已經算在沒人看的時間裡），關好才藏食材
+	Tick(Door->CloseDelay - 0.6f + 0.03f);
+	TestFalse(TEXT("Idle: closing"), Door->IsOpen());
+	TestTrue(TEXT("Closing: food still visible while doors move"), FindComp(Fridge, TEXT("Face_Egg"))->IsVisible());
+	Tick(Door->CloseDuration + 0.1f);
+	TestEqual(TEXT("Closed again: door angle 0"), Door->GetCurrentDoorAngle(), 0.f, 0.01f);
+	TestTrue(TEXT("Closed again: doors back in place"), DoorL->GetRelativeLocation().Equals(LClosed, 0.01f) && DoorR->GetRelativeLocation().Equals(RClosed, 0.01f));
+	TestFalse(TEXT("Closed again: food hidden"), FindComp(Fridge, TEXT("Face_Egg"))->IsVisible());
+	TestFalse(TEXT("Closed again: food not gazeable"), Egg->IsCollisionEnabled());
+	TestTrue(TEXT("Closed again: door zone blocks gaze"), Door->IsCollisionEnabled());
+
+	// 看著＋按扳機：關著的門 → 馬上開；看著裡面的食材 → 馬上拿
+	APawn* Pawn = W.World->SpawnActor<APawn>();
+	URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Pawn);
+	Inventory->RegisterComponent();
+	TestFalse(TEXT("Trigger: food can't be taken through closed doors"), Door->TakeGazed(Pawn, Egg));
+	TestTrue(TEXT("Trigger on door: opens"), Door->TakeGazed(Pawn, Door) && Door->IsOpen());
+	Tick(0.3f);
+	TestTrue(TEXT("Trigger on egg: takes it"), Door->TakeGazed(Pawn, Egg) && Inventory->HasItem(E::Egg));
+	TestTrue(TEXT("Trigger on egg: egg is picked up"), Egg->IsGrabbing());
+	{
+		// 藍色光圈拿掉了：拿起來時不會有光圈，但食材會發光（凝視按鈕本身是 Hidden In Game，發光不能跟著它判斷成看不見）
+		Egg->TickComponent(0.05f, LEVELTICK_All, nullptr);
+		TArray<USceneComponent*> Kids;
+		Egg->GetChildrenComponents(false, Kids);
+		TestFalse(TEXT("No ring billboard"), Kids.ContainsByPredicate([](USceneComponent* K) { return K->IsA<UMaterialBillboardComponent>(); }));
+		TestTrue(TEXT("Egg glows while lifted"), Egg->GetCurrentGlow() > 1.f);
+		const FVector MeshLoc0 = FindComp(Fridge, TEXT("Face_Rice"))->GetRelativeLocation();
+		UGlowGazeButtonComponent* Rice = Cast<UGlowGazeButtonComponent>(FindComp(Fridge, TEXT("Glow_Rice")));
+		for (int32 i = 0; i < 30; ++i) { Rice->TickComponent(0.02f, LEVELTICK_All, nullptr); }
+		TestFalse(TEXT("Food bobs while the fridge is open"), FindComp(Fridge, TEXT("Face_Rice"))->GetRelativeLocation().Equals(MeshLoc0, 0.01f));
+	}
+	TestFalse(TEXT("Trigger on other things: ignored"), Door->TakeGazed(Pawn, Pawn));
+	Door->Close();
+	Tick(Door->CloseDuration + 0.1f);
+
+	// 雷射＋扳機也能開
+	TestTrue(TEXT("Pointer: can interact"), IRestaurantInteractable::Execute_CanInteract(Door, nullptr, E::None));
+	TestEqual(TEXT("Pointer: hand unchanged"), IRestaurantInteractable::Execute_Interact(Door, nullptr, E::Egg), E::Egg);
+	TestTrue(TEXT("Pointer: opens"), Door->IsOpen());
+	TestFalse(TEXT("Pointer: interior not through the closed doors"), FindComp(Fridge, TEXT("Face_Egg"))->IsVisible());
+	return true;
+}
+
+// 冰箱裡的食材：拿起來（往上、往玩家浮、變大）→ 光圈爆開、星星、飛進物品欄 → 架上先空著、再「補貨」彈回來
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFridgeRefillTest, "Restaurant.Neil.Blueprint.FridgeRefill", NEIL_TEST_FLAGS)
+bool FNeilFridgeRefillTest::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	AActor* Fridge = SpawnBlueprint<AActor>(W, TEXT("/Game/Interaction/BP_Fridge"));
+	if (!TestNotNull(TEXT("BP_Fridge loads"), Fridge)) return false;
+	UGlowGazeButtonComponent* Egg = Cast<UGlowGazeButtonComponent>(FindComp(Fridge, TEXT("Glow_Egg")));
+	UStaticMeshComponent* EggMesh = Cast<UStaticMeshComponent>(FindComp(Fridge, TEXT("Face_Egg")));
+	if (!TestNotNull(TEXT("Egg button"), Egg) || !TestNotNull(TEXT("Egg mesh"), EggMesh)) return false;
+	TestTrue(TEXT("Egg button refills"), Egg->bRefillOnTake);
+	TestTrue(TEXT("Egg button's item mesh is the egg"), Egg->GetItemMesh() == EggMesh);
+	TestTrue(TEXT("Egg shows the egg model"), EggMesh->GetStaticMesh() == UNeilItemVisuals::GetItemMesh(E::Egg));
+	TestNull(TEXT("No blue progress ring (neil 12/16: removed)"), Egg->ProgressRingMaterial.Get());
+	TestNotNull(TEXT("Has sparkles"), Egg->SparkleMaterial.Get());
+	TestNotNull(TEXT("Has highlight overlay"), Egg->HighlightOverlay.Get());
+	TestTrue(TEXT("Egg wears the highlight overlay"), EggMesh->GetOverlayMaterial() != nullptr);
+
+	const auto Step = [Egg](float Seconds)
+	{
+		for (int32 i = 0; i < FMath::CeilToInt(Seconds / 0.02f) && Egg->IsComponentTickEnabled(); ++i)
+		{
+			Egg->TickComponent(0.02f, LEVELTICK_All, nullptr);
+		}
+	};
+
+	APawn* Pawn = W.World->SpawnActor<APawn>();
+	URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Pawn);
+	Inventory->RegisterComponent();
+	const FVector BaseScale = Egg->GetRelativeScale3D();
+	const FVector MeshScale = EggMesh->GetRelativeScale3D();
+	const float StartZ = EggMesh->GetComponentLocation().Z;
+
+	IRestaurantGazeTarget::Execute_OnGazeTriggered(Egg, Pawn);
+	TestTrue(TEXT("Egg added"), Inventory->HasItem(E::Egg));
+	TestTrue(TEXT("Picking up"), Egg->IsGrabbing());
+	TestEqual(TEXT("Nothing flies yet"), CountFlyouts(W.World), 0);
+	Step(Egg->GrabLiftDuration * 0.7f);
+	TestTrue(TEXT("Egg floats up"), EggMesh->GetComponentLocation().Z > StartZ + Egg->GrabLiftHeight * 0.5f);
+	TestTrue(TEXT("Egg grows while lifted"), EggMesh->GetRelativeScale3D().Z > MeshScale.Z * 1.15f);
+	Step(Egg->GrabLiftDuration * 0.5f);
+	TestFalse(TEXT("Lift done"), Egg->IsGrabbing());
+	TestEqual(TEXT("Egg flies to the player"), CountFlyouts(W.World), 1);
+	TestTrue(TEXT("Shelf egg is gone"), EggMesh->GetRelativeScale3D().Z < MeshScale.Z * 0.05f);
+	TestTrue(TEXT("Button (gaze box) keeps its size"), Egg->GetRelativeScale3D().Z > BaseScale.Z * 0.9f);
+
+	float MaxScale = 0.f;
+	for (int32 i = 0; i < 80 && Egg->IsRefilling(); ++i)
+	{
+		Egg->TickComponent(0.02f, LEVELTICK_All, nullptr);
+		MaxScale = FMath::Max(MaxScale, EggMesh->GetRelativeScale3D().Z / MeshScale.Z);
+	}
+	TestTrue(TEXT("New egg pops in (overshoot)"), MaxScale > 1.02f);
+	TestFalse(TEXT("Refill done"), Egg->IsRefilling());
+	Step(0.5f);
+	TestTrue(TEXT("Egg back to normal size"), Egg->GetRelativeScale3D().Equals(BaseScale, 0.001f));
+	TestTrue(TEXT("Egg mesh back on the shelf"), FMath::IsNearlyEqual(EggMesh->GetComponentLocation().Z, StartZ, Egg->IdleBob + 0.1f));
+	TestTrue(TEXT("Egg mesh back to normal size"), EggMesh->GetRelativeScale3D().Equals(MeshScale, 0.001f));
+	return true;
+}
+
 // 物品欄滿了：凝視冰箱按鍵不能演「拿到了」（不出蛋、不飛），要改成按鍵左右抖一下；空出一格再看就正常拿到
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilGazeFullInventoryTest, "Restaurant.Neil.Blueprint.GazeFullInventory", NEIL_TEST_FLAGS)
 bool FNeilGazeFullInventoryTest::RunTest(const FString& Parameters)
@@ -469,7 +639,7 @@ bool FNeilGazeFullInventoryTest::RunTest(const FString& Parameters)
 	Inventory->SetItemAt(0, E::None);
 	IRestaurantGazeTarget::Execute_OnGazeTriggered(EggButton, Pawn);
 	TestTrue(TEXT("Free slot: egg added"), Inventory->HasItem(E::Egg));
-	TestTrue(TEXT("Free slot: fridge dispenses"), Dispenser->IsBusy());
+	TestTrue(TEXT("Free slot: egg is picked up"), EggButton->IsGrabbing());
 	TestFalse(TEXT("Free slot: no shake"), EggButton->IsDenying());
 	return true;
 }
