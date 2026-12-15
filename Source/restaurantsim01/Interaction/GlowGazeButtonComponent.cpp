@@ -16,7 +16,7 @@
 namespace
 {
 	/** back-out：衝過頭一點再回來 */
-	float EaseOutBack(float T, float Overshoot = 1.7f)
+	float GrabEaseOutBack(float T, float Overshoot = 1.7f)
 	{
 		const float U = T - 1.f;
 		return 1.f + (Overshoot + 1.f) * U * U * U + Overshoot * U * U;
@@ -400,7 +400,7 @@ void UGlowGazeButtonComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 	{
 		GrabTime += DeltaTime;
 		const float A = FMath::Clamp(GrabTime / GrabLiftDuration, 0.f, 1.f);
-		GrabAlpha = EaseOutBack(A, 1.2f);
+		GrabAlpha = GrabEaseOutBack(A, 1.2f);
 		Glow = FMath::Max(Glow, PulseGlow);
 		if (A >= 1.f)
 		{
@@ -413,7 +413,7 @@ void UGlowGazeButtonComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		RefillTime += DeltaTime;
 		const float T = FMath::Clamp((RefillTime - RefillDelay) / RefillDuration, 0.f, 1.f);
 		// back-out：長回來時衝過頭一點再回來
-		ItemPop = T <= 0.f ? 0.f : EaseOutBack(T);
+		ItemPop = T <= 0.f ? 0.f : GrabEaseOutBack(T);
 		if (T >= 1.f)
 		{
 			RefillTime = -1.f;
