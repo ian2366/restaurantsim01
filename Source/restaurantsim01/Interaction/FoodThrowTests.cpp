@@ -13,6 +13,12 @@
 #include "Components/SphereComponent.h"
 #include "Interaction/AssemblyStation.h"
 #include "Interaction/FoodThrowRules.h"
+#include "Interaction/FoodThrowConfig.h"
+#include "Interaction/FoodThrowSubsystem.h"
+#include "Interaction/ThrownFood.h"
+#include "Core/RestaurantInventoryComponent.h"
+#include "GameFramework/Pawn.h"
+#include "EngineUtils.h"
 #include "Systems/Customer.h"
 
 #define NEIL_FT_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
@@ -61,6 +67,42 @@ namespace FoodThrowTests
 	{
 		return W.World->SpawnActor<ACustomer>(Loc, FRotator(0.f, 180.f, 0.f));
 	}
+
+	/** 測試用玩家：只有物品欄，放 Items、選第 0 格 */
+	APawn* SpawnPlayer(FTestWorld& W, std::initializer_list<E> Items)
+	{
+		APawn* Pawn = W.World->SpawnActor<APawn>(FVector::ZeroVector, FRotator::ZeroRotator);
+		URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Pawn);
+		Inventory->RegisterComponent();
+		for (const E Item : Items)
+		{
+			Inventory->AddItem(Item);
+		}
+		Inventory->SetSelectedSlot(0);
+		return Pawn;
+	}
+
+	int32 CountItem(APawn* Pawn, E Item)
+	{
+		int32 N = 0;
+		for (const E Slot : Pawn->FindComponentByClass<URestaurantInventoryComponent>()->GetSlots())
+		{
+			N += Slot == Item ? 1 : 0;
+		}
+		return N;
+	}
+
+	int32 CountThrown(UWorld* World)
+	{
+		int32 N = 0;
+		for (TActorIterator<AThrownFood> It(World); It; ++It)
+		{
+			N += IsValid(*It) ? 1 : 0;
+		}
+		return N;
+	}
+
+	const FVector Eye(0.f, 0.f, 170.f);
 
 	void Knock(ACustomer* Customer)
 	{
@@ -115,6 +157,73 @@ bool FNeilFoodThrowRulesTest::RunTest(const FString& Parameters)
 	Station->SetActorRotation(FRotator(0.f, 90.f, 0.f));
 	TestTrue(TEXT("rotated 90: front is +Y"), FFoodThrowRules::IsInFrontOf(Station, O + FVector(0.f, Bx + 100.f, 170.f), 150.f, 20.f));
 	TestFalse(TEXT("rotated 90: old front is side"), FFoodThrowRules::IsInFrontOf(Station, O + FVector(Bx + 100.f, 0.f, 170.f), 150.f, 20.f));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowThrowTest, "Restaurant.Neil.FoodThrow.Throw", NEIL_FT_FLAGS)
+bool FNeilFoodThrowThrowTest::RunTest(const FString& Parameters)
+{
+	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
+	if (!TestNotNull(TEXT("config"), Config)) return false;
+	for (const E Item : { E::Egg, E::Rice, E::Meat, E::Sauce })
+	{
+		TestNotNull(FString::Printf(TEXT("style for %d"), (int32)Item), Config->FindStyle(Item));
+	}
+	for (const E Item : { E::Scallion, E::Vegetable, E::Coffee })
+	{
+		TestNull(FString::Printf(TEXT("no style for %d"), (int32)Item), Config->FindStyle(Item));
+	}
+	if (const FFoodThrowStyle* Meat = Config->FindStyle(E::Meat))
+	{
+		for (const E Item : { E::Egg, E::Rice, E::Sauce })
+		{
+			const FFoodThrowStyle* Other = Config->FindStyle(Item);
+			TestTrue(TEXT("meat flies slowest"), Other && Meat->FlightTime > Other->FlightTime);
+		}
+		TestTrue(TEXT("meat bounces off"), Meat->bBounceOff);
+	}
+	TestEqual(TEXT("cooldown 0.3"), Config->Cooldown, 0.3f);
+	TestEqual(TEXT("VR prompt"), Config->PromptVR.ToString(), FString(TEXT("按下扳機砸下去")));
+	TestEqual(TEXT("desktop prompt"), Config->PromptDesktop.ToString(), FString(TEXT("按 E 砸下去")));
+
+	FTestWorld W;
+	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
+	if (!TestNotNull(TEXT("subsystem exists in game worlds"), Throw)) return false;
+	APawn* Pawn = SpawnPlayer(W, { E::Egg, E::Egg });
+	ACustomer* Customer = SpawnCustomer(W, FVector(200.f, 0.f, 0.f));
+
+	TestEqual(TEXT("target: egg + gazing customer"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
+	AThrownFood* Food = Throw->ThrowAt(Pawn, Customer);
+	TestNotNull(TEXT("egg thrown"), Food);
+	TestEqual(TEXT("one egg left"), CountItem(Pawn, E::Egg), 1);
+	TestEqual(TEXT("hand still holds an egg"), Pawn->FindComponentByClass<URestaurantInventoryComponent>()->GetSelectedItem(), E::Egg);
+	TestEqual(TEXT("one thrown food in the world"), CountThrown(W.World), 1);
+	TestEqual(TEXT("thrown item is egg"), Food ? Food->GetItem() : E::None, E::Egg);
+	TestTrue(TEXT("cooldown started"), FMath::IsNearlyEqual(Throw->GetCooldownLeft(), 0.3f, 0.001f));
+	TestNull(TEXT("no target during cooldown"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye));
+	TestNull(TEXT("no throw during cooldown"), Throw->ThrowAt(Pawn, Customer));
+	TestEqual(TEXT("still one egg"), CountItem(Pawn, E::Egg), 1);
+	Throw->Tick(0.31f);
+	TestEqual(TEXT("cooldown over"), Throw->GetCooldownLeft(), 0.f);
+	TestEqual(TEXT("target again"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
+
+	// 拿著客人點的菜：照常送菜，不能砸
+	APawn* Waiter = SpawnPlayer(W, { E::EggFriedRice });
+	TestNull(TEXT("dish is not thrown"), Throw->GetThrowTargetFrom(Waiter, nullptr, Customer, Eye));
+	TestNull(TEXT("dish ThrowAt refused"), Throw->ThrowAt(Waiter, Customer));
+	TestEqual(TEXT("dish stays in inventory"), CountItem(Waiter, E::EggFriedRice), 1);
+
+	// 空手、拿蔥
+	TestNull(TEXT("empty hand"), Throw->GetThrowTargetFrom(SpawnPlayer(W, {}), nullptr, Customer, Eye));
+	TestNull(TEXT("scallion"), Throw->GetThrowTargetFrom(SpawnPlayer(W, { E::Scallion }), nullptr, Customer, Eye));
+
+	// 合成台正前方不能砸
+	AAssemblyStation* Station = SpawnBlueprint<AAssemblyStation>(W, TEXT("/Game/Interaction/BP_AssemblyStation"), FVector(0.f, -2000.f, 0.f));
+	if (Station)
+	{
+		const FVector Front = Station->GetActorLocation() + FVector(Station->CalculateComponentsBoundingBoxInLocalSpace(true).Max.X + 80.f, 0.f, 170.f);
+		TestNull(TEXT("blocked in front of assembly"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Front));
+	}
 	return true;
 }
 

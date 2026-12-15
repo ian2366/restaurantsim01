@@ -1,0 +1,191 @@
+#include "Interaction/FoodThrowSubsystem.h"
+
+#include "Camera/CameraComponent.h"
+#include "Components/StaticMeshComponent.h"
+#include "Core/RestaurantGazeComponent.h"
+#include "Core/RestaurantHeldItemComponent.h"
+#include "Core/RestaurantInventoryComponent.h"
+#include "Core/RestaurantPointerComponent.h"
+#include "EnhancedInputComponent.h"
+#include "Engine/World.h"
+#include "GameFramework/Pawn.h"
+#include "GameFramework/PlayerController.h"
+#include "InputAction.h"
+#include "Interaction/FoodThrowConfig.h"
+#include "Interaction/FoodThrowRules.h"
+#include "Interaction/ThrownFood.h"
+#include "Systems/Customer.h"
+
+bool UFoodThrowSubsystem::ShouldCreateSubsystem(UObject* Outer) const
+{
+	const UWorld* World = Cast<UWorld>(Outer);
+	return World && (World->WorldType == EWorldType::Game || World->WorldType == EWorldType::PIE);
+}
+
+void UFoodThrowSubsystem::Deinitialize()
+{
+	if (UEnhancedInputComponent* Input = BoundInput.Get())
+	{
+		Input->RemoveBindingByHandle(TriggerHandle);
+	}
+	BoundInput = nullptr;
+	Super::Deinitialize();
+}
+
+void UFoodThrowSubsystem::Tick(float DeltaTime)
+{
+	CooldownLeft = FMath::Max(CooldownLeft - DeltaTime, 0.f);
+
+	const APlayerController* PC = GetWorld() ? GetWorld()->GetFirstPlayerController() : nullptr;
+	APawn* Pawn = PC ? PC->GetPawn() : nullptr;
+	if (!Pawn)
+	{
+		return;
+	}
+	if (!BoundInput.IsValid() || BoundInput->GetOwner() != Pawn)
+	{
+		BindTrigger(Pawn);
+	}
+	UpdatePrompt(Pawn);
+}
+
+TStatId UFoodThrowSubsystem::GetStatId() const
+{
+	RETURN_QUICK_DECLARE_CYCLE_STAT(UFoodThrowSubsystem, STATGROUP_Tickables);
+}
+
+ACustomer* UFoodThrowSubsystem::GetThrowTarget(APawn* Pawn) const
+{
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	const URestaurantPointerComponent* Pointer = Pawn->FindComponentByClass<URestaurantPointerComponent>();
+	const URestaurantGazeComponent* Gaze = Pawn->FindComponentByClass<URestaurantGazeComponent>();
+	return GetThrowTargetFrom(Pawn,
+		Pointer ? Pointer->GetHoveredTarget() : nullptr,
+		Gaze ? Gaze->GetGazeTargetActor() : nullptr,
+		GetViewerLocation(Pawn));
+}
+
+ACustomer* UFoodThrowSubsystem::GetThrowTargetFrom(APawn* Pawn, UObject* PointerHovered, AActor* GazeActor, const FVector& ViewerLoc) const
+{
+	const URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
+	if (!Inventory || CooldownLeft > 0.f || !FFoodThrowRules::IsThrowable(Inventory->GetSelectedItem()))
+	{
+		return nullptr;
+	}
+	ACustomer* Target = FFoodThrowRules::ResolveTarget(PointerHovered, GazeActor);
+	if (!Target)
+	{
+		return nullptr;
+	}
+	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
+	if (FFoodThrowRules::IsBlockedByAssembly(GetWorld(), ViewerLoc, Config->AssemblyFrontDepth, Config->AssemblySideMargin))
+	{
+		return nullptr;
+	}
+	return Target;
+}
+
+bool UFoodThrowSubsystem::TryThrow(APawn* Pawn)
+{
+	ACustomer* Target = GetThrowTarget(Pawn);
+	return Target && ThrowAt(Pawn, Target);
+}
+
+AThrownFood* UFoodThrowSubsystem::ThrowAt(APawn* Pawn, ACustomer* Target)
+{
+	URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
+	if (!Inventory || !IsValid(Target) || CooldownLeft > 0.f)
+	{
+		return nullptr;
+	}
+	const ERestaurantItem Item = Inventory->GetSelectedItem();
+	if (!FFoodThrowRules::IsThrowable(Item))
+	{
+		return nullptr;
+	}
+
+	// 從手上的模型出發；沒有（或藏起來）就從眼前 30 cm
+	FTransform Start(GetViewerLocation(Pawn) + Pawn->GetActorForwardVector() * 30.f);
+	if (const URestaurantHeldItemComponent* Held = Pawn->FindComponentByClass<URestaurantHeldItemComponent>())
+	{
+		if (const UStaticMeshComponent* HeldMesh = Held->GetHeldMesh(); HeldMesh && HeldMesh->GetVisibleFlag())
+		{
+			Start = HeldMesh->GetComponentTransform();
+		}
+	}
+
+	// 先扣別格的同種食材，手上（選中的格子）留著，才能連續丟；丟到最後一個才扣選中的那格
+	const TArray<ERestaurantItem> Slots = Inventory->GetSlots();
+	const int32 Selected = Inventory->GetSelectedSlot();
+	int32 RemoveAt = Selected;
+	for (int32 i = Slots.Num() - 1; i >= 0; --i)
+	{
+		if (i != Selected && Slots[i] == Item)
+		{
+			RemoveAt = i;
+			break;
+		}
+	}
+	if (!Inventory->SetItemAt(RemoveAt, ERestaurantItem::None))
+	{
+		return nullptr;
+	}
+	CooldownLeft = UFoodThrowConfig::Get()->Cooldown;
+	return AThrownFood::Launch(GetWorld(), Item, Start, Target, Pawn);
+}
+
+FVector UFoodThrowSubsystem::GetViewerLocation(const APawn* Pawn)
+{
+	if (!Pawn)
+	{
+		return FVector::ZeroVector;
+	}
+	if (const UCameraComponent* Camera = Pawn->FindComponentByClass<UCameraComponent>())
+	{
+		return Camera->GetComponentLocation();
+	}
+	return Pawn->GetPawnViewLocation();
+}
+
+void UFoodThrowSubsystem::BindTrigger(APawn* Pawn)
+{
+	if (UEnhancedInputComponent* Old = BoundInput.Get())
+	{
+		Old->RemoveBindingByHandle(TriggerHandle);
+	}
+	BoundInput = nullptr;
+
+	// 跟冰箱一樣：alex 的 RestaurantPlayerInput 建的 Enhanced Input 元件，同一個扳機動作多綁一個
+	static const TCHAR* ActionPath = TEXT("/Game/Core/Input/IA_Restaurant_Interact.IA_Restaurant_Interact");
+	UInputAction* Action = LoadObject<UInputAction>(nullptr, ActionPath);
+	if (!Action)
+	{
+		return;
+	}
+	TArray<UEnhancedInputComponent*> Inputs;
+	Pawn->GetComponents<UEnhancedInputComponent>(Inputs);
+	for (UEnhancedInputComponent* Input : Inputs)
+	{
+		const bool bHasInteract = Input->GetActionEventBindings().ContainsByPredicate(
+			[Action](const TUniquePtr<FEnhancedInputActionEventBinding>& Binding) { return Binding && Binding->GetAction() == Action; });
+		if (bHasInteract)
+		{
+			TriggerHandle = Input->BindAction(Action, ETriggerEvent::Started, this, &UFoodThrowSubsystem::OnTriggerPressed).GetHandle();
+			BoundInput = Input;
+			return;
+		}
+	}
+}
+
+void UFoodThrowSubsystem::OnTriggerPressed()
+{
+	TryThrow(BoundInput.IsValid() ? Cast<APawn>(BoundInput->GetOwner()) : nullptr);
+}
+
+void UFoodThrowSubsystem::UpdatePrompt(APawn* Pawn)
+{
+	// Task 5
+}
