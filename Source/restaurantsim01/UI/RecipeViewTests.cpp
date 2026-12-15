@@ -1,4 +1,4 @@
-// kuoyc：配方卡（#31）、左手旁邊的面板位置（#59）、物品欄顯示內容（#31）和打人結局門檻（#31，achen 12/11）的自動化測試。
+﻿// kuoyc：配方卡（#31）、左手旁邊的面板位置（#59）、VR 物品欄在視線下方（#60）、物品欄顯示內容（#31）和打人結局門檻（#31，achen 12/11）的自動化測試。
 // 在 UE 裡：Tools → Session Frontend → Automation，搜尋「Restaurant.UI」執行。
 // 建一個 GameMode 是 ARestaurantGameMode 的空測試世界（URestaurantHUDSubsystem 會自動生成配方畫面、結算畫面），
 // 再放一個有相機的玩家，不需要打開任何地圖。
@@ -118,7 +118,7 @@ bool FKuoycRecipeViewTest::RunTest(const FString& Parameters)
 	GameMode->ToggleRecipe();
 	TestTrue(TEXT("Reopen"), View->IsViewOpen());
 
-	// 4. 左手模式：不管手把的軸向怎麼轉，卡片都在左手上方、物品欄都在左手右邊，而且不重疊（#59）
+	// 4. VR 擺法：配方卡在左手上方（不管手把軸向怎麼轉）；物品欄在視線正下方，不跟著手（#59、#60）
 	ARestaurantHUDActor* HUDActor = HUD->GetHUDActor();
 	if (!TestNotNull(TEXT("HUD actor"), HUDActor))
 	{
@@ -136,17 +136,17 @@ bool FKuoycRecipeViewTest::RunTest(const FString& Parameters)
 		HUDActor->Tick(0.f);
 		View->Tick(0.f);
 		const FVector Card = View->GetPanel()->GetComponentLocation() - HandLocation;
-		const FVector Bar = HUDActor->GetInventoryPanel()->GetComponentLocation() - HandLocation;
+		const FVector Bar = HUDActor->GetInventoryPanel()->GetComponentLocation();
 		const FString Context = FString::Printf(TEXT("grip %s: card %s, inventory %s"), *Grip.ToCompactString(), *Card.ToCompactString(), *Bar.ToCompactString());
-		TestTrue(TEXT("Hand: both panels on the hand, ") + Context, View->IsCardOnHand() && HUDActor->IsInventoryOnWrist());
-		TestTrue(TEXT("Hand: card above, ") + Context, Card.Z > 12.f);
-		TestTrue(TEXT("Hand: inventory on the right, ") + Context, Bar.Y > 15.f && FMath::Abs(Bar.Z) < 3.f);
+		TestTrue(TEXT("VR: card on the hand, inventory below the view, ") + Context, View->IsCardOnHand() && HUDActor->IsInventoryBelowView());
+		TestTrue(TEXT("VR: card above the hand, ") + Context, Card.Z > 12.f);
+		TestTrue(TEXT("VR: inventory straight ahead and below the eyes, ") + Context, Bar.X > 50.f && FMath::Abs(Bar.Y) < 1.f && Bar.Z < 170.f - 30.f);
 	}
 	HUDActor->bDebugForceHandPanels = false;
 	HUDActor->Tick(0.f);
 	View->Tick(0.f);
 	TestFalse(TEXT("Back to desktop: card"), View->IsCardOnHand());
-	TestFalse(TEXT("Back to desktop: inventory"), HUDActor->IsInventoryOnWrist());
+	TestFalse(TEXT("Back to desktop: inventory"), HUDActor->IsInventoryBelowView());
 
 	// 5. 開著時關卡結束（服務滿人數提早過關，GameMode 不知道）→ 配方收起、結算畫面出現
 	Level->ClearServedCount = 1;
@@ -255,6 +255,98 @@ bool FKuoycDisplayedItemTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("No mesh: query works"), ARestaurantHUDActor::GetDisplayedItemAt(W.World, 1, Item));
 	TestTrue(TEXT("No mesh: shows right away"), Item == NoMesh);
 	TestFalse(TEXT("Bad slot: returns false"), ARestaurantHUDActor::GetDisplayedItemAt(W.World, 99, Item));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FKuoycInventoryBelowViewTest, "Restaurant.UI.InventoryBelowView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FKuoycInventoryBelowViewTest::RunTest(const FString& Parameters)
+{
+	// #60（ian 12/15 實測）：VR 物品欄在視線正下方，不跟著頭，只在身體轉過去時慢慢跟過來
+	KuoycRecipeViewTests::FKuoycRecipeTestWorld W;
+	ARestaurantHUDActor* HUDActor = W.HUD() ? W.HUD()->GetHUDActor() : nullptr;
+	if (!TestNotNull(TEXT("HUD actor"), HUDActor))
+	{
+		return false;
+	}
+	UWidgetComponent* Panel = HUDActor->GetInventoryPanel();
+	const float Distance = HUDActor->InventoryVRDistance;
+	const float Down = FMath::DegreesToRadians(HUDActor->InventoryVRDownAngle);
+	auto Expected = [&](const FVector& Eye, float Yaw)
+	{
+		return Eye + FRotator(0.f, Yaw, 0.f).RotateVector(FVector(FMath::Cos(Down) * Distance, 0.f, -FMath::Sin(Down) * Distance));
+	};
+	auto TickFor = [&](float Seconds)
+	{
+		for (float T = 0.f; T < Seconds - KINDA_SMALL_NUMBER; T += 0.1f)
+		{
+			HUDActor->Tick(0.1f);
+		}
+	};
+
+	// 1. 電腦測試模式：掛在相機前方
+	HUDActor->Tick(0.f);
+	TestFalse(TEXT("Desktop: not below the view"), HUDActor->IsInventoryBelowView());
+
+	// 2. VR：正前方、往下 28°、面向眼睛、上緣水平，第 1 格在左邊
+	const FVector Eye(0.f, 0.f, 170.f);
+	HUDActor->bDebugForceHandPanels = true;
+	HUDActor->Tick(0.f);
+	TestTrue(TEXT("VR: below the view"), HUDActor->IsInventoryBelowView());
+	const FVector Start = Panel->GetComponentLocation();
+	TestTrue(FString::Printf(TEXT("VR: straight ahead, %.0f deg down (%s)"), HUDActor->InventoryVRDownAngle, *Start.ToCompactString()),
+		Start.Equals(Expected(Eye, 0.f), 0.5f));
+	TestTrue(TEXT("VR: faces the eyes"), Panel->GetForwardVector().Equals((Eye - Start).GetSafeNormal(), 0.01f));
+	TestTrue(TEXT("VR: top edge level"), FMath::Abs(Panel->GetRightVector().Z) < 0.01f && Panel->GetUpVector().Z > 0.f);
+	TestTrue(TEXT("VR: width"), FMath::IsNearlyEqual(Panel->GetComponentScale().X * Panel->GetDrawSize().X, HUDActor->InventoryVRWorldWidth, 0.1f));
+	TestTrue(TEXT("VR: slot 1 on the left"), FVector::DotProduct(
+		HUDActor->GetInventorySlotWorldLocation(4) - HUDActor->GetInventorySlotWorldLocation(0), FVector::RightVector) > 0.f);
+
+	// 3. 低頭看它、抬頭、稍微轉頭（30°）、歪頭：完全不動
+	for (const FRotator& Head : { FRotator(-40.f, 0.f, 0.f), FRotator(30.f, 0.f, 0.f), FRotator(0.f, 30.f, 0.f), FRotator(-20.f, -30.f, 15.f) })
+	{
+		W.Camera->SetWorldRotation(Head);
+		TickFor(2.f);
+		TestTrue(FString::Printf(TEXT("Head %s: stays put (%s)"), *Head.ToCompactString(), *Panel->GetComponentLocation().ToCompactString()),
+			Panel->GetComponentLocation().Equals(Start, 0.5f));
+	}
+
+	// 4. 低頭看正下方，就算鏡頭的 Yaw 是 170°，也不會跟著轉
+	W.Camera->SetWorldRotation(FRotator(-89.f, 170.f, 0.f));
+	TickFor(2.f);
+	TestTrue(TEXT("Looking straight down: stays put"), Panel->GetComponentLocation().Equals(Start, 0.5f));
+
+	// 5. 身體轉 90°：慢慢跟過來，不是一下子跳過去；最後停在正前方
+	W.Camera->SetWorldRotation(FRotator(0.f, 90.f, 0.f));
+	HUDActor->Tick(0.1f);
+	const float FirstStep = HUDActor->GetInventoryFollowYaw();
+	TestTrue(FString::Printf(TEXT("Turn: starts following smoothly (yaw %.1f)"), FirstStep), FirstStep > 1.f && FirstStep < 60.f);
+	TickFor(5.f);
+	const float Settled = HUDActor->GetInventoryFollowYaw();
+	TestTrue(FString::Printf(TEXT("Turn: catches up (yaw %.1f)"), Settled), FMath::Abs(FMath::FindDeltaAngleDegrees(Settled, 90.f)) < 3.f);
+	TestTrue(TEXT("Turn: in front again"), Panel->GetComponentLocation().Equals(Expected(Eye, Settled), 0.5f));
+	TestTrue(TEXT("Turn: slot 1 still on the left"), FVector::DotProduct(
+		HUDActor->GetInventorySlotWorldLocation(4) - HUDActor->GetInventorySlotWorldLocation(0), W.Camera->GetRightVector()) > 0.f);
+
+	// 6. 暫停中（Tick 的時間是 0）不會跟著轉
+	W.Camera->SetWorldRotation(FRotator(0.f, -90.f, 0.f));
+	HUDActor->Tick(0.f);
+	TestTrue(TEXT("Zero delta: does not move"), FMath::IsNearlyEqual(HUDActor->GetInventoryFollowYaw(), Settled, 0.01f));
+
+	// 7. 瞬移、蹲下：跟著眼睛的位置
+	W.Camera->SetWorldRotation(FRotator(0.f, Settled, 0.f));
+	const FVector NewEye(500.f, -200.f, 120.f);
+	W.Pawn->SetActorLocation(NewEye);
+	HUDActor->Tick(0.1f);
+	TestTrue(TEXT("Teleport: follows the eyes"), Panel->GetComponentLocation().Equals(Expected(NewEye, HUDActor->GetInventoryFollowYaw()), 0.5f));
+
+	// 8. 回到電腦測試模式：掛回相機前方
+	HUDActor->bDebugForceHandPanels = false;
+	HUDActor->Tick(0.f);
+	TestFalse(TEXT("Back to desktop"), HUDActor->IsInventoryBelowView());
+	const FVector Local = W.Camera->GetComponentTransform().InverseTransformPosition(Panel->GetComponentLocation());
+	TestTrue(FString::Printf(TEXT("Back to desktop: desktop offset (%s)"), *Local.ToCompactString()), Local.Equals(HUDActor->InventoryDesktopOffset, 0.5f));
 	return true;
 }
 

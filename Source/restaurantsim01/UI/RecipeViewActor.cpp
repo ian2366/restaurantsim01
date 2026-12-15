@@ -1,4 +1,4 @@
-#include "UI/RecipeViewActor.h"
+﻿#include "UI/RecipeViewActor.h"
 
 #include "UI/RecipeViewWidget.h"
 #include "UI/RestaurantHUDActor.h"
@@ -187,7 +187,7 @@ bool ARestaurantRecipeViewActor::UpdatePlacement()
 		return false;
 	}
 
-	// 左手跟物品欄用同一個判斷（ARestaurantHUDActor），不會一個在手上、一個在畫面上
+	// 跟物品欄用同一個 VR／電腦模式判斷（ARestaurantHUDActor）
 	const URestaurantHUDSubsystem* HUD = GetWorld()->GetSubsystem<URestaurantHUDSubsystem>();
 	const ARestaurantHUDActor* HUDActor = HUD ? HUD->GetHUDActor() : nullptr;
 	USceneComponent* Hand = HUDActor ? HUDActor->FindPanelHand() : nullptr;

@@ -9,7 +9,7 @@
 // - 物品名稱用 ian 的 UItemNameLibrary::GetItemDisplayName（打包後也是中文）。
 // - 圖示：FRestaurantUIStyle::FindItemIcon（rayyo 的 /Game/Art/Textures/Icons/T_Icon_<英文代號>），沒有就只顯示文字。
 // - 版面全部用 C++ 在 WidgetTree 裡產生。由 ARestaurantHUDActor 的 WidgetComponent 顯示，
-//   VR 掛在左手腕上方、電腦測試模式在相機前方偏下。
+//   VR 在視線正下方、只跟著身體轉（#60），電腦測試模式在相機前方偏下。
 // - 效能：手動重繪。ARestaurantHUDActor 每幀呼叫 TickHUD()，只有資料變動或動畫播放中才回傳 true。
 
 #pragma once

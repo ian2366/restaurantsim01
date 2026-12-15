@@ -106,7 +106,7 @@ void ARestaurantHUDActor::Tick(float DeltaSeconds)
 #endif
 	UpdateWidgets(DeltaSeconds);
 	BroadcastDisplayedItems();
-	UpdateInventoryPlacement();
+	UpdateInventoryPlacement(DeltaSeconds);
 	UpdateInventoryVisibility();
 	UpdateGazePanel(DeltaSeconds);
 }
@@ -220,7 +220,7 @@ void ARestaurantHUDActor::TryAttachToPlayerCamera()
 	SetActorHiddenInGame(false);
 	AttachedPawn = Pawn;
 	AttachedCamera = Camera;
-	InventoryAttachParent.Reset(); // 換了 Pawn：物品欄重新找左手
+	bInventoryPlacementValid = false; // 換了 Pawn：物品欄重新決定擺法
 
 	UE_LOG(LogRestaurantUI, Log, TEXT("HUD: attached to %s.%s (rating panel offset %s, %.0f cm away)"),
 		*Pawn->GetName(), *Camera->GetName(), *RatingPanelOffset.ToCompactString(), RatingPanelOffset.Size());
@@ -249,7 +249,7 @@ void ARestaurantHUDActor::UpdateWidgets(float DeltaSeconds)
 		{
 			InventoryPanel->SetDrawSize(WantedSize);
 			InventoryPanel->RequestRedraw();
-			InventoryAttachParent.Reset();
+			bInventoryPlacementValid = false;
 		}
 	}
 }
@@ -288,47 +288,90 @@ USceneComponent* ARestaurantHUDActor::FindLeftHandController(APawn* Pawn) const
 	return Best;
 }
 
-void ARestaurantHUDActor::UpdateInventoryPlacement()
+void ARestaurantHUDActor::UpdateInventoryPlacement(float DeltaSeconds)
 {
 	APawn* Pawn = AttachedPawn.Get();
 	UCameraComponent* Camera = AttachedCamera.Get();
-	if (!Pawn || !Camera)
+	if (!Pawn || !Camera || !InventoryPanel)
 	{
 		return;
 	}
 
-	// 有頭盔、而且不是電腦測試模式 → 左手旁邊；否則 → 相機前方
-	USceneComponent* LeftHand = FindPanelHand();
-	USceneComponent* WantedParent = LeftHand ? LeftHand : Root.Get();
+	// 鏡頭朝向的水平角度。幾乎正上、正下看時水平方向不準，沿用上一次的角度
+	const FVector CameraForward = Camera->GetForwardVector();
+	const FVector FlatForward(CameraForward.X, CameraForward.Y, 0.f);
+	const bool bHasFlatForward = FlatForward.SizeSquared() > FMath::Square(0.3f);
+	const float CameraYaw = bHasFlatForward ? static_cast<float>(FlatForward.Rotation().Yaw) : InventoryYaw;
 
-	if (WantedParent != InventoryAttachParent.Get())
+	const bool bWantBelowView = WantsVRPanels();
+	if (!bInventoryPlacementValid || bWantBelowView != bInventoryBelowView)
 	{
-		InventoryPanel->AttachToComponent(WantedParent, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
-		bInventoryOnWrist = LeftHand != nullptr;
-		if (bInventoryOnWrist)
+		bInventoryBelowView = bWantBelowView;
+		bInventoryPlacementValid = true;
+		const FVector2D DrawSize = InventoryPanel->GetDrawSize();
+		if (bInventoryBelowView)
 		{
-			const FVector2D DrawSize = InventoryPanel->GetDrawSize();
-			InventoryPanel->SetWorldScale3D(FVector(DrawSize.X > 0.f ? InventoryWristWorldWidth / DrawSize.X : 0.03f));
+			// 不掛在相機（也不掛在手）底下：位置每幀自己算，VR 的 Late Update 不會讓它跟著頭晃
+			InventoryPanel->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
+			InventoryPanel->SetWorldScale3D(FVector(DrawSize.X > 0.f ? InventoryVRWorldWidth / DrawSize.X : 0.05f));
+			InventoryYaw = CameraYaw; // 一開始直接放在正前方
+			bInventoryFollowing = false;
 		}
 		else
 		{
+			InventoryPanel->AttachToComponent(Root, FAttachmentTransformRules::SnapToTargetNotIncludingScale);
 			ApplyPanelTransform(InventoryPanel, InventoryDesktopOffset, InventoryDesktopWorldWidth);
 		}
-		InventoryAttachParent = WantedParent;
 
-		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: inventory panel on %s (%s)"),
-			bInventoryOnWrist ? TEXT("left hand") : TEXT("camera"),
-			bInventoryOnWrist ? *WantedParent->GetName() : *FString::Printf(TEXT("offset %s, %.0f cm away"),
-				*InventoryDesktopOffset.ToCompactString(), InventoryDesktopOffset.Size()));
+		UE_LOG(LogRestaurantUI, Log, TEXT("HUD: inventory panel %s"), bInventoryBelowView
+			? *FString::Printf(TEXT("below the view (VR: %.0f cm away, %.0f deg down, follows the body past %.0f deg)"),
+				InventoryVRDistance, InventoryVRDownAngle, InventoryFollowDeadZone)
+			: *FString::Printf(TEXT("on camera (offset %s, %.0f cm away)"), *InventoryDesktopOffset.ToCompactString(), InventoryDesktopOffset.Size()));
 	}
 
-	// 左手右邊、面向眼睛。每幀用眼睛和手的位置算，不管手把的軸向（#59）
-	if (bInventoryOnWrist)
+	if (!bInventoryBelowView)
 	{
-		const FTransform Placement = FRestaurantUIStyle::ComputeHandPanelTransform(Camera->GetComponentLocation(),
-			Camera->GetRightVector(), LeftHand->GetComponentLocation(), InventoryHandRight, InventoryHandUp);
-		InventoryPanel->SetWorldLocationAndRotation(Placement.GetLocation(), Placement.GetRotation());
+		return;
 	}
+
+	// 只跟著身體轉：頭轉超過 InventoryFollowDeadZone 才開始跟，跟到剩 3° 以內停下（#60）
+	const float Delta = FMath::FindDeltaAngleDegrees(InventoryYaw, CameraYaw);
+	if (bHasFlatForward && FMath::Abs(Delta) > InventoryFollowDeadZone)
+	{
+		bInventoryFollowing = true;
+	}
+	if (bInventoryFollowing)
+	{
+		const float Alpha = FMath::Clamp(DeltaSeconds * InventoryFollowSpeed, 0.f, 1.f);
+		InventoryYaw = FRotator::NormalizeAxis(InventoryYaw + Delta * Alpha);
+		if (FMath::Abs(FMath::FindDeltaAngleDegrees(InventoryYaw, CameraYaw)) < 3.f)
+		{
+			bInventoryFollowing = false;
+		}
+	}
+
+	const FVector Eye = Camera->GetComponentLocation();
+	const FVector Direction = FRotator(-InventoryVRDownAngle, InventoryYaw, 0.f).Vector();
+	const FVector Location = Eye + Direction * InventoryVRDistance;
+	// 面向眼睛、上緣保持水平
+	const FQuat Rotation = FRotationMatrix::MakeFromXZ(-Direction, FVector::UpVector).ToQuat();
+	InventoryPanel->SetWorldLocationAndRotation(Location, Rotation);
+}
+
+bool ARestaurantHUDActor::WantsVRPanels() const
+{
+	const APawn* Pawn = UGameplayStatics::GetPlayerPawn(this, 0);
+	if (!Pawn)
+	{
+		return false;
+	}
+#if !UE_BUILD_SHIPPING
+	if (bDebugForceHandPanels)
+	{
+		return true;
+	}
+#endif
+	return URestaurantDesktopModeComponent::IsVRActive() && !Pawn->FindComponentByClass<URestaurantDesktopModeComponent>();
 }
 
 USceneComponent* ARestaurantHUDActor::FindPanelHand() const
@@ -338,20 +381,14 @@ USceneComponent* ARestaurantHUDActor::FindPanelHand() const
 	{
 		return nullptr;
 	}
-	bool bWantHand = URestaurantDesktopModeComponent::IsVRActive()
-		&& !Pawn->FindComponentByClass<URestaurantDesktopModeComponent>();
 #if !UE_BUILD_SHIPPING
-	if (bDebugForceHandPanels)
+	if (bDebugForceHandPanels && !DebugHandOffset.IsZero())
 	{
-		if (!DebugHandOffset.IsZero())
-		{
-			DebugHand->SetRelativeLocationAndRotation(DebugHandOffset, DebugHandRotation); // Root 跟著相機
-			return DebugHand;
-		}
-		bWantHand = true;
+		DebugHand->SetRelativeLocationAndRotation(DebugHandOffset, DebugHandRotation); // Root 跟著相機
+		return DebugHand;
 	}
 #endif
-	return bWantHand ? FindLeftHandController(Pawn) : nullptr;
+	return WantsVRPanels() ? FindLeftHandController(Pawn) : nullptr;
 }
 
 bool ARestaurantHUDActor::GetDisplayedItemAt(const UObject* WorldContextObject, int32 SlotIndex, ERestaurantItem& OutItem)
@@ -673,10 +710,10 @@ void ARestaurantHUDActor::ApplyDebugActions()
 		{
 			const FVector FirstToLast = GetInventorySlotWorldLocation(Count - 1) - GetInventorySlotWorldLocation(0);
 			const float Right = FVector::DotProduct(FirstToLast, Camera->GetRightVector());
-			UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: slot 1 -> slot %d is %.1f cm to the camera's right (%s), panel %.0f cm from camera, on wrist: %s"),
+			UE_LOG(LogRestaurantUI, Log, TEXT("HUD debug: slot 1 -> slot %d is %.1f cm to the camera's right (%s), panel %.0f cm from camera, below the view (VR): %s"),
 				Count, Right, Right > 0.f ? TEXT("OK") : TEXT("MIRRORED"),
 				FVector::Distance(Camera->GetComponentLocation(), InventoryPanel->GetComponentLocation()),
-				bInventoryOnWrist ? TEXT("yes") : TEXT("no"));
+				bInventoryBelowView ? TEXT("yes") : TEXT("no"));
 		}
 	}
 #endif

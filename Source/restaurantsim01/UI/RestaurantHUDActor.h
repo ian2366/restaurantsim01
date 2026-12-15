@@ -2,16 +2,17 @@
 //
 // - 評分條：掛在玩家相機上（跟著視線移動），前方 1.5 公尺偏左上。
 // - 物品欄：
-//     VR（有頭盔）→ 在左手（BP_RestaurantPawn 的 MotionControllerLeftGrip）的右邊、永遠面向玩家（#59）。
-//       「右邊」從玩家的眼睛看，不用手把自己的座標軸，換手把也不會跑掉。配方卡在左手上方，不會重疊。
+//     VR（有頭盔）→ 視線正下方（#60，12/15 實測後 ian 決定，取代 #59 的「左手右邊」）：
+//       眼睛前方 1 公尺、往下 28°，面向眼睛。只跟著「身體」轉：抬頭、低頭、稍微轉頭都不會動，
+//       眼睛可以往下看它；頭轉超過 35° 才慢慢跟過來。高度、位置跟著眼睛（瞬移、走路、蹲下都一樣）。
+//       不掛在相機底下（不然 VR 的 Late Update 會讓它跟著頭晃）。配方卡還是在左手上方（RecipeViewActor）。
 //     電腦測試模式 → 相機前方偏下，距離 1.5 公尺以上。
-//   只讀取 Pawn 的元件來掛上去，不修改 Pawn。Pawn 晚生成、被換掉都會自動重新掛。
 // - 凝視進度圈（#10）：畫面正中央，放在正在看的東西的距離（0.5～5 公尺），畫面上的大小固定。
 //   資料讀 alex 的 URestaurantGazeComponent；開始後把它的暫用準心（bShowReticle）關掉。
 // - 所有 WidgetComponent 都是 World Space、沒有碰撞：凝視射線、右手光線、桌面準心都會直接穿過。
 // - 材質用 /Game/UI/Materials/M_HUDWidget_NoDepth（不做深度測試）：HUD 永遠畫在最上面，不會被桌子、牆擋住。
 // - 效能：WidgetComponent 都是手動重繪，只在資料變動或動畫播放中才重畫。
-// - 暫停中照常更新（Tick Even When Paused），動畫不會卡住，手腕上的物品欄也會跟著手。
+// - 暫停中照常更新（Tick Even When Paused），動畫不會卡住，物品欄也會跟著身體轉。
 
 #pragma once
 
@@ -50,17 +51,25 @@ public:
 
 	// ---- 物品欄 ----
 
-	/** VR：物品欄中心在左手右邊幾 cm（從眼睛看過去的右邊）。寬 26 cm，所以左緣離手約 6 cm */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
-	float InventoryHandRight = 19.f;
+	/** VR：物品欄中心離眼睛多遠（cm，沿著往下斜的方向量） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "30"))
+	float InventoryVRDistance = 100.f;
 
-	/** VR：物品欄中心在左手上方幾 cm（負的 = 下面） */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
-	float InventoryHandUp = 0.f;
+	/** VR：物品欄在水平視線下方幾度。28°：平視時在視野下緣附近，眼睛往下看就看得到，不用低頭 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "0", ClampMax = "80"))
+	float InventoryVRDownAngle = 28.f;
 
-	/** VR：物品欄在世界中的寬度（cm）。26 cm：抬起手腕（約 50 cm 外）時物品名稱約 1.1°，HTC Vive 看得清楚 */
+	/** VR：物品欄在世界中的寬度（cm）。1 公尺外 50 cm：物品名稱約 1.1°，初代 Vive 也看得清楚 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "1"))
-	float InventoryWristWorldWidth = 26.f;
+	float InventoryVRWorldWidth = 50.f;
+
+	/** VR：頭往左右轉超過幾度，物品欄才開始跟過來（之內完全不動，眼睛才對得準） */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "0", ClampMax = "90"))
+	float InventoryFollowDeadZone = 35.f;
+
+	/** VR：跟過來的速度（越大越快）。跟到剩 3° 以內就停 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD", meta = (ClampMin = "0.1"))
+	float InventoryFollowSpeed = 4.f;
 
 	/** 電腦測試模式：物品欄相對於相機的位置（cm）。距離至少 1.5 公尺 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|HUD")
@@ -131,12 +140,18 @@ public:
 	 */
 	FOnDisplayedItemChanged OnDisplayedItemChanged;
 
-	/** VR 時左手的元件（物品欄、配方卡放在它旁邊）；電腦測試模式或找不到左手時是 nullptr */
+	/** VR 時左手的元件（配方卡放在它上方）；電腦測試模式或找不到左手時是 nullptr */
 	USceneComponent* FindPanelHand() const;
 
-	/** 物品欄現在是不是在左手旁邊（false = 電腦測試模式，在相機前方） */
+	/** 是不是用 VR 的擺法（有頭盔且不是電腦測試模式，或勾了 Debug Force Hand Panels） */
+	bool WantsVRPanels() const;
+
+	/** 物品欄現在是不是 VR 的擺法：視線下方、只跟著身體轉（false = 電腦測試模式，掛在相機前方） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
-	bool IsInventoryOnWrist() const { return bInventoryOnWrist; }
+	bool IsInventoryBelowView() const { return bInventoryBelowView; }
+
+	/** VR：物品欄目前朝向的水平角度（Yaw，度） */
+	float GetInventoryFollowYaw() const { return InventoryYaw; }
 
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HUD")
 	UWidgetComponent* GetRatingPanel() const { return RatingPanel; }
@@ -188,11 +203,11 @@ public:
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Give Item With Flyout"))
 	bool bDebugGiveItemWithFlyout = false;
 
-	/** 打勾時：沒有頭盔也把物品欄、配方卡放到左手（MotionControllerLeftGrip）旁邊，用來檢查 VR 的位置（#59） */
+	/** 打勾時：沒有頭盔也用 VR 的擺法（物品欄在視線下方、配方卡在左手 MotionControllerLeftGrip 上方），用來檢查位置 */
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug", meta = (DisplayName = "Debug Force Hand Panels"))
 	bool bDebugForceHandPanels = false;
 
-	/** 不是 0 時：勾了 Debug Force Hand Panels 就假裝左手在相機的這個位置（cm，X 前、Y 右、Z 上），例如 (45, -15, -12)。0 = 用真的左手元件 */
+	/** 不是 0 時：勾了 Debug Force Hand Panels 就假裝左手在相機的這個位置（cm，X 前、Y 右、Z 上），例如 (45, -15, -12)。0 = 用真的左手元件。只影響配方卡 */
 	UPROPERTY(EditInstanceOnly, Transient, Category = "Restaurant|Debug")
 	FVector DebugHandOffset = FVector::ZeroVector;
 
@@ -229,7 +244,7 @@ protected:
 
 private:
 	void TryAttachToPlayerCamera();
-	void UpdateInventoryPlacement();
+	void UpdateInventoryPlacement(float DeltaSeconds);
 	void BroadcastDisplayedItems();
 	/** 開始選單、暫停選單、結算畫面開著的時候藏起物品欄（不會蓋住選單） */
 	void UpdateInventoryVisibility();
@@ -264,8 +279,10 @@ private:
 
 	TWeakObjectPtr<APawn> AttachedPawn;
 	TWeakObjectPtr<UCameraComponent> AttachedCamera;
-	TWeakObjectPtr<USceneComponent> InventoryAttachParent;
-	bool bInventoryOnWrist = false;
+	bool bInventoryBelowView = false;
+	bool bInventoryPlacementValid = false; // false = 下一幀重新決定擺法（換 Pawn、格數變了）
+	float InventoryYaw = 0.f;
+	bool bInventoryFollowing = false;
 	TArray<ERestaurantItem> LastDisplayedItems; // 上一幀每格顯示的物品，比對後廣播 OnDisplayedItemChanged
 	TWeakObjectPtr<URestaurantGazeComponent> ReticleHiddenOn; // 已經關掉暫用準心的凝視元件
 	float GazeRingDistance = 150.f;
