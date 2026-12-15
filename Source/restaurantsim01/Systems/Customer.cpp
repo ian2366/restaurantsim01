@@ -3,6 +3,7 @@
 #include "Camera/PlayerCameraManager.h"
 #include "Components/CapsuleComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "Components/SphereComponent.h"
 #include "Components/WidgetComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "GameFramework/CharacterMovementComponent.h"
@@ -38,6 +39,18 @@ ACustomer::ACustomer()
 	OrderBubble->SetDrawAtDesiredSize(true);                     // 大小配合文字
 	OrderBubble->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	OrderBubble->SetVisibility(false);                           // 點餐前先藏起來
+
+	// 頭的碰撞球（見 Customer.h）。頭半徑約 20 cm；位置在 BeginPlay 的 PlaceHeadHitBox 算
+	HeadHitBox = CreateDefaultSubobject<USphereComponent>(TEXT("HeadHitBox"));
+	HeadHitBox->SetupAttachment(GetMesh(), TEXT("head"));
+	HeadHitBox->SetUsingAbsoluteScale(true); // rayyo 的 head 骨頭帶 100 倍縮放，不能跟著放大（會變成 20 公尺的球）
+	HeadHitBox->InitSphereRadius(20.f);
+	HeadHitBox->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+	HeadHitBox->SetCollisionObjectType(ECC_Pawn);
+	HeadHitBox->SetCollisionResponseToAllChannels(ECR_Ignore);
+	HeadHitBox->SetCollisionResponseToChannel(ECC_WorldDynamic, ECR_Overlap); // 拳頭的球是 WorldDynamic
+	HeadHitBox->SetGenerateOverlapEvents(true);
+	HeadHitBox->SetCanEverAffectNavigation(false);
 
 	// rayyo 的男女客人模型（#50）：資源存在才載入，還沒進 main 的時候不會噴錯
 	static const TCHAR* BodyMeshPaths[] = {
@@ -77,6 +90,7 @@ void ACustomer::BeginPlay()
 			GetMesh()->SetSkeletalMeshAsset(Body);
 		}
 	}
+	PlaceHeadHitBox();
 
 	// 隨機身體顏色（rayyo：MI_Customer_A～D）
 	if (BodyMaterials.Num() > 0)
@@ -618,12 +632,29 @@ void ACustomer::PlayHit_Implementation(FVector HitLocation, AActor* DamageCauser
 {
 }
 
+void ACustomer::PlaceHeadHitBox()
+{
+	// head 骨頭的 -Y 朝上（rayyo 的骨架），頭的中心在骨頭上方約 21 cm。
+	// 骨頭帶縮放（100 倍）時，相對位置也會被放大 → 先除掉骨頭的縮放，換模型或縮放改了也一樣準
+	USkeletalMeshComponent* Body = GetMesh();
+	if (!Body->DoesSocketExist(TEXT("head")))
+	{
+		// 沒有 head 骨頭（換了別的模型）：放在膠囊上半部，至少站著時打得到頭
+		HeadHitBox->AttachToComponent(Body, FAttachmentTransformRules::KeepRelativeTransform);
+		HeadHitBox->SetRelativeLocation(FVector(0.f, 0.f, 150.f));
+		return;
+	}
+	const float BoneScale = Body->GetSocketTransform(TEXT("head"), RTS_Component).GetScale3D().GetAbsMax();
+	HeadHitBox->SetRelativeLocation(FVector(0.f, -21.f / FMath::Max(BoneScale, UE_KINDA_SMALL_NUMBER), 0.f));
+}
+
 void ACustomer::Die()
 {
 	// 倒地：停在原地、關掉碰撞（光線、凝視、拳頭都打不到了），過 DeathDelay 秒再消失（見 PlayLeave）
 	bDead = true;
 	bMoving = false;
 	GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	HeadHitBox->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 
 	// 企劃：打死客人地上留血漬，不扣店家分數。
 	if (BloodStainClass)

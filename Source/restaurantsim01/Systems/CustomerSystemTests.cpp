@@ -11,6 +11,7 @@
 #include "EngineUtils.h"
 #include "Components/BoxComponent.h"
 #include "Components/CapsuleComponent.h"
+#include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -24,6 +25,7 @@
 #include "Tests/AutomationCommon.h"
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantInteractable.h"
+#include "Core/RestaurantPunchComponent.h"
 #include "Interaction/BloodStain.h"
 #include "Systems/Customer.h"
 #include "Systems/CustomerSpawner.h"
@@ -375,6 +377,58 @@ bool FIanTestKnockedOut::RunTest(const FString& Parameters)
 	TestTrue(TEXT("DeathDelay 之前還躺在地上"), IsValid(Customer));
 	W.Advance(1.f);
 	TestFalse(TEXT("DeathDelay 之後消失"), IsValid(Customer));
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestHeadHit, FTestBase, "Restaurant.Ian.Customer.HeadHit", IAN_TEST_FLAGS)
+bool FIanTestHeadHit::RunTest(const FString& Parameters)
+{
+	// 12/15 實測：打頭沒反應。客人吃飯時頭往前傾（離中心線 33 cm），頭跑出膠囊（半徑 34 cm）外面
+	FTestWorld W;
+	W.Level()->StartLevel();
+	ACustomer* Customer = W.SeatedCustomer();
+	USphereComponent* Head = Customer->HeadHitBox;
+	if (!TestNotNull(TEXT("有頭的碰撞球"), Head))
+	{
+		return false;
+	}
+	TestEqual(TEXT("掛在 head 骨頭上（跟著動作移動）"), Head->GetAttachSocketName(), FName(TEXT("head")));
+	TestTrue(TEXT("拳頭（WorldDynamic）碰得到"),
+		Head->GetCollisionResponseToChannel(ECC_WorldDynamic) == ECR_Overlap && Head->GetGenerateOverlapEvents());
+	TestTrue(TEXT("不擋光線"), Head->GetCollisionResponseToChannel(ECC_Visibility) == ECR_Ignore);
+	TestTrue(TEXT("不擋玩家"), Head->GetCollisionResponseToChannel(ECC_Pawn) == ECR_Ignore);
+
+	// 測試沒有畫面：角色預設只有被畫出來時才更新骨頭，這裡強制更新（遊戲裡看得到客人時本來就會更新）
+	USkeletalMeshComponent* Body = Customer->GetMesh();
+	Body->VisibilityBasedAnimTickOption = EVisibilityBasedAnimTickOption::AlwaysTickPoseAndRefreshBones;
+	Body->RefreshBoneTransforms();
+	W.Advance(0.05f);
+	// rayyo 的 head 骨頭帶 100 倍縮放：球不能跟著放大
+	TestTrue(FString::Printf(TEXT("球的半徑跟頭差不多（%.0f cm）"), Head->GetScaledSphereRadius()),
+		Head->GetScaledSphereRadius() > 15.f && Head->GetScaledSphereRadius() < 25.f);
+	const float HeadZ = Head->GetComponentLocation().Z - Customer->GetMesh()->GetComponentLocation().Z;
+	TestTrue(FString::Printf(TEXT("球在頭的位置（離腳底 %.0f cm，頭骨頭 119、頭頂 161）"), HeadZ), HeadZ > 125.f && HeadZ < 155.f);
+
+	// 模擬頭跑出膠囊：把膠囊關掉，只剩頭的球。用 alex 真的拳頭元件，從遠處快速揮到頭上
+	Customer->GetCapsuleComponent()->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	const FVector HeadPos = Head->GetComponentLocation();
+	AActor* Hand = W.World->SpawnActor<AActor>(AActor::StaticClass(), FTransform::Identity);
+	URestaurantPunchComponent* Fist = NewObject<URestaurantPunchComponent>(Hand);
+	Hand->SetRootComponent(Fist);
+	Fist->SetWorldLocation(HeadPos + FVector(200.f, 0.f, 0.f));
+	Fist->RegisterComponent();
+	W.Advance(0.05f);                                         // 記住起點
+	Fist->SetWorldLocation(HeadPos + FVector(100.f, 0.f, 0.f));
+	W.Advance(0.05f);                                         // 手速 100 cm / 0.05 秒 = 20 m/s
+	const float Before = Customer->GetHealth();
+	Fist->SetWorldLocation(HeadPos);
+	TestEqual(TEXT("拳頭打到頭：扣 25 血"), Customer->GetHealth(), Before - Fist->Damage);
+
+	// 倒下後頭的球也關掉（跟膠囊一樣，打不到了）
+	Punch(Customer, 3);
+	TestTrue(TEXT("倒下"), Customer->IsDead());
+	TestEqual(TEXT("倒下後頭的球沒有碰撞"), Head->GetCollisionEnabled(), ECollisionEnabled::NoCollision);
+	Hand->Destroy();
 	return true;
 }
 
@@ -764,6 +818,52 @@ bool FIanTestStorageSlot::RunTest(const FString& Parameters)
 	Slot->SetStoredItem(E::Egg);
 	const FBoxSphereBounds OnTray = Slot->ItemDisplay->Bounds;
 	TestTrue(TEXT("有托盤：東西放在托盤上"), FMath::Abs(OnTray.Origin.Z - OnTray.BoxExtent.Z - 2.f) < 0.5f);
+	return true;
+}
+
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestStorageSlotBowl, FTestBase, "Restaurant.Ian.StorageSlot.DishInBowl", IAN_TEST_FLAGS)
+bool FIanTestStorageSlotBowl::RunTest(const FString& Parameters)
+{
+	// 12/15 實測：放置格上做好的菜沒有碗。菜的模型不含碗，要跟上菜點、手上拿的一樣加 SM_CleanBowl
+	FTestWorld W;
+	AItemStorageSlot* Slot = W.World->SpawnActor<AItemStorageSlot>(FVector::ZeroVector, FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("放置格生成"), Slot))
+	{
+		return false;
+	}
+
+	Slot->SetStoredItem(E::EggFriedRice);
+	TestTrue(TEXT("蛋炒飯：看得到菜"), Slot->ItemDisplay->IsVisible() && Slot->ItemDisplay->GetStaticMesh() != nullptr);
+	const UStaticMesh* Bowl = Slot->BowlDisplay->GetStaticMesh();
+	if (TestNotNull(TEXT("蛋炒飯：下面有碗"), Bowl))
+	{
+		TestEqual(TEXT("碗是 SM_CleanBowl"), Bowl->GetName(), FString(TEXT("SM_CleanBowl")));
+		TestTrue(TEXT("碗看得到"), Slot->BowlDisplay->IsVisible());
+
+		// 菜＋碗合起來縮進格子，底部放在托盤上
+		const FBox Both = Slot->ItemDisplay->Bounds.GetBox() + Slot->BowlDisplay->Bounds.GetBox();
+		TestTrue(TEXT("菜＋碗縮到 ItemMaxSize 以內"), Both.GetSize().GetMax() <= Slot->ItemMaxSize + 0.5f);
+		const float TrayTop = Slot->Tray->GetStaticMesh() ? Slot->Tray->Bounds.Origin.Z + Slot->Tray->Bounds.BoxExtent.Z : 0.f;
+		TestTrue(TEXT("菜＋碗底部放在托盤上"), FMath::Abs(Both.Min.Z - TrayTop) < 0.5f);
+		TestTrue(TEXT("菜＋碗在格子中間"), FVector2D(Both.GetCenter()).Size() < 0.5f);
+	}
+
+	// 其他菜也一樣；食材、咖啡、拖把不加碗
+	for (const E Dish : { E::BeefBrisketRice, E::SauceStirFryMeat, E::Salad })
+	{
+		Slot->SetStoredItem(E::None);
+		Slot->SetStoredItem(Dish);
+		TestTrue(FString::Printf(TEXT("菜 %d：有碗"), static_cast<int32>(Dish)), Slot->BowlDisplay->IsVisible());
+	}
+	for (const E NotDish : { E::Egg, E::Coffee, E::CleaningTool })
+	{
+		Slot->SetStoredItem(E::None);
+		Slot->SetStoredItem(NotDish);
+		TestFalse(FString::Printf(TEXT("不是菜 %d：沒有碗"), static_cast<int32>(NotDish)), Slot->BowlDisplay->IsVisible());
+	}
+
+	Slot->SetStoredItem(E::None);
+	TestFalse(TEXT("拿走：碗也藏起來"), Slot->BowlDisplay->IsVisible());
 	return true;
 }
 
