@@ -202,6 +202,13 @@
 - [x] 打包版拿菜等很久（#54）：菜、蔥的模型沒有打包進去（執行時才用路徑載入），所以沒有飛入動畫、等到逾時
   - 物品欄這邊：沒有模型就不等，直接顯示（已改）。模型本身要 alex 在 `DefaultGame.ini` 加 cook 資料夾 `/Game/Art/Props`
 - [x] 開始選單操作說明加上 Focus 3／Cosmos 按鍵（#60，2026-12-14）：右手 B 看配方、右蘑菇頭瞬移、左蘑菇頭轉向；初代 Vive 的寫在括號裡
+- [x] VR 物品欄改到視線正下方（#60，12/15 實測後 ian 決定，取代 #59 的「左手右邊」，2026-12-15，分支 `kuoyc/inventory-bottom`）
+  - 眼睛前方 1 公尺、往下 28°，50 cm 寬，面向眼睛、上緣水平。**不跟著頭動**：抬頭、低頭、轉頭 35° 以內都不動，眼睛可以往下看它；身體轉超過 35° 才慢慢跟過來。瞬移、走路、蹲下都跟著眼睛的位置
+  - 不掛在相機底下（VR 的 Late Update 會讓它跟著頭晃），每幀自己算位置
+  - 配方卡維持在左手上方，不用改。電腦測試模式不變
+  - 要調：`RestaurantHUDActor_0` 的 `Inventory VR Distance / Down Angle / World Width`、`Inventory Follow Dead Zone / Speed`
+  - 新測試 `Restaurant.UI.InventoryBelowView`；全部 52 個 `Restaurant` 測試通過；PIE 截圖確認位置、方向、左右沒反
+  - **還沒在頭盔上看過**
 
 ## 遇到的問題 / 需要協助
 
@@ -229,10 +236,10 @@
 1. 打開 `L_Restaurant` 按 Play，開始營業。
 2. 按 `R` → 畫面左下角出現配方卡，沒有擋到物品欄；客人照樣在動。再按 `R` 收起來。
 3. 打開後按 `M` 暫停 → 配方收起；繼續後要再按 `R` 才會打開。結算畫面出現時也會收起，之後按 `R` 打不開。
-4. 沒有頭盔時檢查左手的位置：`Shift+F1` → Outliner 選 `RestaurantHUDActor_0` → **Restaurant → Debug** → `Debug Hand Offset` 填 (45, -15, -12)、勾 `Debug Force Hand Panels` → 物品欄在假左手的右邊、配方卡在上方。改 `Debug Hand Rotation`，位置應該都不變。
-5. VR：抬起左手，物品欄在左手右邊；按看配方鍵（Focus 3／Cosmos 右手 B、初代 Vive 右手 Menu），配方卡在左手上方。
-6. 自動化測試：`Restaurant.UI.RecipeView`、`Restaurant.UI.HandPanelPlacement`、`Restaurant.UI.DisplayedItem`。
-7. Output Log 篩選 `LogRestaurantUI`：`inventory panel on left hand`、`RecipeView: opened (left hand)`／`(desktop, lower left)`。
+4. 沒有頭盔時檢查 VR 的位置：`Shift+F1` → Outliner 選 `RestaurantHUDActor_0` → **Restaurant → Debug** → `Debug Hand Offset` 填 (45, -15, -12)、勾 `Debug Force Hand Panels` → 配方卡在假左手上方、物品欄在視線下方（電腦畫面看不到 28°，可以暫時把 `Inventory VR Down Angle` 改成 14）。改 `Debug Hand Rotation`，配方卡的位置應該都不變。
+5. VR：按看配方鍵（Focus 3／Cosmos 右手 B、初代 Vive 右手 Menu），配方卡在左手上方；物品欄在視線正下方。
+6. 自動化測試：`Restaurant.UI.RecipeView`、`Restaurant.UI.HandPanelPlacement`、`Restaurant.UI.DisplayedItem`、`Restaurant.UI.InventoryBelowView`。
+7. Output Log 篩選 `LogRestaurantUI`：`inventory panel below the view (VR: ...)`、`RecipeView: opened (left hand)`／`(desktop, lower left)`。
 
 ## 怎麼測試打人結局
 1. Play → `Shift+F1` → Outliner 選 `RestaurantResultsActor_0`。
@@ -258,9 +265,9 @@
 2. 拿東西：走到冰箱前，準心對著食材按鈕約 1 秒；或按 `Shift+F1`，在 Outliner 選 `RestaurantHUDActor_0` → Details 的 **Restaurant → Debug** → 勾 `Debug Give Random Item`。
 3. 放進去的格子會彈一下、顯示中文名稱和顏色條；按 `1`～`5`、`Tab`、`Q` 切換格子，黃框和「手上：xxx」會跟著變。
 4. 暫停測試：按 `M` 暫停，再勾 `Debug Give Random Item`，物品欄照樣更新。
-5. VR：戴上頭盔用 VR Preview 開，抬起左手，物品欄會在左手右邊面向你（#59）。
+5. VR：戴上頭盔用 VR Preview 開，物品欄在視線正下方（眼睛往下看就看到）；抬頭、低頭、稍微轉頭都不會動，身體轉過去它才慢慢跟過來（#60）。
 6. 遮擋測試：走到桌子或牆前面（1 公尺以內），物品欄和評分條都不會被擋住。
-7. Output Log 篩選 `LogRestaurantUI`：`HUD: using /Game/UI/Materials/M_HUDWidget_NoDepth...`、`Inventory: bound to ...`、`slot 1 None -> Egg`、`selected slot 2`、`inventory panel on left wrist / camera`。
+7. Output Log 篩選 `LogRestaurantUI`：`HUD: using /Game/UI/Materials/M_HUDWidget_NoDepth...`、`Inventory: bound to ...`、`slot 1 None -> Egg`、`selected slot 2`、`inventory panel below the view (VR: ...)` / `on camera`。
 
 8. 飛入動畫（#43）：勾 `Debug Give Item With Flyout`，東西從相機右前方飛進物品欄，那一格要等東西飛到才換、才彈一下。Log：`with flyout, lands in 0.78 s`、`slot N waits for Egg to fly in`、`slot N None -> Egg`。
 
