@@ -10,6 +10,7 @@
 
 class ACustomer;
 class AThrownFood;
+class AFoodThrowPrompt;
 class APawn;
 class UEnhancedInputComponent;
 
@@ -38,6 +39,12 @@ public:
 
 	float GetCooldownLeft() const { return CooldownLeft; }
 
+	/** 依現在能不能砸，顯示或藏起提示（每幀呼叫）。From 版本由呼叫的人給雷射、視線、頭的位置（測試用） */
+	void UpdatePromptFrom(APawn* Pawn, UObject* PointerHovered, AActor* GazeActor, const FVector& ViewerLoc, bool bVR);
+
+	/** 提示框（第一次需要時才生成） */
+	AFoodThrowPrompt* GetPrompt();
+
 	/** 頭（相機）的位置 */
 	static FVector GetViewerLocation(const APawn* Pawn);
 
@@ -45,6 +52,9 @@ private:
 	void BindTrigger(APawn* Pawn);
 	void OnTriggerPressed();
 	void UpdatePrompt(APawn* Pawn);
+
+	UPROPERTY(Transient)
+	TObjectPtr<AFoodThrowPrompt> Prompt;
 
 	float CooldownLeft = 0.f;
 	TWeakObjectPtr<UEnhancedInputComponent> BoundInput;

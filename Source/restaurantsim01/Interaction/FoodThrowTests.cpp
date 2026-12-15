@@ -17,6 +17,7 @@
 #include "Interaction/FoodThrowSubsystem.h"
 #include "Interaction/ThrownFood.h"
 #include "Interaction/FoodSplatComponent.h"
+#include "Interaction/FoodThrowPrompt.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
@@ -348,6 +349,62 @@ bool FNeilFoodThrowSplatTest::RunTest(const FString& Parameters)
 	Splat->TickComponent(Config->SplatFadeTime, LEVELTICK_All, nullptr);
 	TestEqual(TEXT("gone after SplatLife"), Splat->GetSplatCount(), 0);
 	TestFalse(TEXT("part destroyed"), IsValid(Part) && Part->IsRegistered());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowPromptTest, "Restaurant.Neil.FoodThrow.Prompt", NEIL_FT_FLAGS)
+bool FNeilFoodThrowPromptTest::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
+	APawn* Pawn = SpawnPlayer(W, { E::Egg, E::EggFriedRice });
+	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	if (!Throw || !Customer) return false;
+	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
+
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, false);
+	AFoodThrowPrompt* Prompt = Throw->GetPrompt();
+	if (!TestNotNull(TEXT("prompt spawned"), Prompt)) return false;
+	TestTrue(TEXT("egg + gazing customer: prompt shown"), Prompt->IsShowing());
+	TestEqual(TEXT("desktop text"), Prompt->GetShownText().ToString(), Config->PromptDesktop.ToString());
+	TestTrue(TEXT("prompt next to the head"), FVector::Dist(Prompt->GetActorLocation(), Customer->HeadHitBox->GetComponentLocation()) < 60.f);
+	const FVector ToEye = (Eye - Prompt->GetActorLocation()).GetSafeNormal();
+	TestTrue(TEXT("prompt faces the player"), FVector::DotProduct(Prompt->GetActorForwardVector(), ToEye) > 0.9f);
+
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	TestEqual(TEXT("VR text"), Prompt->GetShownText().ToString(), Config->PromptVR.ToString());
+
+	// 換成做好的菜：同一幀就藏起來
+	Pawn->FindComponentByClass<URestaurantInventoryComponent>()->SetSelectedSlot(1);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	TestFalse(TEXT("dish selected: hidden"), Prompt->IsShowing());
+	Pawn->FindComponentByClass<URestaurantInventoryComponent>()->SetSelectedSlot(0);
+
+	Throw->UpdatePromptFrom(Pawn, nullptr, nullptr, Eye, true);
+	TestFalse(TEXT("not looking at a customer: hidden"), Prompt->IsShowing());
+
+	// 合成台：正前方藏起來，側面照常
+	AAssemblyStation* Station = SpawnBlueprint<AAssemblyStation>(W, TEXT("/Game/Interaction/BP_AssemblyStation"), FVector(0.f, -2000.f, 0.f));
+	if (TestNotNull(TEXT("assembly"), Station))
+	{
+		const FBox Local = Station->CalculateComponentsBoundingBoxInLocalSpace(true);
+		const FVector O = Station->GetActorLocation();
+		Throw->UpdatePromptFrom(Pawn, nullptr, Customer, O + FVector(Local.Max.X + 100.f, 0.f, 170.f), true);
+		TestFalse(TEXT("in front of assembly: hidden"), Prompt->IsShowing());
+		Throw->UpdatePromptFrom(Pawn, nullptr, Customer, O + FVector(0.f, Local.Max.Y + 80.f, 170.f), true);
+		TestTrue(TEXT("beside assembly: shown"), Prompt->IsShowing());
+	}
+
+	// 丟出去之後冷卻中藏起來
+	Throw->ThrowAt(Pawn, Customer);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	TestFalse(TEXT("cooldown: hidden"), Prompt->IsShowing());
+
+	// 客人被打倒
+	Throw->Tick(1.f);
+	Knock(Customer);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	TestFalse(TEXT("knocked out: hidden"), Prompt->IsShowing());
 	return true;
 }
 

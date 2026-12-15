@@ -2,6 +2,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "Core/RestaurantDesktopModeComponent.h"
 #include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantHeldItemComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
@@ -12,6 +13,7 @@
 #include "GameFramework/PlayerController.h"
 #include "InputAction.h"
 #include "Interaction/FoodThrowConfig.h"
+#include "Interaction/FoodThrowPrompt.h"
 #include "Interaction/FoodThrowRules.h"
 #include "Interaction/ThrownFood.h"
 #include "Systems/Customer.h"
@@ -187,5 +189,37 @@ void UFoodThrowSubsystem::OnTriggerPressed()
 
 void UFoodThrowSubsystem::UpdatePrompt(APawn* Pawn)
 {
-	// Task 5
+	const URestaurantPointerComponent* Pointer = Pawn->FindComponentByClass<URestaurantPointerComponent>();
+	const URestaurantGazeComponent* Gaze = Pawn->FindComponentByClass<URestaurantGazeComponent>();
+	UpdatePromptFrom(Pawn,
+		Pointer ? Pointer->GetHoveredTarget() : nullptr,
+		Gaze ? Gaze->GetGazeTargetActor() : nullptr,
+		GetViewerLocation(Pawn),
+		URestaurantDesktopModeComponent::IsVRActive());
+}
+
+void UFoodThrowSubsystem::UpdatePromptFrom(APawn* Pawn, UObject* PointerHovered, AActor* GazeActor, const FVector& ViewerLoc, bool bVR)
+{
+	if (ACustomer* Target = GetThrowTargetFrom(Pawn, PointerHovered, GazeActor, ViewerLoc))
+	{
+		if (AFoodThrowPrompt* P = GetPrompt())
+		{
+			P->ShowFor(Target, ViewerLoc, bVR);
+		}
+	}
+	else if (Prompt)
+	{
+		Prompt->HideNow();
+	}
+}
+
+AFoodThrowPrompt* UFoodThrowSubsystem::GetPrompt()
+{
+	if (!Prompt && GetWorld())
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Prompt = GetWorld()->SpawnActor<AFoodThrowPrompt>(AFoodThrowPrompt::StaticClass(), FTransform::Identity, Params);
+	}
+	return Prompt;
 }
