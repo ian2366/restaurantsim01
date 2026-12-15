@@ -16,6 +16,8 @@
 #include "Interaction/FoodThrowConfig.h"
 #include "Interaction/FoodThrowSubsystem.h"
 #include "Interaction/ThrownFood.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/TextRenderComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "GameFramework/Pawn.h"
 #include "EngineUtils.h"
@@ -224,6 +226,76 @@ bool FNeilFoodThrowThrowTest::RunTest(const FString& Parameters)
 		const FVector Front = Station->GetActorLocation() + FVector(Station->CalculateComponentsBoundingBoxInLocalSpace(true).Max.X + 80.f, 0.f, 170.f);
 		TestNull(TEXT("blocked in front of assembly"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Front));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowFlightTest, "Restaurant.Neil.FoodThrow.Flight", NEIL_FT_FLAGS)
+bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
+	APawn* Pawn = SpawnPlayer(W, { E::Egg, E::Egg, E::Meat });
+	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	if (!Throw || !Customer) return false;
+	const float Health = Customer->GetHealth();
+	const FFoodThrowStyle* Egg = UFoodThrowConfig::Get()->FindStyle(E::Egg);
+	if (!TestNotNull(TEXT("egg style"), Egg)) return false;
+
+	AThrownFood* Food = Throw->ThrowAt(Pawn, Customer);
+	if (!TestNotNull(TEXT("thrown"), Food)) return false;
+	const FVector Start = Food->GetActorLocation();
+	const FVector Face = AThrownFood::GetFacePoint(Customer);
+	TestTrue(TEXT("face point is on the customer's head, toward the front"),
+		FVector::Dist(Face, Customer->HeadHitBox->GetComponentLocation()) > 10.f && FVector::Dist(Face, Customer->HeadHitBox->GetComponentLocation()) < 30.f && (Face - Customer->HeadHitBox->GetComponentLocation()).X < 0.f);
+	TestFalse(TEXT("666 hidden while flying"), Food->GetPopText()->IsVisible());
+
+	FTestWorld::TickActor(Food, Egg->FlightTime * 0.5f, 10);
+	TestFalse(TEXT("halfway: not hit yet"), Food->HasHit());
+	const FVector Mid = FMath::Lerp(Start, Food->GetAimPoint(), Food->GetFlightAlpha());
+	TestTrue(TEXT("halfway: above the straight line (arc)"), Food->GetActorLocation().Z > Mid.Z + Egg->ArcHeight * 0.5f);
+	TestTrue(TEXT("halfway: spinning"), !Food->GetActorRotation().Equals(FRotator::ZeroRotator, 5.f));
+
+	FTestWorld::TickActor(Food, Egg->FlightTime * 0.5f + 0.02f, 10);
+	TestTrue(TEXT("hit"), Food->HasHit());
+	TestTrue(TEXT("hit lands on the face"), FVector::Dist(Food->GetImpactLocation(), Face) < 5.f);
+	TestTrue(TEXT("666 shown"), Food->GetPopText()->IsVisible());
+	TestEqual(TEXT("666 text"), Food->GetPopText()->Text.ToString(), FString(TEXT("666")));
+	TestTrue(TEXT("burst particles"), Food->GetBurstLiveCount() > 0);
+	TestFalse(TEXT("egg is gone after the hit"), Food->GetMesh()->IsVisible());
+	TestEqual(TEXT("customer health unchanged"), Customer->GetHealth(), Health);
+	TestFalse(TEXT("customer not leaving"), Customer->IsLeaving());
+
+	TWeakObjectPtr<AThrownFood> Weak = Food;
+	FTestWorld::TickActor(Food, 1.3f, 20);
+	TestFalse(TEXT("cleaned up after 1.3 s"), Weak.IsValid() && !Weak->IsActorBeingDestroyed());
+
+	// 飛到一半客人消失：飛到最後的位置，不當機
+	Throw->Tick(1.f);
+	AThrownFood* Second = Throw->ThrowAt(Pawn, Customer);
+	if (!TestNotNull(TEXT("second egg"), Second)) return false;
+	FTestWorld::TickActor(Second, Egg->FlightTime * 0.5f, 5);
+	const FVector LastAim = Second->GetAimPoint();
+	Customer->Destroy();
+	FTestWorld::TickActor(Second, Egg->FlightTime * 0.5f + 0.02f, 5);
+	TestTrue(TEXT("target gone: still hits"), Second->HasHit());
+	TestTrue(TEXT("target gone: lands at last aim"), FVector::Dist(Second->GetImpactLocation(), LastAim) < 5.f);
+	TWeakObjectPtr<AThrownFood> WeakSecond = Second;
+	FTestWorld::TickActor(Second, 1.3f, 20);
+	TestFalse(TEXT("target gone: cleaned up"), WeakSecond.IsValid() && !WeakSecond->IsActorBeingDestroyed());
+
+	// 肉：砸中後彈開
+	ACustomer* Other = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	Pawn->FindComponentByClass<URestaurantInventoryComponent>()->SetSelectedSlot(2);
+	Throw->Tick(1.f);
+	AThrownFood* Meat = Throw->ThrowAt(Pawn, Other);
+	if (!TestNotNull(TEXT("meat thrown"), Meat)) return false;
+	const FFoodThrowStyle* MeatStyle = UFoodThrowConfig::Get()->FindStyle(E::Meat);
+	FTestWorld::TickActor(Meat, MeatStyle->FlightTime + 0.02f, 10);
+	TestTrue(TEXT("meat hit"), Meat->HasHit());
+	TestTrue(TEXT("meat still visible (bounces)"), Meat->GetMesh()->IsVisible());
+	const FVector HitAt = Meat->GetImpactLocation();
+	FTestWorld::TickActor(Meat, 0.3f, 6);
+	TestTrue(TEXT("meat bounced back toward the thrower"), Meat->GetActorLocation().X < HitAt.X - 10.f);
 	return true;
 }
 
