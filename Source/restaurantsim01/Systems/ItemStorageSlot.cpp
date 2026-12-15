@@ -5,6 +5,7 @@
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Pawn.h"
 #include "Misc/PackageName.h"
+#include "Core/RestaurantRecipeLibrary.h"
 #include "Interaction/NeilItemVisuals.h"
 #include "Systems/ItemNameLibrary.h"
 
@@ -38,6 +39,13 @@ AItemStorageSlot::AItemStorageSlot()
 	ItemDisplay->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	ItemDisplay->SetCanEverAffectNavigation(false);
 	ItemDisplay->SetVisibility(false);
+
+	BowlDisplay = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BowlDisplay"));
+	BowlDisplay->SetupAttachment(ItemDisplay);
+	BowlDisplay->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	BowlDisplay->SetCanEverAffectNavigation(false);
+	BowlDisplay->SetVisibility(false);
+	BowlMeshAsset = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Props/SM_CleanBowl.SM_CleanBowl")));
 }
 
 void AItemStorageSlot::OnConstruction(const FTransform& Transform)
@@ -87,19 +95,52 @@ void AItemStorageSlot::SetStoredItem(ERestaurantItem Item)
 	OnStoredItemChanged.Broadcast(this, StoredItem);
 }
 
+UStaticMesh* AItemStorageSlot::LoadBowlMesh() const
+{
+	if (BowlMeshAsset.IsNull()
+		|| !FPackageName::DoesPackageExist(BowlMeshAsset.ToSoftObjectPath().GetLongPackageName()))
+	{
+		return nullptr;
+	}
+	return BowlMeshAsset.LoadSynchronous();
+}
+
 void AItemStorageSlot::UpdateDisplay()
 {
+	BowlDisplay->SetStaticMesh(nullptr);
+	BowlDisplay->SetVisibility(false);
+
 	if (IsEmpty() || !UNeilItemVisuals::ApplyItemMesh(ItemDisplay, StoredItem, ItemMaxSize))
 	{
 		ItemDisplay->SetStaticMesh(nullptr);
 		ItemDisplay->SetVisibility(false);
 		return;
 	}
-	// 模型的原點不一定在底部：用模型的邊界框把它的底部放在托盤上（沒有托盤就是檯面）
-	ItemDisplay->SetRelativeLocation(FVector::ZeroVector);
-	const FBoxSphereBounds Bounds = ItemDisplay->CalcBounds(ItemDisplay->GetRelativeTransform());
-	const float BottomZ = Bounds.Origin.Z - Bounds.BoxExtent.Z;
-	ItemDisplay->SetRelativeLocation(FVector(-Bounds.Origin.X, -Bounds.Origin.Y, GetTrayTopZ() - BottomZ));
+
+	// ApplyItemMesh 會連子元件一起設成看得見，所以碗要在它之後再決定顯示或隱藏
+	BowlDisplay->SetVisibility(false);
+
+	// 菜和碗疊在一起的範圍（模型空間）。不是菜就只有物品自己
+	FBox LocalBox = ItemDisplay->GetStaticMesh()->GetBoundingBox();
+	UStaticMesh* Bowl = URestaurantRecipeLibrary::IsDish(StoredItem) ? LoadBowlMesh() : nullptr;
+	if (Bowl)
+	{
+		// 菜的模型軸心在碗底，跟上菜點一樣兩個都放在原點；菜＋碗合起來縮放到 ItemMaxSize（碗比菜大）
+		BowlDisplay->SetStaticMesh(Bowl);
+		BowlDisplay->SetRelativeTransform(FTransform::Identity);
+		BowlDisplay->SetVisibility(true);
+		LocalBox += Bowl->GetBoundingBox();
+		const double Longest = LocalBox.GetSize().GetMax();
+		if (Longest > UE_KINDA_SMALL_NUMBER)
+		{
+			ItemDisplay->SetRelativeScale3D(FVector(ItemMaxSize / Longest));
+		}
+	}
+
+	// 模型的原點不一定在底部：用邊界框把底部放在托盤上（沒有托盤就是檯面），水平置中
+	const FBox Box = LocalBox.TransformBy(FTransform(ItemDisplay->GetRelativeRotation(), FVector::ZeroVector, ItemDisplay->GetRelativeScale3D()));
+	const FVector Center = Box.GetCenter();
+	ItemDisplay->SetRelativeLocation(FVector(-Center.X, -Center.Y, GetTrayTopZ() - Box.Min.Z));
 }
 
 FText AItemStorageSlot::GetInteractionText_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const

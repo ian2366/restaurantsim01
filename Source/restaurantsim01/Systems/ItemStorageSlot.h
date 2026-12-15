@@ -67,6 +67,14 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|StorageSlot")
 	TObjectPtr<UStaticMeshComponent> ItemDisplay;
 
+	// 做好的菜下面的碗（菜的模型不含碗，跟上菜點、手上拿的一樣疊起來）。掛在 ItemDisplay 底下，跟菜一起縮放
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|StorageSlot")
+	TObjectPtr<UStaticMeshComponent> BowlDisplay;
+
+	// 碗用哪個模型。預設 rayyo 的 SM_CleanBowl，檔案不存在就只放菜
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|StorageSlot")
+	TSoftObjectPtr<UStaticMesh> BowlMeshAsset;
+
 	// ---- IRestaurantInteractable ----
 	virtual FText GetInteractionText_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const override;
 	virtual bool CanInteract_Implementation(APawn* InteractingPawn, ERestaurantItem HeldItem) const override;
@@ -80,6 +88,7 @@ protected:
 private:
 	void ApplyTrayMesh();
 	void UpdateDisplay();
+	UStaticMesh* LoadBowlMesh() const;
 
 	// 托盤頂面的高度（相對 Actor）；沒有托盤是 0
 	float GetTrayTopZ() const;

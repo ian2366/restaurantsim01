@@ -28,6 +28,7 @@
 class ACustomer;
 class UMaterialInterface;
 class USkeletalMesh;
+class USphereComponent;
 class UWidgetComponent;
 
 UENUM(BlueprintType)
@@ -218,6 +219,12 @@ public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
 	TObjectPtr<UWidgetComponent> OrderBubble;
 
+	// 頭的碰撞球：rayyo 的客人頭很大（頭骨頭 119 cm、頭頂 161 cm），吃飯時頭往前傾，會跑出膠囊（半徑 34 cm）外面，
+	// 打頭沒反應（12/15 實測）。掛在 head 骨頭上跟著動作移動；alex 的拳頭（RestaurantPunchComponent）碰到它也算打到客人。
+	// 只跟拳頭（WorldDynamic）重疊，不擋光線、不擋玩家
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
+	TObjectPtr<USphereComponent> HeadHitBox;
+
 	// ---- 企劃數值（docs/PLAN.md「客人」），在 BP_Customer 的 Details 可以改 ----
 	// 企劃（achen 12/9，#33）：綠燈 35 秒＋黃燈 20 秒，共 55 秒
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Restaurant|Customer")
@@ -314,6 +321,7 @@ private:
 	void FaceBubbleToPlayer();
 	void Leave(ECustomerLeaveReason Reason);
 	void Die();
+	void PlaceHeadHitBox();
 	void SetOrderExpanded(bool bExpanded);
 	FVector GetHitLocation(const AActor* DamageCauser) const;
 	void ReportServed() const;
