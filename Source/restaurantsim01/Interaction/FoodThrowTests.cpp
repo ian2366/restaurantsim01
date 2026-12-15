@@ -16,6 +16,7 @@
 #include "Interaction/FoodThrowConfig.h"
 #include "Interaction/FoodThrowSubsystem.h"
 #include "Interaction/ThrownFood.h"
+#include "Interaction/FoodSplatComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
@@ -262,6 +263,10 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("666 text"), Food->GetPopText()->Text.ToString(), FString(TEXT("666")));
 	TestTrue(TEXT("burst particles"), Food->GetBurstLiveCount() > 0);
 	TestFalse(TEXT("egg is gone after the hit"), Food->GetMesh()->IsVisible());
+	{
+		UFoodSplatComponent* Splat = Customer->FindComponentByClass<UFoodSplatComponent>();
+		TestTrue(TEXT("egg left a splat on the face"), Splat && Splat->GetSplatCount() == 1 && Splat->GetSplatKind(0) == Egg->SplatKind);
+	}
 	TestEqual(TEXT("customer health unchanged"), Customer->GetHealth(), Health);
 	TestFalse(TEXT("customer not leaving"), Customer->IsLeaving());
 
@@ -296,6 +301,53 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 	const FVector HitAt = Meat->GetImpactLocation();
 	FTestWorld::TickActor(Meat, 0.3f, 6);
 	TestTrue(TEXT("meat bounced back toward the thrower"), Meat->GetActorLocation().X < HitAt.X - 10.f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowSplatTest, "Restaurant.Neil.FoodThrow.Splat", NEIL_FT_FLAGS)
+bool FNeilFoodThrowSplatTest::RunTest(const FString& Parameters)
+{
+	using K = EFoodSplatKind;
+	FTestWorld W;
+	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	if (!Customer) return false;
+	UFoodSplatComponent* Splat = UFoodSplatComponent::FindOrAdd(Customer);
+	if (!TestNotNull(TEXT("FindOrAdd"), Splat)) return false;
+	TestEqual(TEXT("FindOrAdd returns the same one"), UFoodSplatComponent::FindOrAdd(Customer), Splat);
+
+	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
+	for (const K Kind : { K::EggFace, K::RiceCoat, K::Handprint, K::SauceDrip })
+	{
+		Splat->AddSplat(Kind);
+		const int32 Last = Splat->GetSplatCount() - 1;
+		TestTrue(FString::Printf(TEXT("kind %d has parts"), (int32)Kind), Splat->GetSplatPartCount(Last) > 0);
+		for (int32 p = 0; p < Splat->GetSplatPartCount(Last); ++p)
+		{
+			UStaticMeshComponent* Part = Splat->GetSplatPart(Last, p);
+			TestTrue(TEXT("part visible"), Part && Part->IsVisible() && Part->GetStaticMesh() != nullptr);
+			TestTrue(TEXT("part has no collision"), Part && Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
+			TestTrue(TEXT("part near the head"), Part && FVector::Dist(Part->GetComponentLocation(), Customer->HeadHitBox->GetComponentLocation()) < 40.f);
+			TestTrue(TEXT("part is small (bone scale not applied)"), Part && Part->Bounds.SphereRadius < 20.f);
+		}
+	}
+	TestEqual(TEXT("max 3 splats"), Splat->GetSplatCount(), Config->MaxSplats);
+	TestEqual(TEXT("oldest (egg) removed first"), Splat->GetSplatKind(0), K::RiceCoat);
+	TestEqual(TEXT("newest is sauce"), Splat->GetSplatKind(2), K::SauceDrip);
+
+	// 跟著客人動
+	UStaticMeshComponent* Part = Splat->GetSplatPart(2, 0);
+	const FVector Before = Part->GetComponentLocation();
+	Customer->AddActorWorldOffset(FVector(0.f, 100.f, 0.f));
+	Splat->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("follows the customer"), FVector::Dist(Part->GetComponentLocation(), Before + FVector(0.f, 100.f, 0.f)) < 1.f);
+
+	// 淡出、消失
+	Splat->TickComponent(Config->SplatLife - Config->SplatFadeTime * 0.5f - 0.01f, LEVELTICK_All, nullptr);
+	const float Opacity = Splat->GetSplatOpacity(0);
+	TestTrue(TEXT("fading"), Opacity > 0.f && Opacity < 1.f);
+	Splat->TickComponent(Config->SplatFadeTime, LEVELTICK_All, nullptr);
+	TestEqual(TEXT("gone after SplatLife"), Splat->GetSplatCount(), 0);
+	TestFalse(TEXT("part destroyed"), IsValid(Part) && Part->IsRegistered());
 	return true;
 }
 

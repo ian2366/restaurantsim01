@@ -6,6 +6,7 @@
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "Interaction/FoodSplatComponent.h"
 #include "Interaction/FoodThrowSubsystem.h"
 #include "Interaction/NeilBurstComponent.h"
 #include "Interaction/NeilItemVisuals.h"
@@ -167,7 +168,13 @@ void AThrownFood::Hit()
 		}
 	}
 
-	// TODO Task 4：臉上留痕跡
+	if (ACustomer* Customer = Target.Get(); IsValid(Customer))
+	{
+		if (UFoodSplatComponent* Splat = UFoodSplatComponent::FindOrAdd(Customer))
+		{
+			Splat->AddSplat(Style.SplatKind);
+		}
+	}
 
 	if (Style.HitSound)
 	{
