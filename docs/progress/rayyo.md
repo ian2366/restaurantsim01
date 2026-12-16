@@ -68,6 +68,12 @@
   - 女性客人 `Art/Characters/Customer/SK_Customer_F`：同一副骨架 `SK_Customer_Skeleton`，`ABP_Customer` 和全部動畫（含 3 種吃飯＋餐具）直接共用；身高（161.7 cm）、手臂跟男生一樣，吃飯碰得到碗；材質共用 `MI_Customer_A～D`、Physics Asset 共用 `SK_Customer_PhysicsAsset`；匯入腳本 `Scripts/import_customer_f.py`
   - 蔥末 `SM_Ing_ChoppedScallion` 改成小碗裝蔥花（10.8 × 7.1 cm，跟 `SM_CleanBowl` 同款白碗藍邊），圖示 `T_Icon_ChoppedScallion` 重畫（#31 ian 12/13 回饋：手上拿著像一片盤子）
   - 驗證：主地圖 Play 時把客人換成女生（只改 Play 裡的複本），座位 1 筷子、座位 3 叉子吃飯：右手離碗口 10.7～12.3 cm（男生 11.1），裙子、腳、身體沒穿過吧台，只有吃飯那一根餐具露出來；蔥末放在托盤上底部剛好貼齊（+0.0 cm）、物品欄圖示和手上都是碗裝的；骨架沒有被改到
+- [x] 上層能打開的冰箱（2026-12-15，#61，分支 `rayyo/fridge-open`），說明在 `Content/Developers/rayyo/ArtNotes/fridge-v2.md`
+  - `Art/Kitchen/SM_Fridge_Open`（190 cm，外框跟 `SM_Fridge` 一樣）：上半部空心（米白內壁）、玻璃層板 141 cm、頂上一塊燈面板；兩扇下門直接做在本體裡（不會開）；UCX 5 塊（下半部、頂蓋、後牆、兩側），**上層開口和層板沒有碰撞**
+  - 上門 `Art/Kitchen/SM_Fridge_DoorTop`（88 cm）：外面把手、磁鐵，裡面白色內襯＋2 層門架（瓶子）；軸心規則跟 `SM_Fridge_Door` 一樣
+  - Socket 8 個：上門鉸鏈 `Socket_DoorTopHinge_R/L`、食材位置 `Socket_Item_Top1～3`、`Socket_Item_Bottom1～3`
+  - 舊的 `SM_Fridge`、`SM_Fridge_Door` 沒改
+  - 驗證（示範地圖，沒存）：兩扇門開 ±105° 沒有穿進本體；6 個食材照 Socket 擺，從冰箱前 150 cm、眼睛 160 cm 看都沒被碰撞擋住
 
 ## 進行中
 
@@ -86,4 +92,4 @@
 - 坐著的客人變黃燈會播 `A_SitAngry`（`State` 8）；排隊黃燈仍然播站姿的 `A_Angry`
 
 ## 更新日期
-2026-12-14
+2026-12-16
