@@ -209,6 +209,10 @@
   - 要調：`RestaurantHUDActor_0` 的 `Inventory VR Distance / Down Angle / World Width`、`Inventory Follow Dead Zone / Speed`
   - 新測試 `Restaurant.UI.InventoryBelowView`；全部 52 個 `Restaurant` 測試通過；PIE 截圖確認位置、方向、左右沒反
   - **還沒在頭盔上看過**
+- [x] 開始選單操作說明改成 12/16 的新按鍵（#60、#31，2026-12-16，分支 `kuoyc/howto-keys`）
+  - 照 alex 在 Release `focus3-2026-12-14` 的按鍵表：右握把用手抓放／碰按鈕、左蘑菇頭走路、右蘑菇頭左右換物品欄、左手 X／Y 轉向；初代 Vive 的寫在括號裡
+  - 8 行 → 10 行，字的大小不變（26），面板加高 782 → 866 像素，按鈕往下移（約在視線下方 17.5°）
+  - 58／58 個 `Restaurant` 測試通過；PIE 截圖確認每一行都放得下、沒蓋到按鈕，「開始營業」照常
 
 ## 遇到的問題 / 需要協助
 
