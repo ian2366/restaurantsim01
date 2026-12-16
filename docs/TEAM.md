@@ -35,11 +35,12 @@
   | `Core/RestaurantGameMode.h` | 餐廳評分：`ReportCustomerServed`（+5）、`ReportCustomerFailed`（-25）、`OnRatingChanged`、`OnGameOver`。暫停：`TogglePause`、`SetRestaurantPaused`、`IsRestaurantPaused`、`OnPauseChanged(bool)` | ian（客人）、kuoyc（評分條、暫停選單） |
   | `Core/RestaurantPointerComponent.h` | 右手光線：指到實作 `IRestaurantInteractable` 的東西就記為目前目標，`OnHoverChanged` 事件 | kuoyc（互動提示 UI） |
   | `Core/RestaurantPunchComponent.h` | 揮拳判定：手速 ≥ 200 cm/s 碰到 Pawn 就 `ApplyDamage` 25 | ian（客人受傷） |
-  | `Core/RestaurantPlayerInputComponent.h` | 按鍵。**Focus 3／Cosmos（蘑菇頭）**：右扳機互動、左蘑菇頭平滑移動、左手 X／Y 往左／右轉 45°、右蘑菇頭左右換物品欄、右蘑菇頭前推瞬移、左 Menu 暫停、B 看配方。**初代 Vive**：右扳機互動、右／左握把下一格／上一格、左觸控板按左右轉向、按住上下走路、右觸控板瞬移（模板 `IA_Move`）、左 Menu 暫停、右 Menu 看配方。**鍵盤**：E、Tab／Q、M、R。蘑菇頭的 IA 一律用 Axis1D（Axis2D 在 OpenXR 綁不到單軸）。按鍵設定在 `Content/Core/Input/IMC_Restaurant`、`IMC_RestaurantVR`，**兩個都要列在 Project Settings → Enhanced Input → Default Mapping Contexts，不然頭盔收不到手把按鍵**（#19） | — |
+  | `Core/RestaurantPlayerInputComponent.h` | 按鍵。**Focus 3／Cosmos（蘑菇頭）**：右扳機互動、右握把用手抓／放、左蘑菇頭平滑移動、左手 X／Y 往左／右轉 45°、右蘑菇頭左右換物品欄、右蘑菇頭前推瞬移、左 Menu 暫停、B 看配方。**初代 Vive**：右扳機互動、右／左握把下一格／上一格（右手邊有能抓／放的東西時，右握把是抓／放）、左觸控板按左右轉向、按住上下走路、右觸控板瞬移（模板 `IA_Move`）、左 Menu 暫停、右 Menu 看配方。**鍵盤**：E、Tab／Q、M、R。蘑菇頭的 IA 一律用 Axis1D（Axis2D 在 OpenXR 綁不到單軸）。按鍵設定在 `Content/Core/Input/IMC_Restaurant`、`IMC_RestaurantVR`，**兩個都要列在 Project Settings → Enhanced Input → Default Mapping Contexts，不然頭盔收不到手把按鍵**（#19） | — |
   | `Core/RestaurantGazeTarget.h` | 凝視目標介面 `IRestaurantGazeTarget`：`CanGaze`、`GetGazeText`、`OnGazeBegin`／`OnGazeEnd`／`OnGazeTriggered`（看滿約 1 秒） | ian（客人展開點單）、kuoyc（選單按鈕） |
   | `Core/RestaurantGazeButtonComponent.h` | 現成的凝視按鈕（方塊範圍）：設 `Give Item` 看 1 秒就放進物品欄，或綁 `On Gaze Triggered` | neil（冰箱 6 個拿取鍵、咖啡機） |
   | `Core/RestaurantGazeComponent.h` | 玩家的凝視（PLAN 6.2）：從頭部打射線、計時、畫面中央準心。`GetGazeProgress()`（0～1）、`GetGazeText()`、`OnGazeTargetChanged` | kuoyc（凝視進度圈） |
-  | `Core/RestaurantHeldItemComponent.h` | 手上看得到物品（PLAN 4.5、#31）：物品欄選到的那一格掛在右手（`MotionControllerRightGrip`），電腦測試模式在相機右下方；空格就空手。模型用 neil 的 `UNeilItemVisuals::ApplyItemMesh`，大小調 `IngredientSize`／`DishSize`／`CleaningToolSize`。玩家身上自動加上 | 不用呼叫；rayyo 換模型會自動更新 |
+  | `Core/RestaurantHandGrabComponent.h` | 用手抓、放、按（#31，只有 VR）：右手伸到東西旁邊按握把 = 空手互動；拿著東西握住握把，伸到上菜點／放置格／設備旁鬆開 = 放下；手碰到凝視按鈕就觸發（冰箱食材除外，要按握把）。範圍調 `GrabRadius`、`TouchRadius`。玩家身上自動加上 | 不用呼叫：光線指得到、有實作 `IRestaurantInteractable` 的東西手就抓得到。要有**簡單碰撞**擋 Visibility |
+  | `Core/RestaurantHeldItemComponent.h` | 手上看得到物品（PLAN 4.5、#31）：物品欄選到的那一格掛在右手（`MotionControllerRightGrip`），電腦測試模式在相機右下方；空格就空手。模型用 neil 的 `UNeilItemVisuals::ApplyItemMesh`，大小調 `IngredientSize`／`DishSize`／`CleaningToolSize`（電腦模式另外用 `DesktopSizeOverrides`）。飛進物品欄的動畫到了手上才出現。戴頭盔調位置：主控台 `restaurant.HandOffset 前 右 上`、`restaurant.HandRotation Pitch Yaw Roll`。玩家身上自動加上 | 不用呼叫；rayyo 換模型會自動更新 |
   | `Core/RestaurantDesktopModeComponent.h` | 電腦測試模式：沒有頭盔時自動開啟，滑鼠轉視角、WASD 走路、準心 + E 互動、左鍵出拳、1～5 物品欄 | 全部（沒有頭盔時測試） |
 
 - 玩家（`Content/Core/BP_RestaurantPawn`）已經掛好以上元件，大家要接的方式：

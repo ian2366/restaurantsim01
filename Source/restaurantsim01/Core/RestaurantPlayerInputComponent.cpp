@@ -3,6 +3,7 @@
 #include "Core/RestaurantDesktopModeComponent.h"
 #include "Core/RestaurantGameMode.h"
 #include "Core/RestaurantGazeComponent.h"
+#include "Core/RestaurantHandGrabComponent.h"
 #include "Core/RestaurantHeldItemComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPointerComponent.h"
@@ -39,6 +40,7 @@ URestaurantPlayerInputComponent::URestaurantPlayerInputComponent()
 	MoveForwardActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_MoveForward.IA_Restaurant_MoveForward")));
 	MoveRightActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_MoveRight.IA_Restaurant_MoveRight")));
 	SlotStickActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_SlotStick.IA_Restaurant_SlotStick")));
+	GrabActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_Grab.IA_Restaurant_Grab")));
 }
 
 bool URestaurantPlayerInputComponent::LoadInputAssets()
@@ -58,6 +60,7 @@ bool URestaurantPlayerInputComponent::LoadInputAssets()
 	MoveForwardAction = MoveForwardActionAsset.LoadSynchronous();
 	MoveRightAction = MoveRightActionAsset.LoadSynchronous();
 	SlotStickAction = SlotStickActionAsset.LoadSynchronous();
+	GrabAction = GrabActionAsset.LoadSynchronous();
 	return MappingContext && InteractAction && NextSlotAction && PreviousSlotAction && MenuAction && RecipeAction
 		&& TurnPressAction && TurnAxisAction;
 }
@@ -127,6 +130,13 @@ void URestaurantPlayerInputComponent::BeginPlay()
 	{
 		URestaurantHeldItemComponent* HeldItem = NewObject<URestaurantHeldItemComponent>(GetOwner(), TEXT("RestaurantHeldItem"));
 		HeldItem->RegisterComponent();
+	}
+
+	// 用手抓、用手按（#31）：只有 VR 時有作用；藍圖沒有掛的話自動加一個
+	if (GetOwner() && !GetOwner()->FindComponentByClass<URestaurantHandGrabComponent>())
+	{
+		URestaurantHandGrabComponent* HandGrab = NewObject<URestaurantHandGrabComponent>(GetOwner(), TEXT("RestaurantHandGrab"));
+		HandGrab->RegisterComponent();
 	}
 
 	// VR 高度（#19）：頭盔可能比 BeginPlay 晚開始顯示，所以用計時器等
@@ -274,6 +284,12 @@ void URestaurantPlayerInputComponent::Setup(APlayerController* PC)
 	{
 		InputComp->BindAction(TurnRightAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnTurnRight);
 	}
+	InputComp->BindAction(NextSlotAction, ETriggerEvent::Completed, this, &URestaurantPlayerInputComponent::OnGrabReleased); // 初代 Vive 兼用，見 OnNextSlot
+	if (GrabAction)
+	{
+		InputComp->BindAction(GrabAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnGrab);
+		InputComp->BindAction(GrabAction, ETriggerEvent::Completed, this, &URestaurantPlayerInputComponent::OnGrabReleased);
+	}
 	if (SlotStickAction)
 	{
 		InputComp->BindAction(SlotStickAction, ETriggerEvent::Triggered, this, &URestaurantPlayerInputComponent::OnSlotStick);
@@ -329,22 +345,29 @@ URestaurantPointerComponent* URestaurantPlayerInputComponent::GetPointer() const
 
 bool URestaurantPlayerInputComponent::Interact()
 {
-	URestaurantPointerComponent* Pointer = GetPointer();
-	URestaurantInventoryComponent* Inventory = GetInventory();
-	if (!Pointer || !Inventory)
-	{
-		return false;
-	}
+	const URestaurantPointerComponent* Pointer = GetPointer();
+	return Pointer && URestaurantPointerComponent::InteractWith(Pointer->GetHoveredTarget(), Cast<APawn>(GetOwner()));
+}
 
-	const int32 Slot = Inventory->GetSelectedSlot();
-	const ERestaurantItem Held = Inventory->GetItemAt(Slot);
-	bool bInteracted = false;
-	const ERestaurantItem Result = Pointer->TryInteract(Cast<APawn>(GetOwner()), Held, bInteracted);
-	if (bInteracted && Result != Held)
+URestaurantHandGrabComponent* URestaurantPlayerInputComponent::GetHandGrab() const
+{
+	return GetOwner() ? GetOwner()->FindComponentByClass<URestaurantHandGrabComponent>() : nullptr;
+}
+
+void URestaurantPlayerInputComponent::OnGrab(const FInputActionValue& Value)
+{
+	if (URestaurantHandGrabComponent* HandGrab = GetHandGrab())
 	{
-		Inventory->SetItemAt(Slot, Result);
+		HandGrab->PressGrip();
 	}
-	return bInteracted;
+}
+
+void URestaurantPlayerInputComponent::OnGrabReleased(const FInputActionValue& Value)
+{
+	if (URestaurantHandGrabComponent* HandGrab = GetHandGrab())
+	{
+		HandGrab->ReleaseGrip();
+	}
 }
 
 void URestaurantPlayerInputComponent::OnInteract(const FInputActionValue& Value)
@@ -354,6 +377,16 @@ void URestaurantPlayerInputComponent::OnInteract(const FInputActionValue& Value)
 
 void URestaurantPlayerInputComponent::OnNextSlot(const FInputActionValue& Value)
 {
+	// 初代 Vive 的右握把要兼用：手邊有能抓／放的東西就抓放，沒有才換格（電腦模式的 Tab 一定是換格）
+	URestaurantHandGrabComponent* HandGrab = GetHandGrab();
+	if (HandGrab && HandGrab->PressGrip())
+	{
+		return;
+	}
+	if (HandGrab)
+	{
+		HandGrab->CancelPlace(); // 這次是換格，鬆開時不要把新選到的東西放下去
+	}
 	if (URestaurantInventoryComponent* Inventory = GetInventory())
 	{
 		Inventory->SelectNextSlot();
