@@ -21,7 +21,8 @@
 
 URestaurantPlayerInputComponent::URestaurantPlayerInputComponent()
 {
-	PrimaryComponentTick.bCanEverTick = false;
+	PrimaryComponentTick.bCanEverTick = true; // 平滑移動；暫停中不 Tick，所以暫停時不能走
+	PrimaryComponentTick.TickGroup = TG_PrePhysics;
 
 	// 按鍵在資源裡改（/Game/Core/Input/IMC_Restaurant），見 .h 開頭的說明
 	MappingContextAsset = TSoftObjectPtr<UInputMappingContext>(FSoftObjectPath(TEXT("/Game/Core/Input/IMC_Restaurant.IMC_Restaurant")));
@@ -32,7 +33,12 @@ URestaurantPlayerInputComponent::URestaurantPlayerInputComponent()
 	RecipeActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_Recipe.IA_Restaurant_Recipe")));
 	TurnPressActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnPress.IA_Restaurant_TurnPress")));
 	TurnAxisActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnAxis.IA_Restaurant_TurnAxis")));
-	TurnStickActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnStick.IA_Restaurant_TurnStick")));
+	TrackpadYActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TrackpadY.IA_Restaurant_TrackpadY")));
+	TurnLeftActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnLeft.IA_Restaurant_TurnLeft")));
+	TurnRightActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_TurnRight.IA_Restaurant_TurnRight")));
+	MoveForwardActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_MoveForward.IA_Restaurant_MoveForward")));
+	MoveRightActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_MoveRight.IA_Restaurant_MoveRight")));
+	SlotStickActionAsset = TSoftObjectPtr<UInputAction>(FSoftObjectPath(TEXT("/Game/Core/Input/IA_Restaurant_SlotStick.IA_Restaurant_SlotStick")));
 }
 
 bool URestaurantPlayerInputComponent::LoadInputAssets()
@@ -45,7 +51,13 @@ bool URestaurantPlayerInputComponent::LoadInputAssets()
 	RecipeAction = RecipeActionAsset.LoadSynchronous();
 	TurnPressAction = TurnPressActionAsset.LoadSynchronous();
 	TurnAxisAction = TurnAxisActionAsset.LoadSynchronous();
-	TurnStickAction = TurnStickActionAsset.LoadSynchronous(); // 選用：沒有也能玩
+	// 移動、轉向、換格的蘑菇頭動作：缺了還是能用其他按鍵玩，所以不算載入失敗
+	TrackpadYAction = TrackpadYActionAsset.LoadSynchronous();
+	TurnLeftAction = TurnLeftActionAsset.LoadSynchronous();
+	TurnRightAction = TurnRightActionAsset.LoadSynchronous();
+	MoveForwardAction = MoveForwardActionAsset.LoadSynchronous();
+	MoveRightAction = MoveRightActionAsset.LoadSynchronous();
+	SlotStickAction = SlotStickActionAsset.LoadSynchronous();
 	return MappingContext && InteractAction && NextSlotAction && PreviousSlotAction && MenuAction && RecipeAction
 		&& TurnPressAction && TurnAxisAction;
 }
@@ -253,10 +265,26 @@ void URestaurantPlayerInputComponent::Setup(APlayerController* PC)
 	InputComp->BindAction(RecipeAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnRecipe);
 	InputComp->BindAction(TurnPressAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnTurnPress);
 	InputComp->BindActionValue(TurnAxisAction); // 按下觸控板時讀左右位置
-	if (TurnStickAction)
+	InputComp->BindAction(TurnPressAction, ETriggerEvent::Completed, this, &URestaurantPlayerInputComponent::OnTurnReleased);
+	if (TurnLeftAction)
 	{
-		InputComp->BindAction(TurnStickAction, ETriggerEvent::Triggered, this, &URestaurantPlayerInputComponent::OnTurnStick);
-		InputComp->BindAction(TurnStickAction, ETriggerEvent::Completed, this, &URestaurantPlayerInputComponent::OnTurnStickReleased);
+		InputComp->BindAction(TurnLeftAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnTurnLeft);
+	}
+	if (TurnRightAction)
+	{
+		InputComp->BindAction(TurnRightAction, ETriggerEvent::Started, this, &URestaurantPlayerInputComponent::OnTurnRight);
+	}
+	if (SlotStickAction)
+	{
+		InputComp->BindAction(SlotStickAction, ETriggerEvent::Triggered, this, &URestaurantPlayerInputComponent::OnSlotStick);
+		InputComp->BindAction(SlotStickAction, ETriggerEvent::Completed, this, &URestaurantPlayerInputComponent::OnSlotStickReleased);
+	}
+	for (const UInputAction* Axis : { TrackpadYAction.Get(), MoveForwardAction.Get(), MoveRightAction.Get() })
+	{
+		if (Axis)
+		{
+			InputComp->BindActionValue(Axis); // TickComponent、OnTurnPress 用 GetAxisValue 讀
+		}
 	}
 	PC->PushInputComponent(InputComp);
 
@@ -285,6 +313,8 @@ void URestaurantPlayerInputComponent::Teardown()
 		InputComp = nullptr;
 	}
 	BoundController.Reset();
+	bTrackpadMoving = false;
+	bSlotStickLatched = false;
 }
 
 URestaurantInventoryComponent* URestaurantPlayerInputComponent::GetInventory() const
@@ -355,51 +385,147 @@ float URestaurantPlayerInputComponent::GetSnapTurnDegreesForTrackpad(float Track
 	return TrackpadX > 0.f ? SnapTurnDegrees : -SnapTurnDegrees;
 }
 
+float URestaurantPlayerInputComponent::GetAxisValue(const UInputAction* Action) const
+{
+	return InputComp && Action ? InputComp->GetBoundActionValue(Action).Get<float>() : 0.f;
+}
+
+bool URestaurantPlayerInputComponent::IsTrackpadMovePress(FVector2D Trackpad) const
+{
+	return FMath::Abs(Trackpad.Y) >= TurnTrackpadThreshold && FMath::Abs(Trackpad.Y) > FMath::Abs(Trackpad.X);
+}
+
 void URestaurantPlayerInputComponent::OnTurnPress(const FInputActionValue& Value)
 {
-	if (!InputComp || !TurnAxisAction)
+	const FVector2D Trackpad(GetAxisValue(TurnAxisAction), GetAxisValue(TrackpadYAction));
+	if (IsTrackpadMovePress(Trackpad))
+	{
+		bTrackpadMoving = true; // 按住期間 TickComponent 往手指的方向走
+		return;
+	}
+	SnapTurn(GetSnapTurnDegreesForTrackpad(Trackpad.X));
+}
+
+void URestaurantPlayerInputComponent::OnTurnReleased(const FInputActionValue& Value)
+{
+	bTrackpadMoving = false;
+}
+
+void URestaurantPlayerInputComponent::OnTurnLeft(const FInputActionValue& Value)
+{
+	SnapTurn(-SnapTurnDegrees);
+}
+
+void URestaurantPlayerInputComponent::OnTurnRight(const FInputActionValue& Value)
+{
+	SnapTurn(SnapTurnDegrees);
+}
+
+int32 URestaurantPlayerInputComponent::UpdateSlotStick(float StickX)
+{
+	const float Magnitude = FMath::Abs(StickX);
+	if (bSlotStickLatched)
+	{
+		if (Magnitude < SlotStickResetThreshold)
+		{
+			bSlotStickLatched = false; // 回到中間：下次可以再換
+		}
+		return 0;
+	}
+	if (Magnitude < SlotStickThreshold)
+	{
+		return 0;
+	}
+	bSlotStickLatched = true;
+	return StickX > 0.f ? 1 : -1;
+}
+
+void URestaurantPlayerInputComponent::OnSlotStick(const FInputActionValue& Value)
+{
+	const int32 Step = UpdateSlotStick(Value.Get<float>());
+	URestaurantInventoryComponent* Inventory = Step != 0 ? GetInventory() : nullptr;
+	if (!Inventory)
 	{
 		return;
 	}
-	const float TrackpadX = InputComp->GetBoundActionValue(TurnAxisAction).Get<float>();
-	const float Degrees = GetSnapTurnDegreesForTrackpad(TrackpadX);
-	if (Degrees != 0.f)
+	if (Step > 0)
 	{
-		SnapTurn(Degrees);
+		Inventory->SelectNextSlot();
+	}
+	else
+	{
+		Inventory->SelectPreviousSlot();
 	}
 }
 
-float URestaurantPlayerInputComponent::UpdateTurnStick(float StickX)
+void URestaurantPlayerInputComponent::OnSlotStickReleased(const FInputActionValue& Value)
 {
-	const float Magnitude = FMath::Abs(StickX);
-	if (bTurnStickLatched)
+	UpdateSlotStick(0.f); // 放開（值變 0）時 Triggered 不會再來，在這裡解除
+}
+
+void URestaurantPlayerInputComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction)
+{
+	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
+
+	FVector2D Input(GetAxisValue(MoveRightAction), GetAxisValue(MoveForwardAction));
+	if (bTrackpadMoving)
 	{
-		if (Magnitude < TurnStickResetThreshold)
+		// 觸控板是「按哪裡往哪走」：手指位置只決定方向，速度固定
+		Input += FVector2D(GetAxisValue(TurnAxisAction), GetAxisValue(TrackpadYAction)).GetSafeNormal();
+	}
+	SmoothMove(Input, DeltaTime);
+}
+
+bool URestaurantPlayerInputComponent::SmoothMove(FVector2D Input, float DeltaTime)
+{
+	AActor* Owner = GetOwner();
+	const float Amount = FMath::Min(static_cast<float>(Input.Size()), 1.f);
+	if (!Owner || DeltaTime <= 0.f || Amount <= MoveDeadZone)
+	{
+		return false;
+	}
+	// 過了死區從 0 開始加速，不會一推就突然衝出去
+	const float Speed = MoveSpeed * (Amount - MoveDeadZone) / (1.f - MoveDeadZone);
+
+	const UCameraComponent* Camera = Owner->FindComponentByClass<UCameraComponent>();
+	const FVector Head = Camera ? Camera->GetComponentLocation() : Owner->GetActorLocation();
+	const FRotator YawOnly(0.f, Camera ? Camera->GetComponentRotation().Yaw : Owner->GetActorRotation().Yaw, 0.f);
+	const FVector Direction = YawOnly.RotateVector(FVector(Input.Y, Input.X, 0.f)).GetSafeNormal();
+
+	// VR 的 Pawn 原點在地板上（SnapOwnerToFloor），身體在頭的正下方，不一定在原點
+	const FVector Feet(Head.X, Head.Y, Owner->GetActorLocation().Z);
+	return MoveWithCollision(Owner, Feet, Direction * Speed * DeltaTime, MoveBodyRadius);
+}
+
+bool URestaurantPlayerInputComponent::MoveWithCollision(AActor* Owner, const FVector& Feet, const FVector& Delta, float BodyRadius)
+{
+	UWorld* World = Owner ? Owner->GetWorld() : nullptr;
+	if (!World)
+	{
+		return false;
+	}
+
+	// 用一個膠囊代表身體（離地 10～100 cm）
+	const FVector Body = Feet + FVector(0.f, 0.f, 55.f);
+	const FCollisionShape Shape = FCollisionShape::MakeCapsule(BodyRadius, 45.f);
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RestaurantPlayerMove), false, Owner);
+
+	for (const FVector& Step : { Delta, FVector(Delta.X, 0.f, 0.f), FVector(0.f, Delta.Y, 0.f) })
+	{
+		if (Step.IsNearlyZero(UE_KINDA_SMALL_NUMBER))
 		{
-			bTurnStickLatched = false; // 回到中間：下次可以再轉
+			continue;
 		}
-		return 0.f;
+		FHitResult Hit;
+		const bool bHit = World->SweepSingleByChannel(Hit, Body, Body + Step, FQuat::Identity, ECC_Pawn, Shape, Params);
+		// VR 裡人可以真的探身到櫃台上（或客人走過來貼著）：已經重疊時允許往外走，不然會卡住
+		if (!bHit || (Hit.bStartPenetrating && FVector::DotProduct(Step, Hit.Normal) > 0.f))
+		{
+			Owner->AddActorWorldOffset(Step);
+			return true;
+		}
 	}
-	if (Magnitude < TurnStickThreshold)
-	{
-		return 0.f;
-	}
-	bTurnStickLatched = true;
-	return StickX > 0.f ? SnapTurnDegrees : -SnapTurnDegrees;
-}
-
-void URestaurantPlayerInputComponent::OnTurnStick(const FInputActionValue& Value)
-{
-	const float Degrees = UpdateTurnStick(Value.Get<float>());
-	if (Degrees != 0.f)
-	{
-		SnapTurn(Degrees);
-	}
-}
-
-void URestaurantPlayerInputComponent::OnTurnStickReleased(const FInputActionValue& Value)
-{
-	UpdateTurnStick(0.f); // 放開（值變 0）時 Triggered 不會再來，在這裡解除
+	return false;
 }
 
 void URestaurantPlayerInputComponent::SnapTurn(float Degrees)

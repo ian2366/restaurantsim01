@@ -184,12 +184,23 @@
   - 在 #60 通知 ian、kuoyc；另外列給 ian 的操作變化：按鍵沒改，配方卡跟著左手、沒有關閉按鈕（再按一次看配方鍵收起）、暫停時自動收起
   - 還沒在頭盔上看物品欄和配方卡的位置，等 12/15 實測
 
+### 2026-12-16
+- [x] 12/15 實測回饋（#60 第 3、4 點，`alex/stick-move`）：
+  - **平滑移動**：左蘑菇頭像 WASD 一樣走（`SmoothMove`，照頭看的方向，`MoveSpeed` 200 cm/s），撞到櫃台、牆、客人會停或沿著滑；碰撞跟電腦模式共用 `MoveWithCollision`。右蘑菇頭瞬移保留
+  - **轉向**從左蘑菇頭改到左手 X（左）／Y（右）；**換物品欄**從握把改到右蘑菇頭左右推；握把空出來（之後 #31 用手抓）
+  - 初代 Vive 沒有空的按鍵：握把換格不變，左觸控板左右轉向不變，新增按住上／下走路
+  - 瞬移門檻 0.2 → 約 0.68（`IMC_RestaurantVR` 的 DeadZone）：不然右蘑菇頭往旁邊推換格時稍微偏上就會瞬移
+  - 蘑菇頭的 IA 一個軸一個 Axis1D：UE 的 OpenXR 把 Axis2D 的 IA 宣告成向量，綁不到 `thumbstick/x`
+  - **打不到客人**：拳頭半徑 8 → 15 cm、手速門檻 200 → 150 cm/s；手已經在客人身上再揮也算（每幀檢查手掃過的地方）；手速改算相對玩家的，走路、瞬移不會變成出拳
+  - 測試：新增 `SlotStick`、`SmoothMove`、`Punch.SwingInsideTarget`；56 個通過（只有 neil 的 `BloodStain` 在 nullrhi 下照舊失敗）
+  - 還沒在頭盔上測
+
 ## 進行中
-- [ ] VR 實機測試（ian，#60）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、右蘑菇頭瞬移、左蘑菇頭轉向，帶回 log 看 interaction profile
+- [ ] VR 實機測試（ian，#60）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、左蘑菇頭走路、X／Y 轉向、右蘑菇頭換格和瞬移，帶回 log 看 interaction profile
   - 手把還是沒反應 → 看 log 的 `controller profile` 決定下一步
 - [ ] 手上物品的位置和角度（`HandOffset`、`HandRotation`）：等 VR 實測回報再調；電腦模式拖把太長也一起調
 - [ ] 手上的模型等飛入動畫到了再換（#31）：改用 kuoyc 的 `GetDisplayedItemAt`／`OnDisplayedItemChanged`，不急
-- [ ] 用手直接抓、直接按（#31 ian 的提案）：手上的重疊球、握把抓取／放下、換物品欄改到別的鍵（例如 A／X）。等 #60 確認手把正常再開始
+- [ ] 用手直接抓、直接按（#31 ian 的提案）：手上的重疊球、握把抓取／放下（換物品欄已經移走，握把空出來了）。等 #60 確認手把正常再開始
 
 ## 等其他人
 - [x] 左手配方卡（#31，PLAN 12/13 改的）：kuoyc 做完，已在 main（`660f2d4`）
@@ -207,4 +218,4 @@
 - **pull 之後一定要重建模組**：12/9 很多 C++ 進 main，沒重建的話會出現 `BP_BloodStain`、`ABP_Customer` load error，冰箱的 `Glow_*` 按鈕也不會出現。這時**不要存檔**，關掉 UE 重新編譯再開。
 
 ## 更新日期
-2026-12-14
+2026-12-16
