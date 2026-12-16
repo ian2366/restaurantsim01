@@ -538,6 +538,93 @@ bool FNeilFridgeDoorTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+// rayyo 的上層空心冰箱（#61 v2）：本體換 SM_Fridge_Open、下門做在本體裡（舊的下門元件拿掉）、
+// 上門換 SM_Fridge_DoorTop 放在鉸鏈 Socket、食材擺在 Socket_Item_*，站在冰箱前看得到每一個食材
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFridgeV2Test, "Restaurant.Neil.Blueprint.FridgeV2", NEIL_TEST_FLAGS)
+bool FNeilFridgeV2Test::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	AActor* Fridge = SpawnBlueprint<AActor>(W, TEXT("/Game/Interaction/BP_Fridge"));
+	if (!TestNotNull(TEXT("BP_Fridge loads"), Fridge)) return false;
+	UStaticMeshComponent* Body = Cast<UStaticMeshComponent>(FindComp(Fridge, TEXT("FridgeBody")));
+	if (!TestNotNull(TEXT("FridgeBody"), Body) || !TestNotNull(TEXT("FridgeBody mesh"), Body->GetStaticMesh().Get())) return false;
+	TestEqual(TEXT("Body is the hollow fridge"), Body->GetStaticMesh()->GetName(), FString(TEXT("SM_Fridge_Open")));
+	TestNull(TEXT("Old lower door L removed"), FindComp(Fridge, TEXT("DoorL")));
+	TestNull(TEXT("Old lower door R removed"), FindComp(Fridge, TEXT("DoorR")));
+	for (const TCHAR* Stand : { TEXT("Inside_Back"), TEXT("Inside_Floor"), TEXT("Inside_Shelf") })
+	{
+		TestNull(*FString::Printf(TEXT("Placeholder %s removed"), Stand), FindComp(Fridge, Stand));
+	}
+
+	const struct { const TCHAR* Door; const TCHAR* Socket; float ScaleY; } Doors[] = {
+		{ TEXT("DoorTopL"), TEXT("Socket_DoorTopHinge_L"), -1.f }, { TEXT("DoorTopR"), TEXT("Socket_DoorTopHinge_R"), 1.f } };
+	for (const auto& D : Doors)
+	{
+		UStaticMeshComponent* Door = Cast<UStaticMeshComponent>(FindComp(Fridge, D.Door));
+		if (!TestNotNull(D.Door, Door) || !TestNotNull(TEXT("Door mesh"), Door->GetStaticMesh().Get())) continue;
+		TestEqual(*FString::Printf(TEXT("%s mesh"), D.Door), Door->GetStaticMesh()->GetName(), FString(TEXT("SM_Fridge_DoorTop")));
+		TestTrue(*FString::Printf(TEXT("%s on hinge socket"), D.Door), Door->GetComponentLocation().Equals(Body->GetSocketLocation(D.Socket), 0.5f));
+		TestTrue(*FString::Printf(TEXT("%s not flipped"), D.Door), Door->GetRelativeRotation().IsNearlyZero(0.1f)
+			&& Door->GetRelativeScale3D().Equals(FVector(1.f, D.ScaleY, 1.f), 0.001f));
+		TestTrue(*FString::Printf(TEXT("%s tagged"), D.Door), Door->ComponentHasTag(TEXT("FridgeDoor")));
+	}
+
+	// 食材的凝視按鈕：水平位置在 Socket 上，底部（食材模型最低點）貼著層板
+	const struct { const TCHAR* Key; const TCHAR* Socket; } Items[] = {
+		{ TEXT("Egg"), TEXT("Socket_Item_Top1") }, { TEXT("Scallion"), TEXT("Socket_Item_Top2") }, { TEXT("Rice"), TEXT("Socket_Item_Top3") },
+		{ TEXT("Meat"), TEXT("Socket_Item_Bottom1") }, { TEXT("Sauce"), TEXT("Socket_Item_Bottom2") }, { TEXT("Veg"), TEXT("Socket_Item_Bottom3") } };
+	for (const auto& I : Items) // 關著門、還沒開始演之前量：每個食材都在自己的 Socket 上
+	{
+		USceneComponent* Button = FindComp(Fridge, *FString::Printf(TEXT("Glow_%s"), I.Key));
+		UStaticMeshComponent* Food = Cast<UStaticMeshComponent>(FindComp(Fridge, *FString::Printf(TEXT("Face_%s"), I.Key)));
+		if (!TestNotNull(I.Key, Button) || !TestNotNull(I.Key, Food)) continue;
+		const FVector Socket = Body->GetSocketLocation(I.Socket);
+		TestTrue(*FString::Printf(TEXT("%s above its socket"), I.Key), FVector::Dist2D(Button->GetComponentLocation(), Socket) < 1.f);
+		const FBox FoodBox = Food->CalcBounds(Food->GetComponentTransform()).GetBox();
+		TestTrue(*FString::Printf(TEXT("%s sits on the shelf (bottom %.1f, shelf %.1f)"), I.Key, FoodBox.Min.Z, Socket.Z), FMath::IsNearlyEqual(FoodBox.Min.Z, Socket.Z, 1.0));
+	}
+	const FVector Front = Fridge->GetActorTransform().TransformPosition(FVector(150.f, 0.f, 0.f)); // 冰箱正面 +X
+	{
+		// 先確定打線真的打得到本體（下半部是實心的），不然下面「沒被擋」的檢查是白測
+		FHitResult Hit;
+		FCollisionQueryParams Params(TEXT("FridgeV2Solid"), true);
+		Params.AddIgnoredComponent(Fridge->FindComponentByClass<UFridgeDoorComponent>());
+		const bool bHit = W.World->LineTraceSingleByChannel(Hit, FVector(Front.X, Front.Y, 50.f), FVector(0.f, 0.f, 50.f), ECC_Visibility, Params);
+		TestTrue(TEXT("Trace hits the solid lower body"), bHit && Hit.GetComponent() == Body);
+	}
+	// 開門、等門轉到底，再看食材
+	UFridgeDoorComponent* DoorZone = Fridge->FindComponentByClass<UFridgeDoorComponent>();
+	if (!TestNotNull(TEXT("Fridge Door"), DoorZone)) return false;
+	IRestaurantGazeTarget::Execute_OnGazeTriggered(DoorZone, nullptr);
+	TArray<UGlowGazeButtonComponent*> Buttons;
+	Fridge->GetComponents(Buttons);
+	for (int32 i = 0; i < 100; ++i) // 門轉到底、食材一個一個彈出來演完（這段時間沒有人看，但還不到 CloseDelay）
+	{
+		DoorZone->TickComponent(0.02f, LEVELTICK_All, nullptr);
+		for (UGlowGazeButtonComponent* Button : Buttons) { Button->TickComponent(0.02f, LEVELTICK_All, nullptr); }
+	}
+	TestTrue(TEXT("Still open while tracing"), DoorZone->IsOpen());
+	for (const auto& I : Items)
+	{
+		USceneComponent* Button = FindComp(Fridge, *FString::Printf(TEXT("Glow_%s"), I.Key));
+		UStaticMeshComponent* Food = Cast<UStaticMeshComponent>(FindComp(Fridge, *FString::Printf(TEXT("Face_%s"), I.Key)));
+		if (!TestNotNull(I.Key, Button) || !TestNotNull(I.Key, Food)) continue;
+		const FBox FoodBox = Food->CalcBounds(Food->GetComponentTransform()).GetBox();
+
+		// 站在冰箱前 150 cm、眼睛 160 cm 往食材中心看：本體和門都不能擋住
+		const FVector Eye(Front.X, Front.Y, 160.f);
+		TArray<FHitResult> Hits;
+		FCollisionQueryParams Params(TEXT("FridgeV2"), true);
+		Params.AddIgnoredComponent(Fridge->FindComponentByClass<UFridgeDoorComponent>()); // 開門後這塊不擋（FridgeDoor 測試有驗）
+		W.World->LineTraceMultiByChannel(Hits, Eye, FoodBox.GetCenter(), ECC_Visibility, Params);
+		const FHitResult* Blocker = Hits.FindByPredicate([Body](const FHitResult& H)
+			{ return H.GetComponent() == Body || H.GetComponent()->ComponentHasTag(TEXT("FridgeDoor")); });
+		TestNull(*FString::Printf(TEXT("%s visible from the front (blocked by %s)"), I.Key,
+			Blocker ? *Blocker->GetComponent()->GetName() : TEXT("-")), Blocker);
+	}
+	return true;
+}
+
 // 冰箱裡的食材：拿起來（往上、往玩家浮、變大）→ 光圈爆開、星星、飛進物品欄 → 架上先空著、再「補貨」彈回來
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFridgeRefillTest, "Restaurant.Neil.Blueprint.FridgeRefill", NEIL_TEST_FLAGS)
 bool FNeilFridgeRefillTest::RunTest(const FString& Parameters)
