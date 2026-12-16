@@ -66,6 +66,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Pointer")
 	ERestaurantItem TryInteract(APawn* InstigatorPawn, ERestaurantItem HeldItem, bool& bOutInteracted);
 
+	/** 從打到／碰到的元件找可互動的東西：先找元件和同一個 Actor 裡的父元件，再找 Actor 和它的 Attach Parent；沒有回傳 nullptr */
+	static UObject* FindInteractable(USceneComponent* HitComponent);
+
+	/** Pawn 拿著物品欄選到的東西跟 Target 互動，結果放回同一格（光線、用手抓都走這裡）。真的有互動回傳 true */
+	static bool InteractWith(UObject* Target, APawn* Pawn);
+
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 protected:

@@ -5,14 +5,14 @@
 // OpenXR 只會為那裡列出的 IMC 建立手把動作，執行時才 NewObject 的 IMC 在頭盔上收不到任何手把按鍵（#19）。
 //
 // Vive 手把（#19，PLAN 6.1）：
-//   右扳機 = 互動、右握把 = 下一格、左握把 = 上一格、左 Menu = 暫停、右 Menu = 看配方、
+//   右扳機 = 互動、右握把 = 下一格（手邊有東西時是用手抓／放，#31）、左握把 = 上一格、左 Menu = 暫停、右 Menu = 看配方、
 //   左觸控板按下左／右 = 快速轉向、按住上／下 = 往那個方向走（這個元件處理）、右觸控板按下 = 瞬移（模板 IA_Move，在 IMC_RestaurantVR）
 //
 // 蘑菇頭＋ABXY 手把（Vive Focus 3／Cosmos，#19、#60）：Focus 3／Cosmos 的按鍵由 Plugins/RestaurantXRControllers 註冊，
 // 執行環境不支援時用 OculusTouch_*（同樣是蘑菇頭＋ABXY）對應過去，另外也加了 ValveIndex_*：
 //   右扳機 = 互動、左 Menu = 暫停、B = 看配方、
 //   左蘑菇頭 = 平滑移動（像 WASD，方向照頭看的方向）、X／Y = 往左／往右轉 45°（Index 沒有 X／Y：左 A／右 A）、
-//   右蘑菇頭左／右 = 物品欄上一格／下一格、右蘑菇頭往前推→放開 = 瞬移（IA_Move）、握把 = 沒有用到（留給 #31 用手抓）
+//   右蘑菇頭左／右 = 物品欄上一格／下一格、右蘑菇頭往前推→放開 = 瞬移（IA_Move）、右握把 = 用手抓／放（URestaurantHandGrabComponent，#31）
 //
 // 蘑菇頭的動作都用 Axis1D，一個軸一個 IA：OpenXR 會把 Axis2D 的 IA 宣告成向量，綁不到 thumbstick/x、thumbstick/y。
 // 實際用了哪個 interaction profile 會寫在 log：「RestaurantPlayerInput: left/right controller profile ...」
@@ -29,6 +29,7 @@ class APlayerController;
 class UEnhancedInputComponent;
 class UInputAction;
 class UInputMappingContext;
+class URestaurantHandGrabComponent;
 class URestaurantInventoryComponent;
 class URestaurantPointerComponent;
 struct FInputActionValue;
@@ -96,6 +97,10 @@ public:
 	/** 換物品欄：右蘑菇頭左右（Axis1D）。推過 SlotStickThreshold 換一格，回到中間才能再換 */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	TSoftObjectPtr<UInputAction> SlotStickActionAsset;
+
+	/** 用手抓：右握把（Boolean）。按下抓、鬆開放（URestaurantHandGrabComponent） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	TSoftObjectPtr<UInputAction> GrabActionAsset;
 
 	/** 平滑移動：蘑菇頭推到底的速度（公分/秒），推一半就走慢一點 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Input", meta = (ClampMin = "0"))
@@ -205,6 +210,8 @@ private:
 	void OnInteract(const FInputActionValue& Value);
 	void OnNextSlot(const FInputActionValue& Value);
 	void OnPreviousSlot(const FInputActionValue& Value);
+	void OnGrab(const FInputActionValue& Value);
+	void OnGrabReleased(const FInputActionValue& Value);
 	void OnMenu(const FInputActionValue& Value);
 	void OnRecipe(const FInputActionValue& Value);
 	void OnTurnPress(const FInputActionValue& Value);
@@ -222,6 +229,7 @@ private:
 
 	URestaurantInventoryComponent* GetInventory() const;
 	URestaurantPointerComponent* GetPointer() const;
+	URestaurantHandGrabComponent* GetHandGrab() const;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputMappingContext> MappingContext;
@@ -264,6 +272,9 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UInputAction> SlotStickAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> GrabAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> InputComp;

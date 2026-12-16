@@ -16,11 +16,15 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Core/RestaurantGameMode.h"
+#include "Core/RestaurantGazeButtonComponent.h"
+#include "Core/RestaurantHandGrabComponent.h"
 #include "Core/RestaurantHeldItemComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPlayerInputComponent.h"
 #include "Core/RestaurantPunchComponent.h"
 #include "GameFramework/Pawn.h"
+#include "Interaction/GlowGazeButtonComponent.h"
+#include "Systems/ItemStorageSlot.h"
 
 namespace AlexCoreTests
 {
@@ -180,7 +184,7 @@ bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
 		const UInputAction* Action = Asset.LoadSynchronous();
 		TestTrue(FString::Printf(TEXT("%s 是 Axis1D"), *Asset.GetAssetName()), Action && Action->ValueType == EInputActionValueType::Axis1D);
 	}
-	for (const TSoftObjectPtr<UInputAction>& Asset : { Defaults->TurnLeftActionAsset, Defaults->TurnRightActionAsset })
+	for (const TSoftObjectPtr<UInputAction>& Asset : { Defaults->TurnLeftActionAsset, Defaults->TurnRightActionAsset, Defaults->GrabActionAsset })
 	{
 		const UInputAction* Action = Asset.LoadSynchronous();
 		TestTrue(FString::Printf(TEXT("%s 是 Boolean"), *Asset.GetAssetName()), Action && Action->ValueType == EInputActionValueType::Boolean);
@@ -208,6 +212,7 @@ bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
 
 	const TPair<const TCHAR*, const TCHAR*> Expected[] = {
 		{ TEXT("OculusTouch_Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
+		{ TEXT("OculusTouch_Right_Grip_Axis"), TEXT("IA_Restaurant_Grab") },
 		{ TEXT("OculusTouch_Left_Menu_Click"), TEXT("IA_Restaurant_Menu") },
 		{ TEXT("OculusTouch_Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
 		{ TEXT("OculusTouch_Left_Thumbstick_X"), TEXT("IA_Restaurant_MoveRight") },
@@ -217,6 +222,7 @@ bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
 		{ TEXT("OculusTouch_Left_Y_Click"), TEXT("IA_Restaurant_TurnRight") },
 		{ TEXT("OculusTouch_Right_Thumbstick_Y"), TEXT("IA_Move") },
 		{ TEXT("ValveIndex_Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
+		{ TEXT("ValveIndex_Right_Grip_Axis"), TEXT("IA_Restaurant_Grab") },
 		{ TEXT("ValveIndex_Left_B_Click"), TEXT("IA_Restaurant_Menu") },
 		{ TEXT("ValveIndex_Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
 		{ TEXT("ValveIndex_Left_Thumbstick_X"), TEXT("IA_Restaurant_MoveRight") },
@@ -233,6 +239,7 @@ bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
 	{
 		const TPair<const TCHAR*, const TCHAR*> HTC[] = {
 			{ TEXT("Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
+			{ TEXT("Right_Grip_Click"), TEXT("IA_Restaurant_Grab") },
 			{ TEXT("Left_Menu_Click"), TEXT("IA_Restaurant_Menu") },
 			{ TEXT("Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
 			{ TEXT("Left_Thumbstick_X"), TEXT("IA_Restaurant_MoveRight") },
@@ -437,6 +444,110 @@ bool FAlexTestPunch::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #31：用手抓、放、碰按鈕。用 ian 真的放置格、neil 真的按鈕元件
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestHandGrab, "Restaurant.Alex.HandGrab.GrabPlaceTouch",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestHandGrab::RunTest(const FString& Parameters)
+{
+	AlexCoreTests::FAlexTestWorld W;
+	APawn* Player = W.World->SpawnActor<APawn>();
+	URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Player, TEXT("Inventory"));
+	Inventory->RegisterComponent();
+	URestaurantHandGrabComponent* Hand = NewObject<URestaurantHandGrabComponent>(Player, TEXT("HandGrab"));
+	Hand->RegisterComponent();
+
+	const FVector A(1000.f, 0.f, 90.f);
+	const FVector B(1000.f, 100.f, 90.f);
+	const FVector Up(0.f, 0.f, 12.f); // 手在檯面上一點
+	const FVector Away(1000.f, 50.f, 150.f);
+	AItemStorageSlot* SlotA = W.World->SpawnActor<AItemStorageSlot>(A, FRotator::ZeroRotator);
+	AItemStorageSlot* SlotB = W.World->SpawnActor<AItemStorageSlot>(B, FRotator::ZeroRotator);
+	SlotA->SetStoredItem(ERestaurantItem::Salad);
+
+	TestFalse(TEXT("手邊沒東西：抓不到（初代 Vive 會改成換格）"), Hand->PressGripAt(Away));
+	Hand->ReleaseGripAt(Away);
+
+	// 抓 → 原地鬆開 → 不會放回去
+	TestTrue(TEXT("空手抓起放置格上的沙拉"), Hand->PressGripAt(A + Up));
+	TestEqual(TEXT("沙拉在手上"), Inventory->GetSelectedItem(), ERestaurantItem::Salad);
+	TestTrue(TEXT("放置格空了"), SlotA->IsEmpty());
+	TestFalse(TEXT("原地鬆開：不會又放回去"), Hand->ReleaseGripAt(A + Up));
+	TestEqual(TEXT("沙拉還在手上"), Inventory->GetSelectedItem(), ERestaurantItem::Salad);
+
+	// 在空中鬆開 → 留在手上
+	Hand->PressGripAt(Away);
+	TestFalse(TEXT("附近沒有能放的地方：不會掉"), Hand->ReleaseGripAt(Away));
+	TestEqual(TEXT("東西還在手上"), Inventory->GetSelectedItem(), ERestaurantItem::Salad);
+
+	// 打到人的那次握拳 → 鬆開不放
+	Hand->PressGripAt(Away);
+	Hand->CancelPlace();
+	TestFalse(TEXT("打完人鬆開：不會把東西放下去"), Hand->ReleaseGripAt(B + Up));
+	TestTrue(TEXT("放置格 B 還是空的"), SlotB->IsEmpty());
+
+	// 握著移過去鬆開 → 放下
+	Hand->PressGripAt(Away);
+	TestTrue(TEXT("移到放置格 B 鬆開：放下"), Hand->ReleaseGripAt(B + Up));
+	TestEqual(TEXT("沙拉在 B"), SlotB->GetStoredItem(), ERestaurantItem::Salad);
+	TestEqual(TEXT("手空了"), Inventory->GetSelectedItem(), ERestaurantItem::None);
+
+	// 一次握著：從 B 抓、離開、放到 A；再抓起來、離開、回到同一格也能放
+	Hand->PressGripAt(B + Up);
+	Hand->UpdateGripAt(Away);
+	TestTrue(TEXT("一次握著從 B 搬到 A"), Hand->ReleaseGripAt(A + Up) && SlotA->GetStoredItem() == ERestaurantItem::Salad && SlotB->IsEmpty());
+	Hand->PressGripAt(A + Up);
+	Hand->UpdateGripAt(Away);
+	TestTrue(TEXT("離開過再回來：可以放回同一格"), Hand->ReleaseGripAt(A + Up) && SlotA->GetStoredItem() == ERestaurantItem::Salad);
+
+	// 按鈕：碰到觸發一次，離開才能再按
+	const FVector ButtonAt(2000.f, 0.f, 120.f);
+	AActor* Machine = W.World->SpawnActor<AActor>();
+	URestaurantGazeButtonComponent* Button = NewObject<URestaurantGazeButtonComponent>(Machine, TEXT("Button"));
+	Button->GiveItem = ERestaurantItem::Coffee;
+	Machine->SetRootComponent(Button);
+	Button->RegisterComponent();
+	Machine->SetActorLocation(ButtonAt);
+	auto Count = [Inventory](ERestaurantItem Item) { return Inventory->GetSlots().FilterByPredicate([Item](ERestaurantItem It) { return It == Item; }).Num(); };
+	const FVector NearButton = ButtonAt + FVector(0.f, 0.f, 14.f);
+	const FVector OffButton = ButtonAt + FVector(0.f, 0.f, 60.f);
+	TestFalse(TEXT("還沒碰到"), Hand->UpdateTouchAt(0, OffButton));
+	TestTrue(TEXT("碰到：觸發"), Hand->UpdateTouchAt(0, NearButton));
+	TestFalse(TEXT("一直碰著不會連續觸發"), Hand->UpdateTouchAt(0, NearButton));
+	TestFalse(TEXT("碰著時按握把也不會再給一杯"), Hand->PressGripAt(NearButton));
+	TestEqual(TEXT("只拿到一杯咖啡"), Count(ERestaurantItem::Coffee), 1);
+	Hand->UpdateTouchAt(0, OffButton);
+	TestFalse(TEXT("冷卻時間內不觸發"), Hand->UpdateTouchAt(1, NearButton));
+	for (int32 Index = 0; Index < 30; ++Index)
+	{
+		W.Wrapper.TickTestWorld(0.02f);
+	}
+	TestTrue(TEXT("冷卻後左手也能按"), Hand->UpdateTouchAt(1, NearButton));
+	TestEqual(TEXT("第二杯"), Count(ERestaurantItem::Coffee), 2);
+
+	// 冰箱的食材：碰到不會拿，按握把才拿；手上有東西也能拿，拿了會選到那一格
+	const FVector FoodAt(3000.f, 0.f, 120.f);
+	AActor* Fridge = W.World->SpawnActor<AActor>();
+	UGlowGazeButtonComponent* Food = NewObject<UGlowGazeButtonComponent>(Fridge, TEXT("Food"));
+	Food->GiveItem = ERestaurantItem::Egg;
+	Food->bRefillOnTake = true;
+	Fridge->SetRootComponent(Food);
+	Food->RegisterComponent();
+	Fridge->SetActorLocation(FoodAt);
+	Inventory->SetSelectedSlot(0);
+	TestNotEqual(TEXT("手上有東西"), Inventory->GetSelectedItem(), ERestaurantItem::None);
+	for (int32 Index = 0; Index < 30; ++Index)
+	{
+		W.Wrapper.TickTestWorld(0.02f);
+	}
+	TestFalse(TEXT("碰到冰箱食材不會拿"), Hand->UpdateTouchAt(0, FoodAt));
+	TestEqual(TEXT("還沒有蛋"), Count(ERestaurantItem::Egg), 0);
+	TestTrue(TEXT("按握把拿蛋"), Hand->PressGripAt(FoodAt));
+	TestEqual(TEXT("拿到一顆蛋"), Count(ERestaurantItem::Egg), 1);
+	TestEqual(TEXT("手上換成蛋"), Inventory->GetSelectedItem(), ERestaurantItem::Egg);
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestSnapTurn, "Restaurant.Alex.Input.SnapTurn",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
@@ -565,7 +676,7 @@ bool FAlexTestHeldItem::RunTest(const FString& Parameters)
 	Inventory->SetSelectedSlot(0);
 
 	TestEqual(TEXT("菜用菜的大小"), Held->GetSizeForItem(ERestaurantItem::Salad), Held->DishSize);
-	TestEqual(TEXT("拖把用拖把的大小"), Held->GetSizeForItem(ERestaurantItem::CleaningTool), Held->CleaningToolSize);
+	TestEqual(TEXT("電腦模式的拖把比 VR 短，不擋畫面"), Held->GetSizeForItem(ERestaurantItem::CleaningTool), 32.f);
 	TestEqual(TEXT("食材用食材的大小"), Held->GetSizeForItem(ERestaurantItem::Rice), Held->IngredientSize);
 	return true;
 }

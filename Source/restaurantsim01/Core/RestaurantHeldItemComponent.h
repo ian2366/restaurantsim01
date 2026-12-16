@@ -9,6 +9,13 @@
 // - 電腦測試模式（沒有頭盔）：掛在相機右下方，像第一人稱遊戲拿在手上
 // - 模型用 neil 的 UNeilItemVisuals::ApplyItemMesh（rayyo 的 /Game/Art/Props），模型中心對準手
 //
+// 從冰箱等拿東西時，東西會先飛進物品欄：飛到了手上才出現，跟物品欄的畫面同步（#31，kuoyc 的 GetDisplayedItemAt）。
+//
+// 戴著頭盔調 VR 的位置（不用重新編譯）：在電腦按 ~ 開主控台
+//   restaurant.HandOffset 6 0 -2      （cm，前 右 上）
+//   restaurant.HandRotation 0 0 0     （度，Pitch Yaw Roll）
+// 不加數字會印出現在的值。調好把數字告訴 alex，改成下面的預設值。
+//
 // URestaurantPlayerInputComponent 會自動加這個元件，藍圖不用改。
 
 #pragma once
@@ -73,6 +80,21 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
 	TMap<ERestaurantItem, float> SizeOverrides;
 
+	/** 電腦測試模式要另外調大小的物品（最長邊公分）。預設拖把縮短，不擋右半邊畫面 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	TMap<ERestaurantItem, float> DesktopSizeOverrides;
+
+	/** 電腦測試模式要另外移位置的物品（加在 DesktopOffset 上） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|HeldItem")
+	TMap<ERestaurantItem, FVector> DesktopOffsetOverrides;
+
+	/** VR：馬上換成新的位置和角度（主控台指令用） */
+	void SetHandTransform(const FVector& Offset, const FRotator& Rotation);
+
+	/** 選到的東西還在飛進物品欄，手上先不顯示 */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
+	bool IsWaitingForFlyIn() const { return bWaitingForFlyIn; }
+
 	/** 目前手上顯示的物品（None = 空手） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|HeldItem")
 	ERestaurantItem GetDisplayedItem() const { return DisplayedItem; }
@@ -132,9 +154,12 @@ private:
 	/** 世界上有沒有血漬正在播拖地動畫 */
 	bool IsAnyStainMopping() const;
 	void UpdateVisibility();
+	void UpdateTickInterval();
+	void ForceRefresh();
 	bool bHiddenWhileMopping = false;
 
 	TWeakObjectPtr<USceneComponent> AttachedParent;
 	bool bAttachedToHand = false;
+	bool bWaitingForFlyIn = false;
 	ERestaurantItem DisplayedItem = ERestaurantItem::None;
 };

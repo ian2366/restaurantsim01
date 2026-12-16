@@ -1,6 +1,7 @@
 #include "Core/RestaurantPointerComponent.h"
 
 #include "Core/RestaurantInteractable.h"
+#include "Core/RestaurantInventoryComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
@@ -31,32 +32,54 @@ URestaurantPointerComponent::URestaurantPointerComponent()
 	PrimaryComponentTick.bTickEvenWhenPaused = true; // 暫停選單也要能用光線＋扳機選
 }
 
-UObject* URestaurantPointerComponent::FindInteractableTarget(const FHitResult& Hit) const
+UObject* URestaurantPointerComponent::FindInteractable(USceneComponent* HitComponent)
 {
-	AActor* HitActor = Hit.GetActor();
-	UObject* Found = nullptr;
+	AActor* HitActor = HitComponent ? HitComponent->GetOwner() : nullptr;
 
 	// 先找打到的元件（和它在同一個 Actor 裡的父元件），例如冰箱上的某一個凝視按鈕
-	for (USceneComponent* Component = Hit.GetComponent(); Component && !Found; Component = Component->GetAttachParent())
+	for (USceneComponent* Component = HitComponent; Component && Component->GetOwner() == HitActor; Component = Component->GetAttachParent())
 	{
-		if (Component->GetOwner() != HitActor)
-		{
-			break;
-		}
 		if (IsInteractable(Component))
 		{
-			Found = Component;
+			return Component;
 		}
 	}
 
 	// 再找 Actor 和它的 Attach Parent，例如客人、水槽
-	for (AActor* Actor = HitActor; Actor && !Found; Actor = Actor->GetAttachParentActor())
+	for (AActor* Actor = HitActor; Actor; Actor = Actor->GetAttachParentActor())
 	{
 		if (IsInteractable(Actor))
 		{
-			Found = Actor;
+			return Actor;
 		}
 	}
+	return nullptr;
+}
+
+bool URestaurantPointerComponent::InteractWith(UObject* Target, APawn* Pawn)
+{
+	URestaurantInventoryComponent* Inventory = Pawn ? Pawn->FindComponentByClass<URestaurantInventoryComponent>() : nullptr;
+	if (!Target || !Inventory)
+	{
+		return false;
+	}
+	const int32 Slot = Inventory->GetSelectedSlot();
+	const ERestaurantItem Held = Inventory->GetItemAt(Slot);
+	if (!IRestaurantInteractable::Execute_CanInteract(Target, Pawn, Held))
+	{
+		return false;
+	}
+	const ERestaurantItem Result = IRestaurantInteractable::Execute_Interact(Target, Pawn, Held);
+	if (Result != Held)
+	{
+		Inventory->SetItemAt(Slot, Result);
+	}
+	return true;
+}
+
+UObject* URestaurantPointerComponent::FindInteractableTarget(const FHitResult& Hit) const
+{
+	UObject* Found = FindInteractable(Hit.GetComponent());
 
 	// 暫停中只認暫停選單（Actor 有勾 Tick Even When Paused）
 	if (Found && GetWorld()->IsPaused())

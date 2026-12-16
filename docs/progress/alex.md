@@ -194,13 +194,20 @@
   - **打不到客人**：拳頭半徑 8 → 15 cm、手速門檻 200 → 150 cm/s；手已經在客人身上再揮也算（每幀檢查手掃過的地方）；手速改算相對玩家的，走路、瞬移不會變成出拳
   - 測試：新增 `SlotStick`、`SmoothMove`、`Punch.SwingInsideTarget`；56 個通過（只有 neil 的 `BloodStain` 在 nullrhi 下照舊失敗）
   - 還沒在頭盔上測
+- [x] 用手直接抓、直接按（#31 ian 的提案，`alex/hand-grab`）：新元件 `URestaurantHandGrabComponent`，只有 VR 有作用，光線和凝視照舊
+  - 右握把按下 = 抓、鬆開 = 放（新 IA `IA_Restaurant_Grab`）；初代 Vive 的右握把手邊有東西時抓／放，沒有時照舊換格；手碰到凝視按鈕就觸發（冰箱食材要按握把）
+  - 防誤觸：抓起來原地鬆開不會放回去；打到人或手還在揮時鬆開不會放；不會直接塞給客人，只能放桌上
+  - 光線和手共用 `URestaurantPointerComponent::InteractWith`，其他人的藍圖和程式都不用改
+- [x] 手上的東西等飛入動畫到了才出現（#31）：`GetDisplayedItemAt`；在主地圖拿蛋確認物品欄和手上同時出現
+- [x] 電腦模式的拖把縮短（70 → 32 cm）、往右移，整支看得到、不擋畫面
+- [x] 測試：新增 `HandGrab.GrabPlaceTouch`；57 個通過（`BloodStain` 在 nullrhi 下照舊失敗）。主地圖的砧板、水槽、組裝區、拖把架、咖啡機、冰箱手都碰得到。**還沒在頭盔上測**
+- [x] Issue：關 #54、#61，更新 #60 的按鍵表
 
 ## 進行中
 - [ ] VR 實機測試（ian，#60）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、左蘑菇頭走路、X／Y 轉向、右蘑菇頭換格和瞬移，帶回 log 看 interaction profile
   - 手把還是沒反應 → 看 log 的 `controller profile` 決定下一步
-- [ ] 手上物品的位置和角度（`HandOffset`、`HandRotation`）：等 VR 實測回報再調；電腦模式拖把太長也一起調
-- [ ] 手上的模型等飛入動畫到了再換（#31）：改用 kuoyc 的 `GetDisplayedItemAt`／`OnDisplayedItemChanged`，不急
-- [ ] 用手直接抓、直接按（#31 ian 的提案）：手上的重疊球、握把抓取／放下（換物品欄已經移走，握把空出來了）。等 #60 確認手把正常再開始
+- [ ] 手上物品在 VR 的位置和角度（`HandOffset`、`HandRotation`）：等 ian 戴頭盔用主控台 `restaurant.HandOffset`／`restaurant.HandRotation` 調好，把數字改成預設值
+- [ ] 用手抓／放／按的手感（`GrabRadius` 12、`TouchRadius` 7）：等頭盔實測
 
 ## 等其他人
 - [x] 左手配方卡（#31，PLAN 12/13 改的）：kuoyc 做完，已在 main（`660f2d4`）

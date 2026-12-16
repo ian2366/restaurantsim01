@@ -9,8 +9,42 @@
 #include "Engine/World.h"
 #include "EngineUtils.h"
 #include "GameFramework/Actor.h"
+#include "GameFramework/Pawn.h"
 #include "Interaction/BloodStain.h"
 #include "Interaction/NeilItemVisuals.h"
+#include "HAL/IConsoleManager.h"
+#include "UI/RestaurantHUDActor.h"
+
+namespace
+{
+	/** restaurant.HandOffset／HandRotation：戴著頭盔時即時調手上東西的位置 */
+	void TuneHand(const TArray<FString>& Args, UWorld* World, bool bRotation)
+	{
+		for (TActorIterator<APawn> It(World); It; ++It)
+		{
+			URestaurantHeldItemComponent* Held = It->FindComponentByClass<URestaurantHeldItemComponent>();
+			if (!Held)
+			{
+				continue;
+			}
+			if (Args.Num() == 3)
+			{
+				const double A = FCString::Atod(*Args[0]);
+				const double B = FCString::Atod(*Args[1]);
+				const double C = FCString::Atod(*Args[2]);
+				Held->SetHandTransform(bRotation ? Held->HandOffset : FVector(A, B, C), bRotation ? FRotator(A, B, C) : Held->HandRotation);
+			}
+			UE_LOG(LogTemp, Display, TEXT("RestaurantHeldItem: HandOffset %s, HandRotation %s"), *Held->HandOffset.ToString(), *Held->HandRotation.ToString());
+		}
+	}
+
+	FAutoConsoleCommandWithWorldAndArgs HandOffsetCommand(TEXT("restaurant.HandOffset"),
+		TEXT("VR held item offset from the right grip in cm: forward right up"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { TuneHand(Args, World, false); }));
+	FAutoConsoleCommandWithWorldAndArgs HandRotationCommand(TEXT("restaurant.HandRotation"),
+		TEXT("VR held item rotation on the right grip in degrees: pitch yaw roll"),
+		FConsoleCommandWithWorldAndArgsDelegate::CreateLambda([](const TArray<FString>& Args, UWorld* World) { TuneHand(Args, World, true); }));
+}
 
 URestaurantHeldItemComponent::URestaurantHeldItemComponent()
 {
@@ -19,6 +53,8 @@ URestaurantHeldItemComponent::URestaurantHeldItemComponent()
 	PrimaryComponentTick.TickInterval = 0.5f;
 
 	RotationOverrides.Add(ERestaurantItem::CleaningTool, FRotator(-25.f, 0.f, 0.f));
+	DesktopSizeOverrides.Add(ERestaurantItem::CleaningTool, 32.f);
+	DesktopOffsetOverrides.Add(ERestaurantItem::CleaningTool, FVector(8.f, 8.f, 3.f));
 	BowlMeshAsset = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Game/Art/Props/SM_CleanBowl.SM_CleanBowl")));
 }
 
@@ -91,14 +127,16 @@ void URestaurantHeldItemComponent::TickComponent(float DeltaTime, ELevelTick Tic
 
 	if (UpdateAttachment())
 	{
-		// 換了掛載位置（例如 VR 晚一點才開），位置和角度要重算
-		DisplayedItem = ERestaurantItem::None;
-		Refresh();
+		ForceRefresh(); // 換了掛載位置（例如 VR 晚一點才開），位置和角度要重算
+	}
+	else if (bWaitingForFlyIn)
+	{
+		Refresh(); // 看看飛到了沒
 	}
 
 	// 拿著拖把時常常檢查（拖地動畫一開始就要藏），其他時候 0.5 秒檢查一次 VR 就好
 	const bool bHoldingMop = DisplayedItem == ERestaurantItem::CleaningTool;
-	SetComponentTickInterval(bHoldingMop ? 0.05f : 0.5f);
+	UpdateTickInterval();
 	SetHiddenWhileMopping(bHoldingMop && IsAnyStainMopping());
 }
 
@@ -144,8 +182,45 @@ void URestaurantHeldItemComponent::UpdateVisibility()
 	}
 }
 
+void URestaurantHeldItemComponent::UpdateTickInterval()
+{
+	const float Interval = bWaitingForFlyIn ? 0.f : (DisplayedItem == ERestaurantItem::CleaningTool ? 0.05f : 0.5f);
+	if (PrimaryComponentTick.TickInterval != Interval)
+	{
+		SetComponentTickIntervalAndCooldown(Interval); // 馬上生效，不用等上一個間隔跑完
+	}
+}
+
+void URestaurantHeldItemComponent::ForceRefresh()
+{
+	DisplayedItem = ERestaurantItem::None;
+	if (HeldMesh)
+	{
+		HeldMesh->SetStaticMesh(nullptr);
+	}
+	Refresh();
+}
+
+void URestaurantHeldItemComponent::SetHandTransform(const FVector& Offset, const FRotator& Rotation)
+{
+	HandOffset = Offset;
+	HandRotation = Rotation;
+	ForceRefresh();
+}
+
 void URestaurantHeldItemComponent::HandleInventoryChanged()
 {
+	// 剛放進來的東西，這一刻還不知道會不會用飛的（冰箱是先放進物品欄、同一幀才通知 HUD），所以下一幀再決定。
+	// 沒有 HUD（測試）就直接顯示；東西交出去了也馬上空手
+	ERestaurantItem OnBar = ERestaurantItem::None;
+	const ERestaurantItem Item = Inventory->GetSelectedItem();
+	if (Item != ERestaurantItem::None && Item != DisplayedItem
+		&& ARestaurantHUDActor::GetDisplayedItemAt(this, Inventory->GetSelectedSlot(), OnBar))
+	{
+		bWaitingForFlyIn = true;
+		UpdateTickInterval();
+		return;
+	}
 	Refresh();
 }
 
@@ -156,6 +231,10 @@ void URestaurantHeldItemComponent::HandleSelectedSlotChanged(int32 SelectedSlot)
 
 float URestaurantHeldItemComponent::GetSizeForItem(ERestaurantItem Item) const
 {
+	if (const float* Desktop = bAttachedToHand ? nullptr : DesktopSizeOverrides.Find(Item))
+	{
+		return *Desktop;
+	}
 	if (const float* Override = SizeOverrides.Find(Item))
 	{
 		return *Override;
@@ -231,7 +310,15 @@ void URestaurantHeldItemComponent::Refresh()
 		return;
 	}
 
-	const ERestaurantItem Item = Inventory ? Inventory->GetSelectedItem() : ERestaurantItem::None;
+	ERestaurantItem Item = Inventory ? Inventory->GetSelectedItem() : ERestaurantItem::None;
+	ERestaurantItem OnBar = ERestaurantItem::None;
+	bWaitingForFlyIn = Item != ERestaurantItem::None
+		&& ARestaurantHUDActor::GetDisplayedItemAt(this, Inventory->GetSelectedSlot(), OnBar) && OnBar != Item;
+	if (bWaitingForFlyIn)
+	{
+		Item = OnBar; // 還在飛：跟物品欄一樣顯示舊的內容（通常是空的）
+	}
+	UpdateTickInterval();
 	if (Item == DisplayedItem && (Item == ERestaurantItem::None || HeldMesh->GetStaticMesh() != nullptr))
 	{
 		return;
@@ -265,7 +352,11 @@ void URestaurantHeldItemComponent::Refresh()
 	UpdateVisibility();
 
 	// ApplyItemMesh 已經設好縮放；模型的軸心不一定在中間（rayyo 的模型多半在底部），改成模型中心對準手
-	const FVector Offset = bAttachedToHand ? HandOffset : DesktopOffset;
+	FVector Offset = bAttachedToHand ? HandOffset : DesktopOffset;
+	if (const FVector* Extra = bAttachedToHand ? nullptr : DesktopOffsetOverrides.Find(Item))
+	{
+		Offset += *Extra;
+	}
 	FRotator Rotation = bAttachedToHand ? HandRotation : DesktopRotation;
 	if (const FRotator* Extra = RotationOverrides.Find(Item))
 	{
