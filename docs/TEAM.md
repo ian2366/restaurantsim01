@@ -35,7 +35,7 @@
   | `Core/RestaurantGameMode.h` | 餐廳評分：`ReportCustomerServed`（+5）、`ReportCustomerFailed`（-25）、`OnRatingChanged`、`OnGameOver`。暫停：`TogglePause`、`SetRestaurantPaused`、`IsRestaurantPaused`、`OnPauseChanged(bool)` | ian（客人）、kuoyc（評分條、暫停選單） |
   | `Core/RestaurantPointerComponent.h` | 右手光線：指到實作 `IRestaurantInteractable` 的東西就記為目前目標，`OnHoverChanged` 事件 | kuoyc（互動提示 UI） |
   | `Core/RestaurantPunchComponent.h` | 揮拳判定：手速 ≥ 200 cm/s 碰到 Pawn 就 `ApplyDamage` 25 | ian（客人受傷） |
-  | `Core/RestaurantPlayerInputComponent.h` | 按鍵（Vive / 鍵盤）：右扳機/E 互動、右握把/Tab 下一格、左握把/Q 上一格、左 Menu/M 暫停、右 Menu/R 看配方、左觸控板按左右＝快速轉向 45°；右觸控板按下＝瞬移（模板 `IA_Move`）。按鍵設定在 `Content/Core/Input/IMC_Restaurant`、`IMC_RestaurantVR`，**兩個都要列在 Project Settings → Enhanced Input → Default Mapping Contexts，不然頭盔收不到手把按鍵**（#19） | — |
+  | `Core/RestaurantPlayerInputComponent.h` | 按鍵。**Focus 3／Cosmos（蘑菇頭）**：右扳機互動、左蘑菇頭平滑移動、左手 X／Y 往左／右轉 45°、右蘑菇頭左右換物品欄、右蘑菇頭前推瞬移、左 Menu 暫停、B 看配方。**初代 Vive**：右扳機互動、右／左握把下一格／上一格、左觸控板按左右轉向、按住上下走路、右觸控板瞬移（模板 `IA_Move`）、左 Menu 暫停、右 Menu 看配方。**鍵盤**：E、Tab／Q、M、R。蘑菇頭的 IA 一律用 Axis1D（Axis2D 在 OpenXR 綁不到單軸）。按鍵設定在 `Content/Core/Input/IMC_Restaurant`、`IMC_RestaurantVR`，**兩個都要列在 Project Settings → Enhanced Input → Default Mapping Contexts，不然頭盔收不到手把按鍵**（#19） | — |
   | `Core/RestaurantGazeTarget.h` | 凝視目標介面 `IRestaurantGazeTarget`：`CanGaze`、`GetGazeText`、`OnGazeBegin`／`OnGazeEnd`／`OnGazeTriggered`（看滿約 1 秒） | ian（客人展開點單）、kuoyc（選單按鈕） |
   | `Core/RestaurantGazeButtonComponent.h` | 現成的凝視按鈕（方塊範圍）：設 `Give Item` 看 1 秒就放進物品欄，或綁 `On Gaze Triggered` | neil（冰箱 6 個拿取鍵、咖啡機） |
   | `Core/RestaurantGazeComponent.h` | 玩家的凝視（PLAN 6.2）：從頭部打射線、計時、畫面中央準心。`GetGazeProgress()`（0～1）、`GetGazeText()`、`OnGazeTargetChanged` | kuoyc（凝視進度圈） |

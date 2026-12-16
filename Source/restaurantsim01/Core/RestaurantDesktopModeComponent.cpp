@@ -4,6 +4,7 @@
 #include "Core/RestaurantGazeComponent.h"
 #include "Core/RestaurantInteractable.h"
 #include "Core/RestaurantInventoryComponent.h"
+#include "Core/RestaurantPlayerInputComponent.h"
 #include "Core/RestaurantPointerComponent.h"
 #include "Core/RestaurantPunchComponent.h"
 #include "Core/RestaurantTypes.h"
@@ -305,30 +306,9 @@ void URestaurantDesktopModeComponent::UpdateMove(APlayerController* PC, float De
 	const float Speed = WalkSpeed * (PC->IsInputKeyDown(EKeys::LeftShift) ? RunMultiplier : 1.f);
 	const FVector Delta = Direction * Speed * DeltaTime;
 
-	// 用一個膠囊代表身體（腳到腰），撞到櫃台、牆、客人就停；斜著撞會沿著牆滑
-	const FVector Eye = Camera->GetComponentLocation();
-	const FVector Body(Eye.X, Eye.Y, Eye.Z - EyeHeight + 55.f);
-	const FCollisionShape Shape = FCollisionShape::MakeCapsule(BodyRadius, 45.f);
-	FCollisionQueryParams Params(SCENE_QUERY_STAT(RestaurantDesktopMove), false, GetOwner());
-
-	auto CanMove = [&](const FVector& Step)
-	{
-		FHitResult Hit;
-		return !GetWorld()->SweepSingleByChannel(Hit, Body, Body + Step, FQuat::Identity, ECC_Pawn, Shape, Params);
-	};
-
-	if (CanMove(Delta))
-	{
-		GetOwner()->AddActorWorldOffset(Delta);
-	}
-	else if (CanMove(FVector(Delta.X, 0.f, 0.f)))
-	{
-		GetOwner()->AddActorWorldOffset(FVector(Delta.X, 0.f, 0.f));
-	}
-	else if (CanMove(FVector(0.f, Delta.Y, 0.f)))
-	{
-		GetOwner()->AddActorWorldOffset(FVector(0.f, Delta.Y, 0.f));
-	}
+	// 碰撞跟 VR 的蘑菇頭移動共用；電腦模式相機固定在地板上方 EyeHeight
+	const FVector Feet = Camera->GetComponentLocation() - FVector(0.f, 0.f, EyeHeight);
+	URestaurantPlayerInputComponent::MoveWithCollision(GetOwner(), Feet, Delta, BodyRadius);
 }
 
 void URestaurantDesktopModeComponent::UpdateKeys(APlayerController* PC)

@@ -19,6 +19,8 @@
 #include "Core/RestaurantHeldItemComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "Core/RestaurantPlayerInputComponent.h"
+#include "Core/RestaurantPunchComponent.h"
+#include "GameFramework/Pawn.h"
 
 namespace AlexCoreTests
 {
@@ -130,6 +132,7 @@ bool FAlexTestViveInputMapping::RunTest(const FString& Parameters)
 		{ TEXT("Vive_Right_Menu_Click"), TEXT("IA_Restaurant_Recipe") },
 		{ TEXT("Vive_Left_Trackpad_Click"), TEXT("IA_Restaurant_TurnPress") },
 		{ TEXT("Vive_Left_Trackpad_X"), TEXT("IA_Restaurant_TurnAxis") },
+		{ TEXT("Vive_Left_Trackpad_Y"), TEXT("IA_Restaurant_TrackpadY") },
 		{ TEXT("Vive_Right_Trackpad_Click"), TEXT("IA_Move") },
 	};
 	for (const TPair<const TCHAR*, const TCHAR*>& Pair : Expected)
@@ -167,10 +170,20 @@ bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
 	const URestaurantPlayerInputComponent* Defaults = GetDefault<URestaurantPlayerInputComponent>();
 	UInputMappingContext* Restaurant = Defaults->MappingContextAsset.LoadSynchronous();
 	UInputMappingContext* Movement = LoadObject<UInputMappingContext>(nullptr, TEXT("/Game/Core/Input/IMC_RestaurantVR.IMC_RestaurantVR"));
-	if (!TestNotNull(TEXT("IMC_Restaurant 載入成功"), Restaurant) || !TestNotNull(TEXT("IMC_RestaurantVR 載入成功"), Movement)
-		|| !TestNotNull(TEXT("IA_Restaurant_TurnStick 載入成功"), Defaults->TurnStickActionAsset.LoadSynchronous()))
+	if (!TestNotNull(TEXT("IMC_Restaurant 載入成功"), Restaurant) || !TestNotNull(TEXT("IMC_RestaurantVR 載入成功"), Movement))
 	{
 		return false;
+	}
+	// 一個軸一個 Axis1D：Axis2D 的 IA 在 OpenXR 會宣告成向量，綁不到 thumbstick/x、thumbstick/y，頭盔上會沒反應
+	for (const TSoftObjectPtr<UInputAction>& Asset : { Defaults->MoveForwardActionAsset, Defaults->MoveRightActionAsset, Defaults->SlotStickActionAsset, Defaults->TrackpadYActionAsset })
+	{
+		const UInputAction* Action = Asset.LoadSynchronous();
+		TestTrue(FString::Printf(TEXT("%s 是 Axis1D"), *Asset.GetAssetName()), Action && Action->ValueType == EInputActionValueType::Axis1D);
+	}
+	for (const TSoftObjectPtr<UInputAction>& Asset : { Defaults->TurnLeftActionAsset, Defaults->TurnRightActionAsset })
+	{
+		const UInputAction* Action = Asset.LoadSynchronous();
+		TestTrue(FString::Printf(TEXT("%s 是 Boolean"), *Asset.GetAssetName()), Action && Action->ValueType == EInputActionValueType::Boolean);
 	}
 
 	TMap<FName, FString> KeyToAction;
@@ -195,18 +208,22 @@ bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
 
 	const TPair<const TCHAR*, const TCHAR*> Expected[] = {
 		{ TEXT("OculusTouch_Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
-		{ TEXT("OculusTouch_Right_Grip_Axis"), TEXT("IA_Restaurant_NextSlot") },
-		{ TEXT("OculusTouch_Left_Grip_Axis"), TEXT("IA_Restaurant_PreviousSlot") },
 		{ TEXT("OculusTouch_Left_Menu_Click"), TEXT("IA_Restaurant_Menu") },
 		{ TEXT("OculusTouch_Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
-		{ TEXT("OculusTouch_Left_Thumbstick_X"), TEXT("IA_Restaurant_TurnStick") },
+		{ TEXT("OculusTouch_Left_Thumbstick_X"), TEXT("IA_Restaurant_MoveRight") },
+		{ TEXT("OculusTouch_Left_Thumbstick_Y"), TEXT("IA_Restaurant_MoveForward") },
+		{ TEXT("OculusTouch_Right_Thumbstick_X"), TEXT("IA_Restaurant_SlotStick") },
+		{ TEXT("OculusTouch_Left_X_Click"), TEXT("IA_Restaurant_TurnLeft") },
+		{ TEXT("OculusTouch_Left_Y_Click"), TEXT("IA_Restaurant_TurnRight") },
 		{ TEXT("OculusTouch_Right_Thumbstick_Y"), TEXT("IA_Move") },
 		{ TEXT("ValveIndex_Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
-		{ TEXT("ValveIndex_Right_Grip_Axis"), TEXT("IA_Restaurant_NextSlot") },
-		{ TEXT("ValveIndex_Left_Grip_Axis"), TEXT("IA_Restaurant_PreviousSlot") },
 		{ TEXT("ValveIndex_Left_B_Click"), TEXT("IA_Restaurant_Menu") },
 		{ TEXT("ValveIndex_Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
-		{ TEXT("ValveIndex_Left_Thumbstick_X"), TEXT("IA_Restaurant_TurnStick") },
+		{ TEXT("ValveIndex_Left_Thumbstick_X"), TEXT("IA_Restaurant_MoveRight") },
+		{ TEXT("ValveIndex_Left_Thumbstick_Y"), TEXT("IA_Restaurant_MoveForward") },
+		{ TEXT("ValveIndex_Right_Thumbstick_X"), TEXT("IA_Restaurant_SlotStick") },
+		{ TEXT("ValveIndex_Left_A_Click"), TEXT("IA_Restaurant_TurnLeft") },
+		{ TEXT("ValveIndex_Right_A_Click"), TEXT("IA_Restaurant_TurnRight") },
 		{ TEXT("ValveIndex_Right_Thumbstick_Y"), TEXT("IA_Move") },
 		{ TEXT("SimpleController_Right_Select_Click"), TEXT("IA_Restaurant_Interact") },
 		{ TEXT("SimpleController_Left_Select_Click"), TEXT("IA_Restaurant_NextSlot") },
@@ -216,11 +233,13 @@ bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
 	{
 		const TPair<const TCHAR*, const TCHAR*> HTC[] = {
 			{ TEXT("Right_Trigger_Click"), TEXT("IA_Restaurant_Interact") },
-			{ TEXT("Right_Grip_Click"), TEXT("IA_Restaurant_NextSlot") },
-			{ TEXT("Left_Grip_Click"), TEXT("IA_Restaurant_PreviousSlot") },
 			{ TEXT("Left_Menu_Click"), TEXT("IA_Restaurant_Menu") },
 			{ TEXT("Right_B_Click"), TEXT("IA_Restaurant_Recipe") },
-			{ TEXT("Left_Thumbstick_X"), TEXT("IA_Restaurant_TurnStick") },
+			{ TEXT("Left_Thumbstick_X"), TEXT("IA_Restaurant_MoveRight") },
+			{ TEXT("Left_Thumbstick_Y"), TEXT("IA_Restaurant_MoveForward") },
+			{ TEXT("Right_Thumbstick_X"), TEXT("IA_Restaurant_SlotStick") },
+			{ TEXT("Left_X_Click"), TEXT("IA_Restaurant_TurnLeft") },
+			{ TEXT("Left_Y_Click"), TEXT("IA_Restaurant_TurnRight") },
 			{ TEXT("Right_Thumbstick_Y"), TEXT("IA_Move") },
 		};
 		for (const TPair<const TCHAR*, const TCHAR*>& Pair : HTC)
@@ -238,21 +257,183 @@ bool FAlexTestThumbstickInputMapping::RunTest(const FString& Parameters)
 	return true;
 }
 
-IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestTurnStick, "Restaurant.Alex.Input.TurnStick",
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestSlotStick, "Restaurant.Alex.Input.SlotStick",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
-bool FAlexTestTurnStick::RunTest(const FString& Parameters)
+bool FAlexTestSlotStick::RunTest(const FString& Parameters)
 {
 	URestaurantPlayerInputComponent* Input = NewObject<URestaurantPlayerInputComponent>(GetTransientPackage());
-	TestEqual(TEXT("輕推不轉"), Input->UpdateTurnStick(0.5f), 0.f);
-	TestEqual(TEXT("推到右邊轉 +45"), Input->UpdateTurnStick(0.9f), 45.f);
-	TestEqual(TEXT("一直推著不會連續轉"), Input->UpdateTurnStick(1.f), 0.f);
-	TestEqual(TEXT("還沒回到中間不能再轉"), Input->UpdateTurnStick(0.5f), 0.f);
-	TestEqual(TEXT("回到中間"), Input->UpdateTurnStick(0.1f), 0.f);
-	TestEqual(TEXT("推到左邊轉 -45"), Input->UpdateTurnStick(-0.8f), -45.f);
-	TestEqual(TEXT("直接從左甩到右也要先回中間"), Input->UpdateTurnStick(0.9f), 0.f);
-	TestEqual(TEXT("放開"), Input->UpdateTurnStick(0.f), 0.f);
-	TestEqual(TEXT("放開後可以再轉"), Input->UpdateTurnStick(0.9f), 45.f);
+	TestEqual(TEXT("輕推不換"), Input->UpdateSlotStick(0.5f), 0);
+	TestEqual(TEXT("斜推 45 度（0.707）不換，留給瞬移"), Input->UpdateSlotStick(0.707f), 0);
+	TestEqual(TEXT("推到右邊：下一格"), Input->UpdateSlotStick(0.9f), 1);
+	TestEqual(TEXT("一直推著不會連續換"), Input->UpdateSlotStick(1.f), 0);
+	TestEqual(TEXT("還沒回到中間不能再換"), Input->UpdateSlotStick(0.5f), 0);
+	TestEqual(TEXT("回到中間"), Input->UpdateSlotStick(0.1f), 0);
+	TestEqual(TEXT("推到左邊：上一格"), Input->UpdateSlotStick(-0.8f), -1);
+	TestEqual(TEXT("直接從左甩到右也要先回中間"), Input->UpdateSlotStick(0.9f), 0);
+	TestEqual(TEXT("放開"), Input->UpdateSlotStick(0.f), 0);
+	TestEqual(TEXT("放開後可以再換"), Input->UpdateSlotStick(0.9f), 1);
+
+	TestTrue(TEXT("初代 Vive：按觸控板上側＝走路"), Input->IsTrackpadMovePress(FVector2D(0.2f, 0.8f)));
+	TestTrue(TEXT("初代 Vive：按觸控板下側＝走路"), Input->IsTrackpadMovePress(FVector2D(-0.2f, -0.8f)));
+	TestFalse(TEXT("初代 Vive：按觸控板右側＝轉向，不走路"), Input->IsTrackpadMovePress(FVector2D(0.8f, 0.2f)));
+	TestFalse(TEXT("初代 Vive：按中間不走路"), Input->IsTrackpadMovePress(FVector2D(0.f, 0.2f)));
+	return true;
+}
+
+namespace AlexCoreTests
+{
+	// 擋路／被打用的方塊（引擎的 1m 方塊）
+	AActor* SpawnBox(UWorld* World, TSubclassOf<AActor> Class, const FVector& Location, const FVector& Scale, ECollisionChannel Channel)
+	{
+		AActor* Box = World->SpawnActor<AActor>(Class);
+		UStaticMeshComponent* Mesh = NewObject<UStaticMeshComponent>(Box, TEXT("BoxMesh"));
+		Mesh->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+		Mesh->SetCollisionEnabled(ECollisionEnabled::QueryOnly);
+		Mesh->SetCollisionObjectType(Channel);
+		Mesh->SetCollisionResponseToAllChannels(ECR_Block);
+		Box->SetRootComponent(Mesh);
+		Mesh->RegisterComponent();
+		Box->SetActorLocation(Location);
+		Box->SetActorScale3D(Scale);
+		return Box;
+	}
+}
+
+// #60：左蘑菇頭平滑移動（像 WASD，照頭看的方向，撞到東西會停）
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestSmoothMove, "Restaurant.Alex.Input.SmoothMove",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestSmoothMove::RunTest(const FString& Parameters)
+{
+	AlexCoreTests::FAlexTestWorld W;
+	AActor* Player = W.World->SpawnActor<AActor>();
+	USceneComponent* Root = NewObject<USceneComponent>(Player, TEXT("Root"));
+	Player->SetRootComponent(Root);
+	Root->RegisterComponent();
+	UCameraComponent* Camera = NewObject<UCameraComponent>(Player, TEXT("Camera"));
+	Camera->SetupAttachment(Root);
+	Camera->RegisterComponent();
+	Camera->SetRelativeLocation(FVector(50.f, 30.f, 170.f)); // VR 裡人不一定站在 Pawn 原點
+	URestaurantPlayerInputComponent* Input = NewObject<URestaurantPlayerInputComponent>(Player); // 不註冊，只測移動
+
+	auto MovedFrom = [&](const FVector& Start, FVector2D Stick, float Seconds)
+	{
+		Player->SetActorLocation(Start);
+		Input->SmoothMove(Stick, Seconds);
+		return Player->GetActorLocation() - Start;
+	};
+
+	const float Speed = Input->MoveSpeed;
+	TestTrue(TEXT("沒推不動"), MovedFrom(FVector::ZeroVector, FVector2D(0.f, 0.f), 0.1f).IsZero());
+	TestTrue(TEXT("死區內不動（飄移）"), MovedFrom(FVector::ZeroVector, FVector2D(0.1f, 0.1f), 0.1f).IsZero());
+	TestTrue(TEXT("往前推到底：往前走 MoveSpeed"), MovedFrom(FVector::ZeroVector, FVector2D(0.f, 1.f), 0.1f).Equals(FVector(Speed * 0.1f, 0.f, 0.f), 0.1f));
+	TestTrue(TEXT("往後推：後退"), MovedFrom(FVector::ZeroVector, FVector2D(0.f, -1.f), 0.1f).Equals(FVector(-Speed * 0.1f, 0.f, 0.f), 0.1f));
+	TestTrue(TEXT("往右推：往右橫移，不轉向"), MovedFrom(FVector::ZeroVector, FVector2D(1.f, 0.f), 0.1f).Equals(FVector(0.f, Speed * 0.1f, 0.f), 0.1f));
+	const double Half = MovedFrom(FVector::ZeroVector, FVector2D(0.f, 0.6f), 0.1f).Size();
+	TestTrue(TEXT("推一半走比較慢"), Half > 0.0 && Half < Speed * 0.1f * 0.75f);
+	TestEqual(TEXT("斜推不會比較快"), MovedFrom(FVector::ZeroVector, FVector2D(1.f, 1.f), 0.1f).Size(), static_cast<double>(Speed * 0.1f), 0.1);
+
+	Camera->SetRelativeRotation(FRotator(-50.f, 90.f, 0.f)); // 低頭看櫃台、頭往右轉 90 度
+	TestTrue(TEXT("往頭看的方向走，低頭不會往地板走也不會變慢"), MovedFrom(FVector::ZeroVector, FVector2D(0.f, 1.f), 0.1f).Equals(FVector(0.f, Speed * 0.1f, 0.f), 0.1f));
+	Camera->SetRelativeRotation(FRotator::ZeroRotator);
+
+	// 櫃台：頭在 x = 50，櫃台前緣在 x = 100（身體半徑 25）
+	AlexCoreTests::SpawnBox(W.World, AActor::StaticClass(), FVector(150.f, 30.f, 45.f), FVector(1.f, 4.f, 0.9f), ECC_WorldStatic);
+	Player->SetActorLocation(FVector::ZeroVector);
+	for (int32 Frame = 0; Frame < 100; ++Frame)
+	{
+		Input->SmoothMove(FVector2D(0.f, 1.f), 0.011f);
+	}
+	TestTrue(FString::Printf(TEXT("被櫃台擋住（走了 %.1f cm，最多 25）"), Player->GetActorLocation().X), Player->GetActorLocation().X > 15.f && Player->GetActorLocation().X <= 25.1f);
+	const double YBefore = Player->GetActorLocation().Y;
+	Input->SmoothMove(FVector2D(1.f, 1.f), 0.05f);
+	TestTrue(TEXT("斜著推會沿著櫃台滑"), Player->GetActorLocation().Y > YBefore + 1.0);
+
+	// 真的探身到櫃台上（身體已經重疊）：不能再往裡走，但可以退出來
+	TestTrue(TEXT("探進櫃台時不能再往前"), MovedFrom(FVector(35.f, 0.f, 0.f), FVector2D(0.f, 1.f), 0.011f).X <= 0.0);
+	TestTrue(TEXT("探進櫃台時可以後退，不會卡住"), MovedFrom(FVector(35.f, 0.f, 0.f), FVector2D(0.f, -1.f), 0.011f).X < 0.0);
+	return true;
+}
+
+// #60：手已經在客人身上再揮也要算；走路的速度不能算成出拳
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAlexTestPunch, "Restaurant.Alex.Punch.SwingInsideTarget",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
+
+bool FAlexTestPunch::RunTest(const FString& Parameters)
+{
+	AlexCoreTests::FAlexTestWorld W;
+	AActor* Target = AlexCoreTests::SpawnBox(W.World, APawn::StaticClass(), FVector(100.f, 0.f, 100.f), FVector(0.6f), ECC_Pawn); // x 70～130
+	AActor* Player = W.World->SpawnActor<AActor>();
+	USceneComponent* Root = NewObject<USceneComponent>(Player, TEXT("Root"));
+	Player->SetRootComponent(Root);
+	Root->RegisterComponent();
+	URestaurantPunchComponent* Fist = NewObject<URestaurantPunchComponent>(Player, TEXT("Fist"));
+	Fist->SetupAttachment(Root);
+	Fist->SetRelativeLocation(FVector(0.f, 0.f, 100.f));
+	Fist->RegisterComponent();
+
+	constexpr float Frame = 0.02f;
+	auto HitTime = [Fist, Target]() { return Fist->GetLastHitTime(Target); };
+	auto Tick = [&W]() { W.Wrapper.TickTestWorld(Frame); };
+	Tick();
+	Tick();
+
+	// 慢慢把手伸進去（50 cm/s）：不算出拳
+	for (float X = 0.f; X <= 90.f; X += 1.f)
+	{
+		Fist->SetRelativeLocation(FVector(X, 0.f, 100.f));
+		Tick();
+	}
+	TestTrue(TEXT("慢慢伸進去不算出拳"), HitTime() < 0.0);
+
+	// 手已經在身體裡面，直接揮（15 cm / 0.02 秒 = 750 cm/s）
+	Fist->SetRelativeLocation(FVector(105.f, 0.f, 100.f));
+	Tick();
+	const double First = HitTime();
+	TestTrue(TEXT("手已經在身上再揮：打到"), First >= 0.0);
+	Fist->SetRelativeLocation(FVector(90.f, 0.f, 100.f));
+	Tick();
+	TestEqual(TEXT("冷卻時間內不會連續扣血"), HitTime(), First);
+	for (int32 Index = 0; Index < 25; ++Index)
+	{
+		Tick(); // 手停著 0.5 秒
+	}
+	TestEqual(TEXT("手停在身上不會扣血"), HitTime(), First);
+	Fist->SetRelativeLocation(FVector(105.f, 0.f, 100.f));
+	Tick();
+	const double Second = HitTime();
+	TestTrue(TEXT("冷卻後再揮一次：再打到"), Second > First);
+
+	// 手不動，整個人走過去（蘑菇頭移動 400 cm/s）：不算出拳
+	Player->SetActorLocation(FVector(-200.f, 0.f, 0.f));
+	for (int32 Index = 0; Index < 25; ++Index)
+	{
+		Tick();
+	}
+	for (float X = -200.f; X <= 0.f; X += 8.f)
+	{
+		Player->SetActorLocation(FVector(X, 0.f, 0.f));
+		Tick();
+	}
+	TestTrue(TEXT("走路時手速是 0"), Fist->GetHandSpeed() < 1.f);
+	TestEqual(TEXT("走路把手撞上客人不算出拳"), HitTime(), Second);
+
+	// 一幀揮過整個人（掉幀時）也要算
+	for (int32 Index = 0; Index < 25; ++Index)
+	{
+		Tick();
+	}
+	Fist->SetRelativeLocation(FVector(100.f, -100.f, 100.f));
+	Tick();
+	for (int32 Index = 0; Index < 25; ++Index)
+	{
+		Tick();
+	}
+	const double Third = HitTime();
+	Fist->SetRelativeLocation(FVector(100.f, 100.f, 100.f));
+	Tick();
+	TestTrue(TEXT("一幀揮穿過去也打到"), HitTime() > Third);
 	return true;
 }
 

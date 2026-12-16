@@ -6,12 +6,15 @@
 //
 // Vive 手把（#19，PLAN 6.1）：
 //   右扳機 = 互動、右握把 = 下一格、左握把 = 上一格、左 Menu = 暫停、右 Menu = 看配方、
-//   左觸控板按下左／右 = 快速轉向（這個元件處理）、右觸控板按下 = 瞬移（模板 IA_Move，在 IMC_RestaurantVR）
+//   左觸控板按下左／右 = 快速轉向、按住上／下 = 往那個方向走（這個元件處理）、右觸控板按下 = 瞬移（模板 IA_Move，在 IMC_RestaurantVR）
 //
-// 蘑菇頭＋ABXY 手把（Vive Focus 3／Cosmos，#19）：UE 內建 OpenXR 沒有這兩支的按鍵，
-// 所以用 OculusTouch_*（同樣是蘑菇頭＋ABXY）讓執行環境對應過去，另外也加了 ValveIndex_*：
-//   右扳機 = 互動、右握把 = 下一格、左握把 = 上一格、左 Menu = 暫停、B = 看配方、
-//   左蘑菇頭左／右 = 快速轉向（IA_Restaurant_TurnStick，這個元件處理）、右蘑菇頭往前推→放開 = 瞬移（IA_Move）
+// 蘑菇頭＋ABXY 手把（Vive Focus 3／Cosmos，#19、#60）：Focus 3／Cosmos 的按鍵由 Plugins/RestaurantXRControllers 註冊，
+// 執行環境不支援時用 OculusTouch_*（同樣是蘑菇頭＋ABXY）對應過去，另外也加了 ValveIndex_*：
+//   右扳機 = 互動、左 Menu = 暫停、B = 看配方、
+//   左蘑菇頭 = 平滑移動（像 WASD，方向照頭看的方向）、X／Y = 往左／往右轉 45°（Index 沒有 X／Y：左 A／右 A）、
+//   右蘑菇頭左／右 = 物品欄上一格／下一格、右蘑菇頭往前推→放開 = 瞬移（IA_Move）、握把 = 沒有用到（留給 #31 用手抓）
+//
+// 蘑菇頭的動作都用 Axis1D，一個軸一個 IA：OpenXR 會把 Axis2D 的 IA 宣告成向量，綁不到 thumbstick/x、thumbstick/y。
 // 實際用了哪個 interaction profile 會寫在 log：「RestaurantPlayerInput: left/right controller profile ...」
 
 #pragma once
@@ -70,17 +73,52 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
 	TSoftObjectPtr<UInputAction> TurnAxisActionAsset;
 
-	/** 快速轉向：蘑菇頭左右（Axis1D，-1 左 ～ 1 右）。推過 TurnStickThreshold 轉一次，回到中間才能再轉。沒有這個資源也能玩（只是不能用蘑菇頭轉） */
+	/** 觸控板上下位置（Axis1D，-1 下 ～ 1 上）：初代 Vive 按住觸控板上／下時走路 */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
-	TSoftObjectPtr<UInputAction> TurnStickActionAsset;
+	TSoftObjectPtr<UInputAction> TrackpadYActionAsset;
 
-	/** 蘑菇頭推多遠才轉（0～1） */
+	/** 往左轉一次（Boolean，左手 X） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	TSoftObjectPtr<UInputAction> TurnLeftActionAsset;
+
+	/** 往右轉一次（Boolean，左手 Y） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	TSoftObjectPtr<UInputAction> TurnRightActionAsset;
+
+	/** 平滑移動：左蘑菇頭前後（Axis1D，-1 後 ～ 1 前） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	TSoftObjectPtr<UInputAction> MoveForwardActionAsset;
+
+	/** 平滑移動：左蘑菇頭左右（Axis1D，-1 左 ～ 1 右） */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	TSoftObjectPtr<UInputAction> MoveRightActionAsset;
+
+	/** 換物品欄：右蘑菇頭左右（Axis1D）。推過 SlotStickThreshold 換一格，回到中間才能再換 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input")
+	TSoftObjectPtr<UInputAction> SlotStickActionAsset;
+
+	/** 平滑移動：蘑菇頭推到底的速度（公分/秒），推一半就走慢一點 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Restaurant|Input", meta = (ClampMin = "0"))
+	float MoveSpeed = 200.f;
+
+	/** 平滑移動：蘑菇頭推不到這麼多不動（0～1），避免放著時飄移 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "0", ClampMax = "0.9"))
+	float MoveDeadZone = 0.2f;
+
+	/** 平滑移動：身體的半徑（公分），撞到櫃台、牆、客人會停下來或沿著滑 */
+	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "1"))
+	float MoveBodyRadius = 25.f;
+
+	/**
+	 * 右蘑菇頭往旁邊推多遠才換一格（0～1）。
+	 * 同一支蘑菇頭往前推是瞬移（IMC_RestaurantVR 的門檻約 0.68），兩個門檻這樣配斜推時才不會同時觸發。
+	 */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "0.1", ClampMax = "1"))
-	float TurnStickThreshold = 0.7f;
+	float SlotStickThreshold = 0.75f;
 
-	/** 蘑菇頭回到多中間才能再轉一次（0～1，要比 TurnStickThreshold 小） */
+	/** 右蘑菇頭回到多中間才能再換一格（0～1，要比 SlotStickThreshold 小） */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "0", ClampMax = "1"))
-	float TurnStickResetThreshold = 0.3f;
+	float SlotStickResetThreshold = 0.3f;
 
 	/** 快速轉向一次轉幾度（模板也是 45） */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "1", ClampMax = "180"))
@@ -115,11 +153,27 @@ public:
 	void SnapTurn(float Degrees);
 
 	/**
-	 * 蘑菇頭左右推的值（每次輸入更新時呼叫）要轉幾度：推過門檻且已回過中間 → 轉一次；回到中間 → 下次可以再轉。
-	 * 不轉回傳 0。藍圖／測試也可以直接呼叫。
+	 * 平滑移動一步。Input：X = 右、Y = 前（-1～1，會套用 MoveDeadZone），方向照頭（相機）看的方向。
+	 * 撞到東西會停下來或沿著滑。有移動回傳 true。按鍵每幀會呼叫，藍圖／測試也可以直接呼叫。
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Restaurant|Input")
-	float UpdateTurnStick(float StickX);
+	bool SmoothMove(FVector2D Input, float DeltaTime);
+
+	/**
+	 * 把 Owner 水平移動 Delta，用一個膠囊（腳到腰，中心在 Feet 上方）檢查碰撞，斜著撞會沿著牆滑。有移動回傳 true。
+	 * 電腦測試模式的 WASD 也用這個。
+	 */
+	static bool MoveWithCollision(AActor* Owner, const FVector& Feet, const FVector& Delta, float BodyRadius);
+
+	/**
+	 * 右蘑菇頭左右推的值（每次輸入更新時呼叫）：推過門檻且已回過中間 → 回傳 1（下一格）或 -1（上一格），其他回傳 0。
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Input")
+	int32 UpdateSlotStick(float StickX);
+
+	/** 初代 Vive：觸控板按在這個位置是不是要走路（按在上／下側）。按在左／右側是轉向，中間不動 */
+	UFUNCTION(BlueprintPure, Category = "Restaurant|Input")
+	bool IsTrackpadMovePress(FVector2D Trackpad) const;
 
 	/** 觸控板按下時的位置要轉幾度：中間（小於門檻）回傳 0 */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Input")
@@ -136,6 +190,7 @@ public:
 protected:
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
 
 private:
 	UFUNCTION()
@@ -153,8 +208,14 @@ private:
 	void OnMenu(const FInputActionValue& Value);
 	void OnRecipe(const FInputActionValue& Value);
 	void OnTurnPress(const FInputActionValue& Value);
-	void OnTurnStick(const FInputActionValue& Value);
-	void OnTurnStickReleased(const FInputActionValue& Value);
+	void OnTurnReleased(const FInputActionValue& Value);
+	void OnTurnLeft(const FInputActionValue& Value);
+	void OnTurnRight(const FInputActionValue& Value);
+	void OnSlotStick(const FInputActionValue& Value);
+	void OnSlotStickReleased(const FInputActionValue& Value);
+
+	/** 讀一個 Axis1D 動作現在的值；動作沒載入回傳 0 */
+	float GetAxisValue(const UInputAction* Action) const;
 
 	/** 記錄頭盔、OpenXR 執行環境和左右手把的 interaction profile（換了才再記一次），方便看實機用了哪組按鍵 */
 	void LogXRDevices();
@@ -187,7 +248,22 @@ private:
 	TObjectPtr<UInputAction> TurnAxisAction;
 
 	UPROPERTY(Transient)
-	TObjectPtr<UInputAction> TurnStickAction;
+	TObjectPtr<UInputAction> TrackpadYAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> TurnLeftAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> TurnRightAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> MoveForwardAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> MoveRightAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> SlotStickAction;
 
 	UPROPERTY(Transient)
 	TObjectPtr<UEnhancedInputComponent> InputComp;
@@ -200,8 +276,11 @@ private:
 	FTimerHandle VRStartupTimer;
 	float VRStartupElapsed = 0.f;
 
-	/** 蘑菇頭轉向：已經轉過、等回到中間 */
-	bool bTurnStickLatched = false;
+	/** 右蘑菇頭換格：已經換過、等回到中間 */
+	bool bSlotStickLatched = false;
+
+	/** 初代 Vive：正按住觸控板上／下側走路 */
+	bool bTrackpadMoving = false;
 
 	FTimerHandle XRDeviceLogTimer;
 	float XRDeviceLogElapsed = 0.f;
