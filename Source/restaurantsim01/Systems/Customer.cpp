@@ -405,6 +405,33 @@ float ACustomer::GetPatienceRatio() const
 	return Total > 0.f ? FMath::Clamp(GetRemainingPatience() / Total, 0.f, 1.f) : 0.f;
 }
 
+void ACustomer::ScalePatience(float Factor)
+{
+	FTimerManager& Timers = GetWorldTimerManager();
+	if (bLeaving || bDead || !Timers.IsTimerActive(MoodTimer))
+	{
+		return; // 沒在倒數（剛入座還沒點餐、正在吃）或已經要走了：耐心不變
+	}
+
+	const float Before = GetRemainingPatience();
+	const float After = Before * FMath::Max(Factor, 0.f);
+	RestaurantDebug::Print(FString::Printf(TEXT("%s patience x%.2f: %.1f -> %.1f s"), *GetName(), Factor, Before, After), FColor::Orange);
+
+	if (After <= KINDA_SMALL_NUMBER)
+	{
+		SetMood(ECustomerMood::Red); // 紅燈離開，跟耐心用完一樣
+		return;
+	}
+
+	const ECustomerMood NewMood = After > YellowDuration ? ECustomerMood::Green : ECustomerMood::Yellow;
+	if (NewMood != Mood)
+	{
+		SetMood(NewMood); // 燈號有變才廣播（同燈號再廣播會重播 kuoyc 的不耐煩音效）
+	}
+	const float MoodTime = NewMood == ECustomerMood::Green ? After - YellowDuration : After;
+	Timers.SetTimer(MoodTimer, this, &ACustomer::OnMoodTimerElapsed, MoodTime, false);
+}
+
 void ACustomer::OnMoodTimerElapsed()
 {
 	if (Mood == ECustomerMood::Green)
