@@ -32,12 +32,12 @@ namespace FoodThrowTests
 	using E = ERestaurantItem;
 
 	/** 測試用的世界（跟 ian 的 CustomerSystemTests 同樣寫法）：用 C++ 的 ARestaurantGameMode，角色才會受傷（APawn::ShouldTakeDamage） */
-	struct FTestWorld
+	struct FThrowTestWorld
 	{
 		FTestWorldWrapper Wrapper;
 		UWorld* World = nullptr;
 
-		FTestWorld()
+		FThrowTestWorld()
 		{
 			Wrapper.CreateTestWorld(EWorldType::Game);
 			World = Wrapper.GetTestWorld();
@@ -45,7 +45,7 @@ namespace FoodThrowTests
 			Wrapper.BeginPlayInTestWorld();
 		}
 
-		~FTestWorld()
+		~FThrowTestWorld()
 		{
 			Wrapper.DestroyTestWorld(false);
 		}
@@ -60,20 +60,20 @@ namespace FoodThrowTests
 	};
 
 	template <typename T>
-	T* SpawnBlueprint(FTestWorld& W, const TCHAR* AssetPath, const FVector& Loc = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator)
+	T* SpawnBlueprint(FThrowTestWorld& W, const TCHAR* AssetPath, const FVector& Loc = FVector::ZeroVector, const FRotator& Rot = FRotator::ZeroRotator)
 	{
 		const FString ClassPath = FString::Printf(TEXT("%s.%s_C"), AssetPath, *FPaths::GetBaseFilename(AssetPath));
 		UClass* Class = LoadClass<T>(nullptr, *ClassPath);
 		return Class ? W.World->SpawnActor<T>(Class, Loc, Rot) : nullptr;
 	}
 
-	ACustomer* SpawnCustomer(FTestWorld& W, const FVector& Loc)
+	ACustomer* SpawnCustomer(FThrowTestWorld& W, const FVector& Loc)
 	{
 		return W.World->SpawnActor<ACustomer>(Loc, FRotator(0.f, 180.f, 0.f));
 	}
 
 	/** 測試用玩家：只有物品欄，放 Items、選第 0 格 */
-	APawn* SpawnPlayer(FTestWorld& W, std::initializer_list<E> Items)
+	APawn* SpawnPlayer(FThrowTestWorld& W, std::initializer_list<E> Items)
 	{
 		APawn* Pawn = W.World->SpawnActor<APawn>(FVector::ZeroVector, FRotator::ZeroRotator);
 		URestaurantInventoryComponent* Inventory = NewObject<URestaurantInventoryComponent>(Pawn);
@@ -119,16 +119,16 @@ using namespace FoodThrowTests;
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowRulesTest, "Restaurant.Neil.FoodThrow.Rules", NEIL_FT_FLAGS)
 bool FNeilFoodThrowRulesTest::RunTest(const FString& Parameters)
 {
-	for (const E Item : { E::Egg, E::Rice, E::Meat, E::Sauce })
+	for (const E Item : { E::Egg, E::Rice, E::Meat, E::Sauce, E::Coffee })
 	{
 		TestTrue(FString::Printf(TEXT("throwable %d"), (int32)Item), FFoodThrowRules::IsThrowable(Item));
 	}
-	for (const E Item : { E::None, E::Scallion, E::Vegetable, E::Coffee, E::ChoppedScallion, E::WashedVegetable, E::EggFriedRice, E::CleaningTool })
+	for (const E Item : { E::None, E::Scallion, E::Vegetable, E::ChoppedScallion, E::WashedVegetable, E::EggFriedRice, E::CleaningTool })
 	{
 		TestFalse(FString::Printf(TEXT("not throwable %d"), (int32)Item), FFoodThrowRules::IsThrowable(Item));
 	}
 
-	FTestWorld W;
+	FThrowTestWorld W;
 	ACustomer* A = SpawnCustomer(W, FVector(300.f, 0.f, 0.f));
 	ACustomer* B = SpawnCustomer(W, FVector(300.f, 200.f, 0.f));
 	AActor* Other = W.World->SpawnActor<AActor>();
@@ -169,11 +169,11 @@ bool FNeilFoodThrowThrowTest::RunTest(const FString& Parameters)
 {
 	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
 	if (!TestNotNull(TEXT("config"), Config)) return false;
-	for (const E Item : { E::Egg, E::Rice, E::Meat, E::Sauce })
+	for (const E Item : { E::Egg, E::Rice, E::Meat, E::Sauce, E::Coffee })
 	{
 		TestNotNull(FString::Printf(TEXT("style for %d"), (int32)Item), Config->FindStyle(Item));
 	}
-	for (const E Item : { E::Scallion, E::Vegetable, E::Coffee })
+	for (const E Item : { E::Scallion, E::Vegetable })
 	{
 		TestNull(FString::Printf(TEXT("no style for %d"), (int32)Item), Config->FindStyle(Item));
 	}
@@ -187,10 +187,25 @@ bool FNeilFoodThrowThrowTest::RunTest(const FString& Parameters)
 		TestTrue(TEXT("meat bounces off"), Meat->bBounceOff);
 	}
 	TestEqual(TEXT("cooldown 0.3"), Config->Cooldown, 0.3f);
-	TestEqual(TEXT("VR prompt"), Config->PromptVR.ToString(), FString(TEXT("按下扳機砸下去")));
-	TestEqual(TEXT("desktop prompt"), Config->PromptDesktop.ToString(), FString(TEXT("按 E 砸下去")));
+	TestEqual(TEXT("VR prompt"), Config->PromptVR.ToString(), FString(TEXT("按左扳機砸下去")));
+	TestEqual(TEXT("desktop prompt"), Config->PromptDesktop.ToString(), FString(TEXT("按 F 砸下去")));
+	TestEqual(TEXT("VR splash prompt"), Config->PromptSplashVR.ToString(), FString(TEXT("按左扳機潑下去")));
+	TestEqual(TEXT("desktop splash prompt"), Config->PromptSplashDesktop.ToString(), FString(TEXT("按 F 潑下去")));
+	TestEqual(TEXT("hit damage 50"), Config->HitDamage, 50.f);
+	TestEqual(TEXT("patience halves"), Config->PatienceScale, 0.5f);
+	if (const FFoodThrowStyle* Coffee = Config->FindStyle(E::Coffee))
+	{
+		TestTrue(TEXT("coffee is splashed"), Coffee->bSplash);
+		TestEqual(TEXT("coffee leaves a coffee splash"), Coffee->SplatKind, EFoodSplatKind::CoffeeSplash);
+		for (const E Item : { E::Egg, E::Rice, E::Meat, E::Sauce })
+		{
+			TestFalse(TEXT("only coffee is splashed"), Config->FindStyle(Item) && Config->FindStyle(Item)->bSplash);
+		}
+	}
+	// 咖啡的樣子在 C++ 預設值裡；DA_FoodThrow 存檔時還沒有咖啡，也要找得到
+	TestNotNull(TEXT("coffee style even if the DA lacks it"), GetDefault<UFoodThrowConfig>()->FindStyle(E::Coffee));
 
-	FTestWorld W;
+	FThrowTestWorld W;
 	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
 	if (!TestNotNull(TEXT("subsystem exists in game worlds"), Throw)) return false;
 	APawn* Pawn = SpawnPlayer(W, { E::Egg, E::Egg });
@@ -234,7 +249,7 @@ bool FNeilFoodThrowThrowTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowFlightTest, "Restaurant.Neil.FoodThrow.Flight", NEIL_FT_FLAGS)
 bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 {
-	FTestWorld W;
+	FThrowTestWorld W;
 	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
 	APawn* Pawn = SpawnPlayer(W, { E::Egg, E::Egg, E::Meat });
 	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
@@ -251,13 +266,13 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 		FVector::Dist(Face, Customer->HeadHitBox->GetComponentLocation()) > 10.f && FVector::Dist(Face, Customer->HeadHitBox->GetComponentLocation()) < 30.f && (Face - Customer->HeadHitBox->GetComponentLocation()).X < 0.f);
 	TestFalse(TEXT("666 hidden while flying"), Food->GetPopText()->IsVisible());
 
-	FTestWorld::TickActor(Food, Egg->FlightTime * 0.5f, 10);
+	FThrowTestWorld::TickActor(Food, Egg->FlightTime * 0.5f, 10);
 	TestFalse(TEXT("halfway: not hit yet"), Food->HasHit());
 	const FVector Mid = FMath::Lerp(Start, Food->GetAimPoint(), Food->GetFlightAlpha());
 	TestTrue(TEXT("halfway: above the straight line (arc)"), Food->GetActorLocation().Z > Mid.Z + Egg->ArcHeight * 0.5f);
 	TestTrue(TEXT("halfway: spinning"), !Food->GetActorRotation().Equals(FRotator::ZeroRotator, 5.f));
 
-	FTestWorld::TickActor(Food, Egg->FlightTime * 0.5f + 0.02f, 10);
+	FThrowTestWorld::TickActor(Food, Egg->FlightTime * 0.5f + 0.02f, 10);
 	TestTrue(TEXT("hit"), Food->HasHit());
 	TestTrue(TEXT("hit lands on the face"), FVector::Dist(Food->GetImpactLocation(), Face) < 5.f);
 	TestTrue(TEXT("666 shown"), Food->GetPopText()->IsVisible());
@@ -268,25 +283,25 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 		UFoodSplatComponent* Splat = Customer->FindComponentByClass<UFoodSplatComponent>();
 		TestTrue(TEXT("egg left a splat on the face"), Splat && Splat->GetSplatCount() == 1 && Splat->GetSplatKind(0) == Egg->SplatKind);
 	}
-	TestEqual(TEXT("customer health unchanged"), Customer->GetHealth(), Health);
-	TestFalse(TEXT("customer not leaving"), Customer->IsLeaving());
+	TestEqual(TEXT("hit costs 50 health"), Customer->GetHealth(), Health - 50.f);
+	TestFalse(TEXT("one hit does not knock out"), Customer->IsDead());
 
 	TWeakObjectPtr<AThrownFood> Weak = Food;
-	FTestWorld::TickActor(Food, 1.3f, 20);
+	FThrowTestWorld::TickActor(Food, 1.3f, 20);
 	TestFalse(TEXT("cleaned up after 1.3 s"), Weak.IsValid() && !Weak->IsActorBeingDestroyed());
 
 	// 飛到一半客人消失：飛到最後的位置，不當機
 	Throw->Tick(1.f);
 	AThrownFood* Second = Throw->ThrowAt(Pawn, Customer);
 	if (!TestNotNull(TEXT("second egg"), Second)) return false;
-	FTestWorld::TickActor(Second, Egg->FlightTime * 0.5f, 5);
+	FThrowTestWorld::TickActor(Second, Egg->FlightTime * 0.5f, 5);
 	const FVector LastAim = Second->GetAimPoint();
 	Customer->Destroy();
-	FTestWorld::TickActor(Second, Egg->FlightTime * 0.5f + 0.02f, 5);
+	FThrowTestWorld::TickActor(Second, Egg->FlightTime * 0.5f + 0.02f, 5);
 	TestTrue(TEXT("target gone: still hits"), Second->HasHit());
 	TestTrue(TEXT("target gone: lands at last aim"), FVector::Dist(Second->GetImpactLocation(), LastAim) < 5.f);
 	TWeakObjectPtr<AThrownFood> WeakSecond = Second;
-	FTestWorld::TickActor(Second, 1.3f, 20);
+	FThrowTestWorld::TickActor(Second, 1.3f, 20);
 	TestFalse(TEXT("target gone: cleaned up"), WeakSecond.IsValid() && !WeakSecond->IsActorBeingDestroyed());
 
 	// 肉：砸中後彈開
@@ -296,11 +311,11 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 	AThrownFood* Meat = Throw->ThrowAt(Pawn, Other);
 	if (!TestNotNull(TEXT("meat thrown"), Meat)) return false;
 	const FFoodThrowStyle* MeatStyle = UFoodThrowConfig::Get()->FindStyle(E::Meat);
-	FTestWorld::TickActor(Meat, MeatStyle->FlightTime + 0.02f, 10);
+	FThrowTestWorld::TickActor(Meat, MeatStyle->FlightTime + 0.02f, 10);
 	TestTrue(TEXT("meat hit"), Meat->HasHit());
 	TestTrue(TEXT("meat still visible (bounces)"), Meat->GetMesh()->IsVisible());
 	const FVector HitAt = Meat->GetImpactLocation();
-	FTestWorld::TickActor(Meat, 0.3f, 6);
+	FThrowTestWorld::TickActor(Meat, 0.3f, 6);
 	TestTrue(TEXT("meat bounced back toward the thrower"), Meat->GetActorLocation().X < HitAt.X - 10.f);
 	return true;
 }
@@ -309,7 +324,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowSplatTest, "Restaurant.Neil.FoodT
 bool FNeilFoodThrowSplatTest::RunTest(const FString& Parameters)
 {
 	using K = EFoodSplatKind;
-	FTestWorld W;
+	FThrowTestWorld W;
 	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
 	if (!Customer) return false;
 	UFoodSplatComponent* Splat = UFoodSplatComponent::FindOrAdd(Customer);
@@ -317,7 +332,7 @@ bool FNeilFoodThrowSplatTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("FindOrAdd returns the same one"), UFoodSplatComponent::FindOrAdd(Customer), Splat);
 
 	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
-	for (const K Kind : { K::EggFace, K::RiceCoat, K::Handprint, K::SauceDrip })
+	for (const K Kind : { K::CoffeeSplash, K::EggFace, K::RiceCoat, K::Handprint, K::SauceDrip })
 	{
 		Splat->AddSplat(Kind);
 		const int32 Last = Splat->GetSplatCount() - 1;
@@ -355,7 +370,7 @@ bool FNeilFoodThrowSplatTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowPromptTest, "Restaurant.Neil.FoodThrow.Prompt", NEIL_FT_FLAGS)
 bool FNeilFoodThrowPromptTest::RunTest(const FString& Parameters)
 {
-	FTestWorld W;
+	FThrowTestWorld W;
 	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
 	APawn* Pawn = SpawnPlayer(W, { E::Egg, E::EggFriedRice });
 	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
@@ -373,6 +388,13 @@ bool FNeilFoodThrowPromptTest::RunTest(const FString& Parameters)
 
 	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
 	TestEqual(TEXT("VR text"), Prompt->GetShownText().ToString(), Config->PromptVR.ToString());
+	{
+		APawn* Barista = SpawnPlayer(W, { E::Coffee });
+		Throw->UpdatePromptFrom(Barista, nullptr, Customer, Eye, true);
+		TestEqual(TEXT("coffee: VR splash text"), Prompt->GetShownText().ToString(), Config->PromptSplashVR.ToString());
+		Throw->UpdatePromptFrom(Barista, nullptr, Customer, Eye, false);
+		TestEqual(TEXT("coffee: desktop splash text"), Prompt->GetShownText().ToString(), Config->PromptSplashDesktop.ToString());
+	}
 
 	// 換成做好的菜：同一幀就藏起來
 	Pawn->FindComponentByClass<URestaurantInventoryComponent>()->SetSelectedSlot(1);
@@ -408,13 +430,51 @@ bool FNeilFoodThrowPromptTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowCoffeeTest, "Restaurant.Neil.FoodThrow.Coffee", NEIL_FT_FLAGS)
+bool FNeilFoodThrowCoffeeTest::RunTest(const FString& Parameters)
+{
+	FThrowTestWorld W;
+	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
+	APawn* Pawn = SpawnPlayer(W, { E::Coffee });
+	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	const FFoodThrowStyle* Style = UFoodThrowConfig::Get()->FindStyle(E::Coffee);
+	if (!Throw || !Customer || !TestNotNull(TEXT("coffee style"), Style)) return false;
+	const float Health = Customer->GetHealth();
+
+	TestEqual(TEXT("coffee: target"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
+	AThrownFood* Splash = Throw->ThrowAt(Pawn, Customer);
+	if (!TestNotNull(TEXT("coffee splashed"), Splash)) return false;
+	TestEqual(TEXT("cup used up"), CountItem(Pawn, E::Coffee), 0);
+	TestTrue(TEXT("flies as liquid, not the cup"), Splash->GetMesh()->GetStaticMesh() && Splash->GetMesh()->GetStaticMesh()->GetName() == TEXT("Sphere"));
+	FThrowTestWorld::TickActor(Splash, Style->FlightTime * 0.5f, 10);
+	TestTrue(TEXT("liquid trail while flying"), Splash->GetBurstLiveCount() > 0);
+	FThrowTestWorld::TickActor(Splash, Style->FlightTime * 0.5f + 0.02f, 10);
+	TestTrue(TEXT("coffee hit"), Splash->HasHit());
+	TestFalse(TEXT("liquid gone after the hit"), Splash->GetMesh()->IsVisible());
+	UFoodSplatComponent* Splat = Customer->FindComponentByClass<UFoodSplatComponent>();
+	TestTrue(TEXT("coffee splash on the face"), Splat && Splat->GetSplatCount() == 1 && Splat->GetSplatKind(0) == EFoodSplatKind::CoffeeSplash);
+	TestEqual(TEXT("coffee costs 50 health"), Customer->GetHealth(), Health - 50.f);
+	TestTrue(TEXT("666 shown"), Splash->GetPopText()->IsVisible());
+
+	// 第二下打倒；倒下的客人不能再當目標
+	Throw->Tick(1.f);
+	APawn* Second = SpawnPlayer(W, { E::Egg });
+	AThrownFood* Egg = Throw->ThrowAt(Second, Customer);
+	if (!TestNotNull(TEXT("second throw"), Egg)) return false;
+	FThrowTestWorld::TickActor(Egg, 0.6f, 12);
+	TestTrue(TEXT("two hits knock out"), Customer->IsDead());
+	Throw->Tick(1.f);
+	TestNull(TEXT("knocked out: no target"), Throw->GetThrowTargetFrom(SpawnPlayer(W, { E::Egg }), nullptr, Customer, Eye));
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowDemoTest, "Restaurant.Neil.FoodThrow.Demo", NEIL_FT_FLAGS)
 bool FNeilFoodThrowDemoTest::RunTest(const FString& Parameters)
 {
 	TestEqual(TEXT("demo is off by default"), GetDefault<UFoodThrowConfig>()->DemoInterval, 0.f);
 	TestEqual(TEXT("demo is off in DA_FoodThrow"), UFoodThrowConfig::Get()->DemoInterval, 0.f);
 
-	FTestWorld W;
+	FThrowTestWorld W;
 	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
 	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
 	if (!Throw || !Customer) return false;
@@ -423,8 +483,10 @@ bool FNeilFoodThrowDemoTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("demo item"), Food->GetItem(), E::Sauce);
 	TestTrue(TEXT("starts in front of the customer"),
 		FVector::DotProduct(Food->GetActorLocation() - Customer->GetActorLocation(), Customer->GetActorForwardVector()) > 150.f);
-	FTestWorld::TickActor(Food, 0.6f, 12);
+	const float DemoHealth = Customer->GetHealth();
+	FThrowTestWorld::TickActor(Food, 0.6f, 12);
 	TestTrue(TEXT("demo hits"), Food->HasHit());
+	TestEqual(TEXT("demo does not hurt"), Customer->GetHealth(), DemoHealth);
 	TestNull(TEXT("demo refuses scallion"), Throw->DemoThrow(E::Scallion, Customer));
 	return true;
 }

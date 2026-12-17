@@ -42,8 +42,8 @@ class RESTAURANTSIM01_API AFoodThrowPrompt : public AActor
 public:
 	AFoodThrowPrompt();
 
-	/** 顯示在客人頭旁邊（從玩家看過去的右邊），面向玩家 */
-	void ShowFor(const ACustomer* Customer, const FVector& ViewerLoc, bool bVR);
+	/** 顯示在客人頭旁邊（從玩家看過去的右邊），面向玩家。bSplash = 咖啡（「潑下去」） */
+	void ShowFor(const ACustomer* Customer, const FVector& ViewerLoc, bool bVR, bool bSplash);
 	void HideNow();
 	bool IsShowing() const { return bShowing; }
 	FText GetShownText() const { return ShownText; }

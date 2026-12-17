@@ -12,7 +12,7 @@ class UWorld;
 
 struct RESTAURANTSIM01_API FFoodThrowRules
 {
-	/** 只有蛋、飯、肉、醬能丟（蔥、菜有砧板／水槽互動；咖啡客人會點） */
+	/** 蛋、飯、肉、醬用丟的，咖啡用潑的（蔥、菜有砧板／水槽互動，不能丟） */
 	static bool IsThrowable(ERestaurantItem Item);
 
 	/** 雷射指的優先，其次是視線；元件會換成它的 Actor。被打倒的客人不算 */
@@ -23,4 +23,8 @@ struct RESTAURANTSIM01_API FFoodThrowRules
 
 	/** 世界裡任何一個合成台的正前方 */
 	static bool IsBlockedByAssembly(const UWorld* World, const FVector& ViewerLoc, float FrontDepth, float SideMargin);
+
+	/** 客人剩下的耐心乘上 Factor。呼叫 ian 的 UFUNCTION ACustomer::ScalePatience(float)（#63）；
+	 *  還沒有這個函式、或參數不是一個 float／double 就什麼都不做，回傳 false */
+	static bool ScalePatience(ACustomer* Customer, float Factor);
 };

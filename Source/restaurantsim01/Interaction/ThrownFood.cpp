@@ -3,6 +3,10 @@
 #include "Components/SphereComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
+#include "Engine/DamageEvents.h"
+#include "Engine/StaticMesh.h"
+#include "Interaction/FoodThrowRules.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Engine/World.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
@@ -21,7 +25,20 @@ namespace
 	constexpr float LifeAfterHit = 1.2f;    // 砸中後 666 和粒子演完就消失
 	constexpr float BounceLife = 1.f;       // 肉彈開後多久消失
 	constexpr float PopRise = 25.f;         // 666 往上飄幾公分
-	const FColor PopColor(255, 200, 26);    // 金黃
+	const FColor PopColor(255, 165, 0);     // 金黃（偏橘，打光後才不會變白）
+	constexpr float SplashSize = 9.f;       // 潑出去的那團咖啡（公分）
+	constexpr float TrailEvery = 0.025f;    // 水花多久噴一顆
+	constexpr int32 TrailPool = 12;
+
+	UStaticMesh* GetSphere()
+	{
+		static TWeakObjectPtr<UStaticMesh> Cached;
+		if (!Cached.IsValid())
+		{
+			Cached = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+		}
+		return Cached.Get();
+	}
 }
 
 AThrownFood::AThrownFood()
@@ -50,7 +67,7 @@ AThrownFood::AThrownFood()
 	PopText->SetVisibility(false);
 }
 
-AThrownFood* AThrownFood::Launch(UWorld* World, ERestaurantItem InItem, const FTransform& Start, ACustomer* InTarget, APawn* InThrower)
+AThrownFood* AThrownFood::Launch(UWorld* World, ERestaurantItem InItem, const FTransform& Start, ACustomer* InTarget, APawn* InThrower, bool bInHurts)
 {
 	const FFoodThrowStyle* InStyle = UFoodThrowConfig::Get()->FindStyle(InItem);
 	if (!World || !InStyle)
@@ -68,15 +85,39 @@ AThrownFood* AThrownFood::Launch(UWorld* World, ERestaurantItem InItem, const FT
 	Food->Style = *InStyle;
 	Food->Target = InTarget;
 	Food->Thrower = InThrower;
+	Food->bHurts = bInHurts;
 	Food->StartLocation = Start.GetLocation();
 	Food->StartRotation = Start.Rotator();
 	Food->AimPoint = GetFacePoint(InTarget);
-	UNeilItemVisuals::ApplyItemMesh(Food->Mesh, InItem, FoodSize);
+	if (InStyle->bSplash)
+	{
+		// 咖啡：杯子不飛出去，飛的是一團咖啡（往前拉長一點）
+		Food->Mesh->SetStaticMesh(GetSphere());
+		Food->Mesh->SetRelativeScale3D(FVector(1.4f, 1.f, 0.8f) * (SplashSize / 100.f));
+		if (UMaterialInterface* SplatMat = UFoodThrowConfig::Get()->SplatMaterial.LoadSynchronous())
+		{
+			UMaterialInstanceDynamic* MID = UMaterialInstanceDynamic::Create(SplatMat, Food);
+			MID->SetVectorParameterValue(TEXT("Color"), InStyle->BurstColor);
+			MID->SetScalarParameterValue(TEXT("Opacity"), 1.f);
+			Food->Mesh->SetMaterial(0, MID);
+		}
+		Food->SetActorRotation((Food->AimPoint - Food->StartLocation).Rotation());
+		Food->StartRotation = Food->GetActorRotation();
+	}
+	else
+	{
+		UNeilItemVisuals::ApplyItemMesh(Food->Mesh, InItem, FoodSize);
+	}
 
 	if (UMaterialInterface* BurstMat = UFoodThrowConfig::Get()->BurstMaterial.LoadSynchronous())
 	{
 		Food->Burst = UNeilBurstComponent::Create(Food, BurstMat, FMath::Max(InStyle->BurstCount, 1), TEXT("Burst"));
 		Food->Burst->SetColor(InStyle->BurstColor);
+		if (InStyle->bSplash)
+		{
+			Food->Trail = UNeilBurstComponent::Create(Food, BurstMat, TrailPool, TEXT("Trail"));
+			Food->Trail->SetColor(InStyle->BurstColor);
+		}
 	}
 	return Food;
 }
@@ -98,7 +139,7 @@ float AThrownFood::GetFlightAlpha() const
 
 int32 AThrownFood::GetBurstLiveCount() const
 {
-	return Burst ? Burst->GetLiveCount() : 0;
+	return (Burst ? Burst->GetLiveCount() : 0) + (Trail ? Trail->GetLiveCount() : 0);
 }
 
 void AThrownFood::Tick(float DeltaSeconds)
@@ -112,8 +153,25 @@ void AThrownFood::Tick(float DeltaSeconds)
 			AimPoint = GetFacePoint(Customer); // 客人會動（吃飯時頭往前傾），一路追著臉
 		}
 		const float A = GetFlightAlpha();
+		const FVector Prev = GetActorLocation();
 		const FVector Pos = FMath::Lerp(StartLocation, AimPoint, A) + FVector(0.f, 0.f, Style.ArcHeight * FMath::Sin(PI * A));
-		SetActorLocationAndRotation(Pos, StartRotation + Style.SpinPerSecond * Time);
+		if (Style.bSplash)
+		{
+			// 咖啡：順著飛的方向，後面一路掉水花
+			const FVector Dir = (Pos - Prev).GetSafeNormal();
+			SetActorLocationAndRotation(Pos, Dir.IsNearlyZero() ? GetActorRotation() : Dir.Rotation());
+			TrailTimer += DeltaSeconds;
+			while (Trail && TrailTimer >= TrailEvery)
+			{
+				TrailTimer -= TrailEvery;
+				Trail->Emit(Pos - Dir * 4.f, FMath::VRand() * 30.f - Dir * 40.f, FMath::FRandRange(2.f, 3.5f), 0.8f,
+					FMath::FRandRange(0.25f, 0.4f), 500.f, 1.f, 1.f);
+			}
+		}
+		else
+		{
+			SetActorLocationAndRotation(Pos, StartRotation + Style.SpinPerSecond * Time);
+		}
 		if (A >= 1.f)
 		{
 			Hit();
@@ -175,6 +233,7 @@ void AThrownFood::Hit()
 			Splat->AddSplat(Style.SplatKind);
 		}
 	}
+	HurtTarget();
 
 	if (Style.HitSound)
 	{
@@ -193,6 +252,26 @@ void AThrownFood::Hit()
 	PopBase = AimPoint + Right * 25.f + FVector(0.f, 0.f, 12.f);
 	PopText->SetVisibility(true);
 	UpdatePop(0.f);
+}
+
+void AThrownFood::HurtTarget()
+{
+	ACustomer* Customer = Target.Get();
+	if (!bHurts || !IsValid(Customer) || Customer->IsDead())
+	{
+		return;
+	}
+	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
+	// 先減耐心再扣血：扣血可能把客人打倒（打倒後就不用管耐心了）
+	if (Config->PatienceScale < 1.f)
+	{
+		FFoodThrowRules::ScalePatience(Customer, Config->PatienceScale);
+	}
+	if (Config->HitDamage > 0.f)
+	{
+		AController* ThrowerController = Thrower.IsValid() ? Thrower->GetController() : nullptr;
+		Customer->TakeDamage(Config->HitDamage, FDamageEvent(), ThrowerController, this);
+	}
 }
 
 void AThrownFood::UpdatePop(float DeltaSeconds)

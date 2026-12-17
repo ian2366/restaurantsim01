@@ -19,6 +19,8 @@
 #include "Interaction/ThrownFood.h"
 #include "Systems/Customer.h"
 
+const TCHAR* UFoodThrowSubsystem::ThrowActionPath = TEXT("/Game/Core/Input/IA_Restaurant_Throw.IA_Restaurant_Throw");
+
 bool UFoodThrowSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	const UWorld* World = Cast<UWorld>(Outer);
@@ -46,9 +48,14 @@ void UFoodThrowSubsystem::Tick(float DeltaTime)
 	{
 		return;
 	}
-	if (!BoundInput.IsValid() || BoundInput->GetOwner() != Pawn)
+	RebindTimer = FMath::Max(RebindTimer - DeltaTime, 0.f);
+	if ((!BoundInput.IsValid() || BoundInput->GetOwner() != Pawn) && RebindTimer <= 0.f)
 	{
 		BindTrigger(Pawn);
+		if (!BoundInput.IsValid())
+		{
+			RebindTimer = 2.f;
+		}
 	}
 	UpdatePrompt(Pawn);
 }
@@ -138,7 +145,7 @@ AThrownFood* UFoodThrowSubsystem::ThrowAt(APawn* Pawn, ACustomer* Target)
 		return nullptr;
 	}
 	CooldownLeft = UFoodThrowConfig::Get()->Cooldown;
-	return AThrownFood::Launch(GetWorld(), Item, Start, Target, Pawn);
+	return AThrownFood::Launch(GetWorld(), Item, Start, Target, Pawn, true);
 }
 
 namespace
@@ -155,7 +162,7 @@ AThrownFood* UFoodThrowSubsystem::DemoThrow(ERestaurantItem Item, ACustomer* Tar
 	{
 		return nullptr;
 	}
-	return AThrownFood::Launch(GetWorld(), Item, FTransform(DemoStart(Target)), Target, nullptr);
+	return AThrownFood::Launch(GetWorld(), Item, FTransform(DemoStart(Target)), Target, nullptr, false);
 }
 
 void UFoodThrowSubsystem::TickDemo(float DeltaTime)
@@ -187,14 +194,14 @@ void UFoodThrowSubsystem::TickDemo(float DeltaTime)
 		{
 			Prompt->HideNow();
 		}
-		static const ERestaurantItem Items[] = { ERestaurantItem::Egg, ERestaurantItem::Rice, ERestaurantItem::Meat, ERestaurantItem::Sauce };
+		static const ERestaurantItem Items[] = { ERestaurantItem::Egg, ERestaurantItem::Rice, ERestaurantItem::Meat, ERestaurantItem::Sauce, ERestaurantItem::Coffee };
 		DemoThrow(Items[DemoIndex++ % UE_ARRAY_COUNT(Items)], Target);
 	}
 	else if (DemoTimer >= Interval * 0.5f)
 	{
 		if (AFoodThrowPrompt* P = GetPrompt())
 		{
-			P->ShowFor(Target, DemoStart(Target), true);
+			P->ShowFor(Target, DemoStart(Target), true, false);
 		}
 	}
 }
@@ -220,10 +227,11 @@ void UFoodThrowSubsystem::BindTrigger(APawn* Pawn)
 	}
 	BoundInput = nullptr;
 
-	// 跟冰箱一樣：alex 的 RestaurantPlayerInput 建的 Enhanced Input 元件，同一個扳機動作多綁一個
-	static const TCHAR* ActionPath = TEXT("/Game/Core/Input/IA_Restaurant_Interact.IA_Restaurant_Interact");
-	UInputAction* Action = LoadObject<UInputAction>(nullptr, ActionPath);
-	if (!Action)
+	// 左扳機：alex 的 IA_Restaurant_Throw（#63）。綁在 alex 的 RestaurantPlayerInput 建的 Enhanced Input 元件上
+	// （認法跟冰箱一樣：有綁互動鍵的那個），不碰互動鍵本身
+	UInputAction* Throw = LoadObject<UInputAction>(nullptr, ThrowActionPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	const UInputAction* Interact = LoadObject<UInputAction>(nullptr, TEXT("/Game/Core/Input/IA_Restaurant_Interact.IA_Restaurant_Interact"), nullptr, LOAD_NoWarn | LOAD_Quiet);
+	if (!Throw || !Interact || !Pawn)
 	{
 		return;
 	}
@@ -231,11 +239,11 @@ void UFoodThrowSubsystem::BindTrigger(APawn* Pawn)
 	Pawn->GetComponents<UEnhancedInputComponent>(Inputs);
 	for (UEnhancedInputComponent* Input : Inputs)
 	{
-		const bool bHasInteract = Input->GetActionEventBindings().ContainsByPredicate(
-			[Action](const TUniquePtr<FEnhancedInputActionEventBinding>& Binding) { return Binding && Binding->GetAction() == Action; });
-		if (bHasInteract)
+		const bool bIsPlayerInput = Input->GetActionEventBindings().ContainsByPredicate(
+			[Interact](const TUniquePtr<FEnhancedInputActionEventBinding>& Binding) { return Binding && Binding->GetAction() == Interact; });
+		if (bIsPlayerInput)
 		{
-			TriggerHandle = Input->BindAction(Action, ETriggerEvent::Started, this, &UFoodThrowSubsystem::OnTriggerPressed).GetHandle();
+			TriggerHandle = Input->BindAction(Throw, ETriggerEvent::Started, this, &UFoodThrowSubsystem::OnTriggerPressed).GetHandle();
 			BoundInput = Input;
 			return;
 		}
@@ -249,6 +257,15 @@ void UFoodThrowSubsystem::OnTriggerPressed()
 
 void UFoodThrowSubsystem::UpdatePrompt(APawn* Pawn)
 {
+	if (!BoundInput.IsValid())
+	{
+		// 左扳機還沒綁上（alex 還沒加 IA_Restaurant_Throw）：按了沒反應，就不要叫玩家按
+		if (Prompt)
+		{
+			Prompt->HideNow();
+		}
+		return;
+	}
 	const URestaurantPointerComponent* Pointer = Pawn->FindComponentByClass<URestaurantPointerComponent>();
 	const URestaurantGazeComponent* Gaze = Pawn->FindComponentByClass<URestaurantGazeComponent>();
 	UpdatePromptFrom(Pawn,
@@ -264,7 +281,9 @@ void UFoodThrowSubsystem::UpdatePromptFrom(APawn* Pawn, UObject* PointerHovered,
 	{
 		if (AFoodThrowPrompt* P = GetPrompt())
 		{
-			P->ShowFor(Target, ViewerLoc, bVR);
+			const URestaurantInventoryComponent* Inventory = Pawn->FindComponentByClass<URestaurantInventoryComponent>();
+			const FFoodThrowStyle* Style = Inventory ? UFoodThrowConfig::Get()->FindStyle(Inventory->GetSelectedItem()) : nullptr;
+			P->ShowFor(Target, ViewerLoc, bVR, Style && Style->bSplash);
 		}
 	}
 	else if (Prompt)

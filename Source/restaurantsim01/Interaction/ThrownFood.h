@@ -1,4 +1,5 @@
-// 丟出去的食材（neil）：飛向客人的臉，砸中後噴粒子、跳 666、在臉上留痕跡。客人本身沒有任何反應。
+// 丟出去的食材（neil，#63）：飛向客人的臉，砸中後噴粒子、跳 666、在臉上留痕跡、扣客人的血和耐心。
+// 咖啡用潑的：飛出去的是一團液體、後面拖著水花。
 
 #pragma once
 
@@ -22,7 +23,8 @@ class RESTAURANTSIM01_API AThrownFood : public AActor
 public:
 	AThrownFood();
 
-	static AThrownFood* Launch(UWorld* World, ERestaurantItem Item, const FTransform& Start, ACustomer* Target, APawn* Thrower);
+	/** bHurts：砸中時扣血、減耐心（示範用的丟法不扣） */
+	static AThrownFood* Launch(UWorld* World, ERestaurantItem Item, const FTransform& Start, ACustomer* Target, APawn* Thrower, bool bHurts);
 
 	/** 臉的位置（客人頭的碰撞球往臉的方向 15 cm）；客人消失後停在最後的位置 */
 	static FVector GetFacePoint(const ACustomer* Customer);
@@ -52,8 +54,13 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UNeilBurstComponent> Burst;
 
+	/** 咖啡飛行中的水花（自己的粒子池，不會吃掉砸中時的粒子） */
+	UPROPERTY(Transient)
+	TObjectPtr<UNeilBurstComponent> Trail;
+
 private:
 	void Hit();
+	void HurtTarget();
 	void UpdatePop(float DeltaSeconds);
 	FVector GetViewerLocation() const;
 
@@ -70,5 +77,7 @@ private:
 	FVector BounceVelocity = FVector::ZeroVector;
 	float Time = 0.f;
 	float TimeSinceHit = 0.f;
+	float TrailTimer = 0.f;
 	bool bHit = false;
+	bool bHurts = false;
 };

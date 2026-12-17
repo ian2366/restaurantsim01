@@ -73,7 +73,7 @@ AFoodThrowPrompt::AFoodThrowPrompt()
 	SetActorHiddenInGame(true);
 }
 
-void AFoodThrowPrompt::ShowFor(const ACustomer* Customer, const FVector& ViewerLoc, bool bVR)
+void AFoodThrowPrompt::ShowFor(const ACustomer* Customer, const FVector& ViewerLoc, bool bVR, bool bSplash)
 {
 	if (!IsValid(Customer))
 	{
@@ -81,7 +81,8 @@ void AFoodThrowPrompt::ShowFor(const ACustomer* Customer, const FVector& ViewerL
 		return;
 	}
 	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
-	ShownText = bVR ? Config->PromptVR : Config->PromptDesktop;
+	const FText& Wanted = bSplash ? (bVR ? Config->PromptSplashVR : Config->PromptSplashDesktop) : (bVR ? Config->PromptVR : Config->PromptDesktop);
+	ShownText = Wanted;
 	if (UFoodThrowPromptWidget* Widget = Cast<UFoodThrowPromptWidget>(Panel->GetUserWidgetObject()))
 	{
 		Widget->SetText(ShownText);

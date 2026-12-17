@@ -19,8 +19,8 @@ namespace
 		return Cached.Get();
 	}
 
-	// 頭的碰撞球中心到臉的表面（公分）
-	constexpr float Face = 18.f;
+	// 頭的碰撞球中心到臉的表面（公分）。頭半徑 20，貼片放在表面上、厚度要跨過表面才看得到
+	constexpr float Face = 21.f;
 }
 
 UFoodSplatComponent::UFoodSplatComponent()
@@ -60,21 +60,21 @@ void UFoodSplatComponent::AddSplat(EFoodSplatKind Kind)
 	{
 		UMaterialInstanceDynamic* White = MakeMID(FLinearColor(1.f, 1.f, 0.96f));
 		UMaterialInstanceDynamic* Yolk = MakeMID(FLinearColor(1.f, 0.72f, 0.08f));
-		AddPart(S, White, FVector(Face, 0.f, -2.f), FVector(1.5f, 15.f, 12.f), FRotator(0.f, 0.f, 12.f));
-		AddPart(S, White, FVector(Face - 1.f, -6.f, -9.f), FVector(1.2f, 3.f, 7.f));   // 往下流的一道
-		AddPart(S, Yolk, FVector(Face + 1.5f, 1.5f, -1.f), FVector(3.5f, 5.5f, 5.f));
+		AddPart(S, White, FVector(Face, 0.f, -2.f), FVector(5.f, 15.f, 12.f), FRotator(0.f, 0.f, 12.f));
+		AddPart(S, White, FVector(Face - 1.f, -6.f, -9.f), FVector(5.f, 3.f, 7.f));   // 往下流的一道
+		AddPart(S, Yolk, FVector(Face + 2.f, 1.5f, -1.f), FVector(5.f, 5.5f, 5.f));
 		break;
 	}
 	case EFoodSplatKind::RiceCoat:
 	{
 		UMaterialInstanceDynamic* Rice = MakeMID(FLinearColor(1.f, 1.f, 0.93f));
-		AddPart(S, Rice, FVector(Face, 0.f, 0.f), FVector(1.2f, 17.f, 13.f));
+		AddPart(S, Rice, FVector(Face, 0.f, 0.f), FVector(5.f, 17.f, 13.f));
 		FRandomStream R(42);
 		for (int32 i = 0; i < 10; ++i)
 		{
 			const float A = R.FRandRange(0.f, 2.f * PI);
 			const float D = R.FRandRange(0.f, 1.f);
-			AddPart(S, Rice, FVector(Face + 1.f, FMath::Cos(A) * D * 9.f, FMath::Sin(A) * D * 7.f), FVector(1.5f, 1.3f, 2.4f),
+			AddPart(S, Rice, FVector(Face + 2.f, FMath::Cos(A) * D * 9.f, FMath::Sin(A) * D * 7.f), FVector(2.f, 1.3f, 2.4f),
 				FRotator(0.f, 0.f, R.FRandRange(-60.f, 60.f)));
 		}
 		break;
@@ -82,23 +82,41 @@ void UFoodSplatComponent::AddSplat(EFoodSplatKind Kind)
 	case EFoodSplatKind::Handprint:
 	{
 		UMaterialInstanceDynamic* Red = MakeMID(FLinearColor(0.88f, 0.12f, 0.12f));
-		AddPart(S, Red, FVector(Face - 1.f, 7.f, -4.f), FVector(1.f, 8.f, 7.f));
+		AddPart(S, Red, FVector(Face, 7.f, -4.f), FVector(4.f, 8.f, 7.f));
 		for (int32 i = 0; i < 4; ++i)
 		{
 			const float T = i / 3.f;
-			AddPart(S, Red, FVector(Face - 1.f, 7.f + FMath::Lerp(-4.f, 4.f, T), 2.5f + 1.f * FMath::Sin(T * PI)), FVector(1.f, 2.f, 6.f),
+			AddPart(S, Red, FVector(Face, 7.f + FMath::Lerp(-4.f, 4.f, T), 2.5f + 1.f * FMath::Sin(T * PI)), FVector(4.f, 2.f, 6.f),
 				FRotator(0.f, 0.f, FMath::Lerp(18.f, -18.f, T)));
 		}
-		AddPart(S, Red, FVector(Face - 1.f, 1.5f, -5.f), FVector(1.f, 2.f, 5.f), FRotator(0.f, 0.f, 60.f)); // 大拇指
+		AddPart(S, Red, FVector(Face, 1.5f, -5.f), FVector(4.f, 2.f, 5.f), FRotator(0.f, 0.f, 60.f)); // 大拇指
 		break;
 	}
 	case EFoodSplatKind::SauceDrip:
 	{
 		UMaterialInstanceDynamic* Sauce = MakeMID(FLinearColor(0.33f, 0.15f, 0.05f));
-		AddPart(S, Sauce, FVector(4.f, 0.f, 19.f), FVector(16.f, 17.f, 4.f));            // 頭頂一攤
-		AddPart(S, Sauce, FVector(Face - 2.f, -5.f, 8.f), FVector(1.5f, 2.5f, 14.f));
-		AddPart(S, Sauce, FVector(Face - 1.f, 1.f, 5.f), FVector(1.5f, 2.5f, 18.f));
-		AddPart(S, Sauce, FVector(Face - 2.f, 6.f, 9.f), FVector(1.5f, 2.2f, 10.f));
+		AddPart(S, Sauce, FVector(4.f, 0.f, 20.f), FVector(17.f, 18.f, 6.f));            // 頭頂一攤
+		AddPart(S, Sauce, FVector(Face - 2.f, -5.f, 8.f), FVector(5.f, 2.5f, 14.f));
+		AddPart(S, Sauce, FVector(Face - 1.f, 1.f, 5.f), FVector(5.f, 2.5f, 18.f));
+		AddPart(S, Sauce, FVector(Face - 2.f, 6.f, 9.f), FVector(5.f, 2.2f, 10.f));
+		break;
+	}
+	case EFoodSplatKind::CoffeeSplash:
+	{
+		// 咖啡潑滿臉：一大片淺咖啡、中間深一點，往下滴三道，旁邊噴幾滴
+		UMaterialInstanceDynamic* Light = MakeMID(FLinearColor(0.36f, 0.19f, 0.07f)); // 太淺會跟膚色混在一起
+		UMaterialInstanceDynamic* Dark = MakeMID(FLinearColor(0.17f, 0.08f, 0.03f));
+		AddPart(S, Light, FVector(Face, 0.f, 0.f), FVector(5.f, 20.f, 16.f));
+		AddPart(S, Dark, FVector(Face + 1.f, 1.f, 1.f), FVector(4.f, 10.f, 8.f));
+		AddPart(S, Light, FVector(Face - 1.f, -6.f, -11.f), FVector(4.f, 2.5f, 10.f));
+		AddPart(S, Light, FVector(Face - 1.f, 1.f, -13.f), FVector(4.f, 2.5f, 13.f));
+		AddPart(S, Light, FVector(Face - 1.f, 7.f, -10.f), FVector(4.f, 2.2f, 8.f));
+		FRandomStream R(7);
+		for (int32 i = 0; i < 5; ++i)
+		{
+			const float A = R.FRandRange(0.f, 2.f * PI);
+			AddPart(S, Dark, FVector(Face - 1.f, FMath::Cos(A) * 13.f, FMath::Sin(A) * 10.f), FVector(3.f, 2.f, 2.f));
+		}
 		break;
 	}
 	}

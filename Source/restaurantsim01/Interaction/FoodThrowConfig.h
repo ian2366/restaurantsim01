@@ -1,4 +1,4 @@
-// 砸食材的可調數值（neil）。編輯器裡改 Content/Interaction/DA_FoodThrow；沒有那個資源時用這裡的預設值。
+// 砸食材的可調數值（neil，#63）。編輯器裡改 Content/Interaction/DA_FoodThrow；沒有那個資源時用這裡的預設值。
 
 #pragma once
 
@@ -18,6 +18,7 @@ enum class EFoodSplatKind : uint8
 	RiceCoat,   // 一層飯粒
 	Handprint,  // 紅色巴掌印（肉）
 	SauceDrip,  // 醬汁從頭頂往下流
+	CoffeeSplash, // 咖啡潑滿臉、往下滴（新的一律加在最後）
 };
 
 USTRUCT(BlueprintType)
@@ -54,6 +55,10 @@ struct FFoodThrowStyle
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	bool bBounceOff = false;
 
+	/** 用潑的（咖啡）：飛出去的是一團液體、後面拖著水花，不是整個杯子 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool bSplash = false;
+
 	/** 右手把震動強度（0 = 不震） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0", ClampMax = "1"))
 	float RumbleStrength = 0.3f;
@@ -67,7 +72,7 @@ class RESTAURANTSIM01_API UFoodThrowConfig : public UDataAsset
 public:
 	UFoodThrowConfig();
 
-	/** 能丟的食材和它們的樣子（只有蛋、飯、肉、醬） */
+	/** 能丟的食材和它們的樣子（蛋、飯、肉、醬用丟的，咖啡用潑的）。這裡沒有的會用 C++ 預設值 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow")
 	TMap<ERestaurantItem, FFoodThrowStyle> Styles;
 
@@ -98,6 +103,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Prompt")
 	FText PromptDesktop;
 
+	/** 咖啡（用潑的）的提示 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Prompt")
+	FText PromptSplashVR;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Prompt")
+	FText PromptSplashDesktop;
+
+	/** 砸中扣客人多少血（客人 100 血） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Hit", meta = (ClampMin = "0"))
+	float HitDamage = 50.f;
+
+	/** 砸中後客人「剩下的」耐心乘上多少（0.5 = 砍一半）。要 ian 的 ACustomer::ScalePatience（#63），還沒有就不改耐心 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Hit", meta = (ClampMin = "0", ClampMax = "1"))
+	float PatienceScale = 0.5f;
+
 	/** 痕跡材質（參數 Color、Opacity）、粒子材質（參數 Color、Glow） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Look")
 	TSoftObjectPtr<UMaterialInterface> SplatMaterial;
@@ -109,7 +129,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Debug", meta = (ClampMin = "0"))
 	float DemoInterval = 0.f;
 
-	const FFoodThrowStyle* FindStyle(ERestaurantItem Item) const { return Styles.Find(Item); }
+	/** 先找這份設定；沒有再找 C++ 預設值（DA 存檔時還沒有的食材，例如咖啡） */
+	const FFoodThrowStyle* FindStyle(ERestaurantItem Item) const;
 
 	/** DA_FoodThrow；沒有就用 C++ 預設值 */
 	static const UFoodThrowConfig* Get();
