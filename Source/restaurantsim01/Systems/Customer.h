@@ -132,6 +132,12 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	float GetMoodTimeRemaining() const;
 
+	// 剩下的耐心 × Factor（0.5 = 砍一半），燈號照新的剩餘時間重算：剩下的比黃燈長 → 綠燈，否則黃燈，0 → 紅燈離開。
+	// 只有正在倒數時有效（排隊、等餐）；剛入座還沒點餐、正在吃、正在離開時不變。
+	// neil：食材砸中客人時用名字找這個函式呼叫（#63），名字和參數不要改。
+	UFUNCTION(BlueprintCallable, Category = "Restaurant|Customer")
+	void ScalePatience(float Factor);
+
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Customer")
 	ERestaurantItem GetOrderedDish() const { return OrderedDish; }
 
