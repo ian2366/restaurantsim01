@@ -16,10 +16,12 @@
 #include "Interaction/FoodThrowConfig.h"
 #include "Interaction/FoodThrowPrompt.h"
 #include "Interaction/FoodThrowRules.h"
+#include "Interaction/FoodSplatTextures.h"
 #include "Interaction/ThrownFood.h"
 #include "Systems/Customer.h"
 
 const TCHAR* UFoodThrowSubsystem::ThrowActionPath = TEXT("/Game/Core/Input/IA_Restaurant_Throw.IA_Restaurant_Throw");
+const FKey UFoodThrowSubsystem::DesktopKey = EKeys::F;
 
 bool UFoodThrowSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
@@ -35,6 +37,12 @@ void UFoodThrowSubsystem::Deinitialize()
 	}
 	BoundInput = nullptr;
 	Super::Deinitialize();
+}
+
+void UFoodThrowSubsystem::OnWorldBeginPlay(UWorld& InWorld)
+{
+	Super::OnWorldBeginPlay(InWorld);
+	FFoodSplatTextures::Warm(); // 臉上痕跡的圖先畫好，第一次砸中時才不會先印出黑框
 }
 
 void UFoodThrowSubsystem::Tick(float DeltaTime)
@@ -57,6 +65,11 @@ void UFoodThrowSubsystem::Tick(float DeltaTime)
 			RebindTimer = 2.f;
 		}
 	}
+	// 跟 alex 的電腦模式（WASD、1～5）同樣直接讀鍵盤
+	if (UsesDesktopKey(BoundInput.IsValid(), URestaurantDesktopModeComponent::IsVRActive()) && PC->WasInputKeyJustPressed(DesktopKey))
+	{
+		TryThrow(Pawn);
+	}
 	UpdatePrompt(Pawn);
 }
 
@@ -73,8 +86,9 @@ ACustomer* UFoodThrowSubsystem::GetThrowTarget(APawn* Pawn) const
 	}
 	const URestaurantPointerComponent* Pointer = Pawn->FindComponentByClass<URestaurantPointerComponent>();
 	const URestaurantGazeComponent* Gaze = Pawn->FindComponentByClass<URestaurantGazeComponent>();
+	ACustomer* Aimed = FindAimedCustomer(Pawn);
 	return GetThrowTargetFrom(Pawn,
-		Pointer ? Pointer->GetHoveredTarget() : nullptr,
+		Aimed ? Aimed : (Pointer ? Pointer->GetHoveredTarget() : nullptr),
 		Gaze ? Gaze->GetGazeTargetActor() : nullptr,
 		GetViewerLocation(Pawn));
 }
@@ -128,23 +142,27 @@ AThrownFood* UFoodThrowSubsystem::ThrowAt(APawn* Pawn, ACustomer* Target)
 		}
 	}
 
-	// 先扣別格的同種食材，手上（選中的格子）留著，才能連續丟；丟到最後一個才扣選中的那格
-	const TArray<ERestaurantItem> Slots = Inventory->GetSlots();
-	const int32 Selected = Inventory->GetSelectedSlot();
-	int32 RemoveAt = Selected;
-	for (int32 i = Slots.Num() - 1; i >= 0; --i)
+	const FFoodThrowHitRule Rule = UFoodThrowConfig::Get()->GetHitRule(Item);
+	if (!Rule.bUnlimited)
 	{
-		if (i != Selected && Slots[i] == Item)
+		// 先扣別格的同種食材，手上（選中的格子）留著，才能連續丟；丟到最後一個才扣選中的那格
+		const TArray<ERestaurantItem> Slots = Inventory->GetSlots();
+		const int32 Selected = Inventory->GetSelectedSlot();
+		int32 RemoveAt = Selected;
+		for (int32 i = Slots.Num() - 1; i >= 0; --i)
 		{
-			RemoveAt = i;
-			break;
+			if (i != Selected && Slots[i] == Item)
+			{
+				RemoveAt = i;
+				break;
+			}
+		}
+		if (!Inventory->SetItemAt(RemoveAt, ERestaurantItem::None))
+		{
+			return nullptr;
 		}
 	}
-	if (!Inventory->SetItemAt(RemoveAt, ERestaurantItem::None))
-	{
-		return nullptr;
-	}
-	CooldownLeft = UFoodThrowConfig::Get()->Cooldown;
+	CooldownLeft = Rule.Cooldown;
 	return AThrownFood::Launch(GetWorld(), Item, Start, Target, Pawn, true);
 }
 
@@ -219,6 +237,33 @@ FVector UFoodThrowSubsystem::GetViewerLocation(const APawn* Pawn)
 	return Pawn->GetPawnViewLocation();
 }
 
+ACustomer* UFoodThrowSubsystem::FindAimedCustomer(const APawn* Pawn) const
+{
+	if (!Pawn)
+	{
+		return nullptr;
+	}
+	// ian 的客人只有入座等餐時才給凝視、alex 的雷射只認可以互動的東西；砸食材自己瞄，走路、排隊的客人也丟得到
+	FVector Start;
+	FVector Dir;
+	if (const URestaurantPointerComponent* Pointer = Pawn->FindComponentByClass<URestaurantPointerComponent>())
+	{
+		Start = Pointer->GetComponentLocation();
+		Dir = Pointer->GetForwardVector();
+	}
+	else if (const UCameraComponent* Camera = Pawn->FindComponentByClass<UCameraComponent>())
+	{
+		Start = Camera->GetComponentLocation();
+		Dir = Camera->GetForwardVector();
+	}
+	else
+	{
+		return nullptr;
+	}
+	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
+	return FFoodThrowRules::FindAimedCustomer(GetWorld(), Start, Dir, Config->AimRange, Config->AimRadius, Pawn);
+}
+
 void UFoodThrowSubsystem::BindTrigger(APawn* Pawn)
 {
 	if (UEnhancedInputComponent* Old = BoundInput.Get())
@@ -257,9 +302,10 @@ void UFoodThrowSubsystem::OnTriggerPressed()
 
 void UFoodThrowSubsystem::UpdatePrompt(APawn* Pawn)
 {
-	if (!BoundInput.IsValid())
+	const bool bVR = URestaurantDesktopModeComponent::IsVRActive();
+	if (!CanPromptThrow(BoundInput.IsValid(), bVR))
 	{
-		// 左扳機還沒綁上（alex 還沒加 IA_Restaurant_Throw）：按了沒反應，就不要叫玩家按
+		// 戴頭盔、左扳機還沒綁上（alex 還沒加 IA_Restaurant_Throw）：按了沒反應，就不要叫玩家按
 		if (Prompt)
 		{
 			Prompt->HideNow();
@@ -268,11 +314,12 @@ void UFoodThrowSubsystem::UpdatePrompt(APawn* Pawn)
 	}
 	const URestaurantPointerComponent* Pointer = Pawn->FindComponentByClass<URestaurantPointerComponent>();
 	const URestaurantGazeComponent* Gaze = Pawn->FindComponentByClass<URestaurantGazeComponent>();
+	ACustomer* Aimed = FindAimedCustomer(Pawn);
 	UpdatePromptFrom(Pawn,
-		Pointer ? Pointer->GetHoveredTarget() : nullptr,
+		Aimed ? Aimed : (Pointer ? Pointer->GetHoveredTarget() : nullptr),
 		Gaze ? Gaze->GetGazeTargetActor() : nullptr,
 		GetViewerLocation(Pawn),
-		URestaurantDesktopModeComponent::IsVRActive());
+		bVR);
 }
 
 void UFoodThrowSubsystem::UpdatePromptFrom(APawn* Pawn, UObject* PointerHovered, AActor* GazeActor, const FVector& ViewerLoc, bool bVR)

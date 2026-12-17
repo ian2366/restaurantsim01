@@ -1,4 +1,4 @@
-// 丟出去的食材（neil，#63）：飛向客人的臉，砸中後噴粒子、跳 666、在臉上留痕跡、扣客人的血和耐心。
+// 丟出去的食材（neil，#63）：飛向客人的臉，砸中後噴粒子、跳 666（蛋跳 -1）、在臉上留痕跡、扣客人的血和耐心（照 GetHitRule）。
 // 咖啡用潑的：飛出去的是一團液體、後面拖著水花。
 
 #pragma once
@@ -14,6 +14,7 @@ class APawn;
 class UNeilBurstComponent;
 class UStaticMeshComponent;
 class UTextRenderComponent;
+class USoundBase;
 
 UCLASS(NotBlueprintable)
 class RESTAURANTSIM01_API AThrownFood : public AActor
@@ -37,6 +38,8 @@ public:
 	UTextRenderComponent* GetPopText() const { return PopText; }
 	UStaticMeshComponent* GetMesh() const { return Mesh; }
 	int32 GetBurstLiveCount() const;
+	/** 砸中時另外播的迷因音效（沒有就是 nullptr） */
+	USoundBase* GetPlayedMemeSound() const { return PlayedMeme; }
 
 	virtual void Tick(float DeltaSeconds) override;
 
@@ -66,6 +69,7 @@ private:
 
 	ERestaurantItem Item = ERestaurantItem::None;
 	FFoodThrowStyle Style;
+	FFoodThrowHitRule Rule;
 	TWeakObjectPtr<ACustomer> Target;
 	TWeakObjectPtr<APawn> Thrower;
 
@@ -80,4 +84,7 @@ private:
 	float TrailTimer = 0.f;
 	bool bHit = false;
 	bool bHurts = false;
+
+	UPROPERTY(Transient)
+	TObjectPtr<USoundBase> PlayedMeme;
 };

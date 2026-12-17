@@ -30,10 +30,6 @@ struct FFoodThrowStyle
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0.05"))
 	float FlightTime = 0.35f;
 
-	/** 弧線最高點比直線高幾公分 */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly)
-	float ArcHeight = 40.f;
-
 	/** 飛行中每秒轉多少 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly)
 	FRotator SpinPerSecond = FRotator(360.f, 540.f, 0.f);
@@ -62,6 +58,46 @@ struct FFoodThrowStyle
 	/** 右手把震動強度（0 = 不震） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0", ClampMax = "1"))
 	float RumbleStrength = 0.3f;
+};
+
+/** 砸中的規則：會不會用掉、扣多少血、減不減耐心、冷卻、跳什麼字、播什麼音效。
+ *  跟 FFoodThrowStyle 分開放：DA_FoodThrow 存檔時已經存了每種食材的 Style，新加的欄位會被讀成空的；
+ *  HitRules 是另一個欄位，DA 裡沒有，就會用 C++ 預設值（蛋的規則寫在建構子裡） */
+USTRUCT(BlueprintType)
+struct FFoodThrowHitRule
+{
+	GENERATED_BODY()
+
+	/** 丟了不會少（蛋：無限丟，只受冷卻限制） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool bUnlimited = false;
+
+	/** 砸中扣多少血（客人 100 血） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0"))
+	float Damage = 50.f;
+
+	/** 砸中會不會把剩下的耐心乘上 PatienceScale */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	bool bScalesPatience = true;
+
+	/** 丟完多久才能再丟（秒） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0"))
+	float Cooldown = 0.3f;
+
+	/** 砸中時在臉旁邊跳出來的字 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FString PopText = TEXT("666");
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	FColor PopColor = FColor(255, 165, 0);
+
+	/** 跳字的位置隨機散開幾公分（連續砸的時候才會排成一串，不會疊在同一個地方） */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, meta = (ClampMin = "0"))
+	float PopScatter = 0.f;
+
+	/** 砸中時另外隨機播一個（不會連續兩次一樣）；空的就只有 Style 的 HitSound */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly)
+	TArray<TSoftObjectPtr<USoundBase>> MemeSounds;
 };
 
 UCLASS(BlueprintType)
@@ -94,6 +130,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Assembly", meta = (ClampMin = "0"))
 	float AssemblyFrontDepth = 150.f;
 
+	/** 瞄得到多遠的客人（公分）。任何位置的客人都能丟，不用入座 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Aim", meta = (ClampMin = "0"))
+	float AimRange = 1000.f;
+
+	/** 瞄準線的粗細（半徑，公分）：擦過客人旁邊也算，走動的客人比較好瞄 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Aim", meta = (ClampMin = "0"))
+	float AimRadius = 15.f;
+
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Assembly", meta = (ClampMin = "0"))
 	float AssemblySideMargin = 20.f;
 
@@ -110,6 +154,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Prompt")
 	FText PromptSplashDesktop;
 
+	/** 個別食材的砸中規則（蛋：無限丟、扣 1 血、不減耐心、跳 -1、迷因音效）。沒有列的食材用下面的 HitDamage、PatienceScale 和上面的 Cooldown */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Hit")
+	TMap<ERestaurantItem, FFoodThrowHitRule> HitRules;
+
+	/** 這種食材的砸中規則：先找這份設定、再找 C++ 預設值，都沒有就用 HitDamage、PatienceScale、Cooldown */
+	FFoodThrowHitRule GetHitRule(ERestaurantItem Item) const;
+
 	/** 砸中扣客人多少血（客人 100 血） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Hit", meta = (ClampMin = "0"))
 	float HitDamage = 50.f;
@@ -121,6 +172,10 @@ public:
 	/** 痕跡材質（參數 Color、Opacity）、粒子材質（參數 Color、Glow） */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Look")
 	TSoftObjectPtr<UMaterialInterface> SplatMaterial;
+
+	/** 臉上痕跡球殼的材質（參數 Splat 貼圖、Width 投影半寬、Opacity）；圖由 FFoodSplatTextures 畫 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Look")
+	TSoftObjectPtr<UMaterialInterface> SplatShellMaterial;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "FoodThrow|Look")
 	TSoftObjectPtr<UMaterialInterface> BurstMaterial;

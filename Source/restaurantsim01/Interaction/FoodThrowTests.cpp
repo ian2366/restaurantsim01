@@ -17,13 +17,24 @@
 #include "Interaction/FoodThrowSubsystem.h"
 #include "Interaction/ThrownFood.h"
 #include "Interaction/FoodSplatComponent.h"
+#include "Interaction/FoodSplatTextures.h"
+#include "Engine/Texture2D.h"
+#include "TextureResource.h"
+#include "ImageUtils.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Interaction/FoodThrowPrompt.h"
+#include "Sound/SoundBase.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
 #include "GameFramework/Pawn.h"
 #include "EngineUtils.h"
 #include "Systems/Customer.h"
+#include "Components/CapsuleComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Engine/StaticMeshActor.h"
 
 #define NEIL_FT_FLAGS (EAutomationTestFlags::EditorContext | EAutomationTestFlags::ProductFilter)
 
@@ -208,20 +219,21 @@ bool FNeilFoodThrowThrowTest::RunTest(const FString& Parameters)
 	FThrowTestWorld W;
 	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
 	if (!TestNotNull(TEXT("subsystem exists in game worlds"), Throw)) return false;
-	APawn* Pawn = SpawnPlayer(W, { E::Egg, E::Egg });
+	// 一般食材（飯）：丟一個少一個。蛋是無限丟，見 EggUnlimited
+	APawn* Pawn = SpawnPlayer(W, { E::Rice, E::Rice });
 	ACustomer* Customer = SpawnCustomer(W, FVector(200.f, 0.f, 0.f));
 
-	TestEqual(TEXT("target: egg + gazing customer"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
+	TestEqual(TEXT("target: rice + gazing customer"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
 	AThrownFood* Food = Throw->ThrowAt(Pawn, Customer);
-	TestNotNull(TEXT("egg thrown"), Food);
-	TestEqual(TEXT("one egg left"), CountItem(Pawn, E::Egg), 1);
-	TestEqual(TEXT("hand still holds an egg"), Pawn->FindComponentByClass<URestaurantInventoryComponent>()->GetSelectedItem(), E::Egg);
+	TestNotNull(TEXT("rice thrown"), Food);
+	TestEqual(TEXT("one rice left"), CountItem(Pawn, E::Rice), 1);
+	TestEqual(TEXT("hand still holds rice"), Pawn->FindComponentByClass<URestaurantInventoryComponent>()->GetSelectedItem(), E::Rice);
 	TestEqual(TEXT("one thrown food in the world"), CountThrown(W.World), 1);
-	TestEqual(TEXT("thrown item is egg"), Food ? Food->GetItem() : E::None, E::Egg);
+	TestEqual(TEXT("thrown item is rice"), Food ? Food->GetItem() : E::None, E::Rice);
 	TestTrue(TEXT("cooldown started"), FMath::IsNearlyEqual(Throw->GetCooldownLeft(), 0.3f, 0.001f));
 	TestNull(TEXT("no target during cooldown"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye));
 	TestNull(TEXT("no throw during cooldown"), Throw->ThrowAt(Pawn, Customer));
-	TestEqual(TEXT("still one egg"), CountItem(Pawn, E::Egg), 1);
+	TestEqual(TEXT("still one rice"), CountItem(Pawn, E::Rice), 1);
 	Throw->Tick(0.31f);
 	TestEqual(TEXT("cooldown over"), Throw->GetCooldownLeft(), 0.f);
 	TestEqual(TEXT("target again"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
@@ -251,12 +263,13 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 {
 	FThrowTestWorld W;
 	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
-	APawn* Pawn = SpawnPlayer(W, { E::Egg, E::Egg, E::Meat });
+	// 一般食材（飯）：扣 50 血、跳 666。蛋的規則見 EggUnlimited
+	APawn* Pawn = SpawnPlayer(W, { E::Rice, E::Rice, E::Meat });
 	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
 	if (!Throw || !Customer) return false;
 	const float Health = Customer->GetHealth();
-	const FFoodThrowStyle* Egg = UFoodThrowConfig::Get()->FindStyle(E::Egg);
-	if (!TestNotNull(TEXT("egg style"), Egg)) return false;
+	const FFoodThrowStyle* Egg = UFoodThrowConfig::Get()->FindStyle(E::Rice);
+	if (!TestNotNull(TEXT("rice style"), Egg)) return false;
 
 	AThrownFood* Food = Throw->ThrowAt(Pawn, Customer);
 	if (!TestNotNull(TEXT("thrown"), Food)) return false;
@@ -269,7 +282,7 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 	FThrowTestWorld::TickActor(Food, Egg->FlightTime * 0.5f, 10);
 	TestFalse(TEXT("halfway: not hit yet"), Food->HasHit());
 	const FVector Mid = FMath::Lerp(Start, Food->GetAimPoint(), Food->GetFlightAlpha());
-	TestTrue(TEXT("halfway: above the straight line (arc)"), Food->GetActorLocation().Z > Mid.Z + Egg->ArcHeight * 0.5f);
+	TestTrue(TEXT("halfway: flies straight at the face, no arc"), FVector::Dist(Food->GetActorLocation(), Mid) < 1.f);
 	TestTrue(TEXT("halfway: spinning"), !Food->GetActorRotation().Equals(FRotator::ZeroRotator, 5.f));
 
 	FThrowTestWorld::TickActor(Food, Egg->FlightTime * 0.5f + 0.02f, 10);
@@ -278,10 +291,10 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("666 shown"), Food->GetPopText()->IsVisible());
 	TestEqual(TEXT("666 text"), Food->GetPopText()->Text.ToString(), FString(TEXT("666")));
 	TestTrue(TEXT("burst particles"), Food->GetBurstLiveCount() > 0);
-	TestFalse(TEXT("egg is gone after the hit"), Food->GetMesh()->IsVisible());
+	TestFalse(TEXT("rice is gone after the hit"), Food->GetMesh()->IsVisible());
 	{
 		UFoodSplatComponent* Splat = Customer->FindComponentByClass<UFoodSplatComponent>();
-		TestTrue(TEXT("egg left a splat on the face"), Splat && Splat->GetSplatCount() == 1 && Splat->GetSplatKind(0) == Egg->SplatKind);
+		TestTrue(TEXT("rice left a splat on the face"), Splat && Splat->GetSplatCount() == 1 && Splat->GetSplatKind(0) == Egg->SplatKind);
 	}
 	TestEqual(TEXT("hit costs 50 health"), Customer->GetHealth(), Health - 50.f);
 	TestFalse(TEXT("one hit does not knock out"), Customer->IsDead());
@@ -293,7 +306,7 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 	// 飛到一半客人消失：飛到最後的位置，不當機
 	Throw->Tick(1.f);
 	AThrownFood* Second = Throw->ThrowAt(Pawn, Customer);
-	if (!TestNotNull(TEXT("second egg"), Second)) return false;
+	if (!TestNotNull(TEXT("second rice"), Second)) return false;
 	FThrowTestWorld::TickActor(Second, Egg->FlightTime * 0.5f, 5);
 	const FVector LastAim = Second->GetAimPoint();
 	Customer->Destroy();
@@ -320,6 +333,94 @@ bool FNeilFoodThrowFlightTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowEggTest, "Restaurant.Neil.FoodThrow.EggUnlimited", NEIL_FT_FLAGS)
+bool FNeilFoodThrowEggTest::RunTest(const FString& Parameters)
+{
+	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
+	const FFoodThrowHitRule Egg = Config->GetHitRule(E::Egg);
+	TestTrue(TEXT("egg: unlimited"), Egg.bUnlimited);
+	TestEqual(TEXT("egg: 1 damage"), Egg.Damage, 1.f);
+	TestFalse(TEXT("egg: does not lower patience"), Egg.bScalesPatience);
+	TestEqual(TEXT("egg: 0.1 s cooldown"), Egg.Cooldown, 0.1f);
+	TestEqual(TEXT("egg: pops -1"), Egg.PopText, FString(TEXT("-1")));
+	// 純紅、不要太亮：座位區燈光很強，帶一點綠藍或太亮都會被洗成粉紅
+	TestTrue(TEXT("egg: -1 is pure red"), Egg.PopColor.R >= 90 && Egg.PopColor.R <= 150 && Egg.PopColor.G <= 5 && Egg.PopColor.B <= 5);
+	TestTrue(TEXT("egg: -1s scatter"), Egg.PopScatter > 3.f);
+	TestTrue(TEXT("egg: several meme sounds"), Egg.MemeSounds.Num() >= 3);
+	for (const TSoftObjectPtr<USoundBase>& Sound : Egg.MemeSounds)
+	{
+		TestNotNull(*FString::Printf(TEXT("meme sound loads: %s"), *Sound.ToString()), Sound.LoadSynchronous());
+	}
+	// DA_FoodThrow 存檔時還沒有 HitRules，也要拿到蛋的規則
+	TestTrue(TEXT("egg rule even if the DA lacks it"), GetDefault<UFoodThrowConfig>()->GetHitRule(E::Egg).bUnlimited);
+	// 其他食材照舊
+	for (const E Item : { E::Rice, E::Meat, E::Sauce, E::Coffee })
+	{
+		const FFoodThrowHitRule R = Config->GetHitRule(Item);
+		const FString N = FString::Printf(TEXT("item %d"), (int32)Item);
+		TestFalse(*(N + TEXT(": used up")), R.bUnlimited);
+		TestEqual(*(N + TEXT(": 50 damage")), R.Damage, Config->HitDamage);
+		TestTrue(*(N + TEXT(": lowers patience")), R.bScalesPatience);
+		TestEqual(*(N + TEXT(": normal cooldown")), R.Cooldown, Config->Cooldown);
+		TestEqual(*(N + TEXT(": pops 666")), R.PopText, FString(TEXT("666")));
+		TestEqual(*(N + TEXT(": no meme sounds")), R.MemeSounds.Num(), 0);
+	}
+
+	FThrowTestWorld W;
+	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
+	APawn* Pawn = SpawnPlayer(W, { E::Egg });
+	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	if (!Throw || !Customer) return false;
+	const float Health = Customer->GetHealth();
+	const float Patience = Customer->GetRemainingPatience();
+	const FFoodThrowStyle* Style = Config->FindStyle(E::Egg);
+	if (!TestNotNull(TEXT("egg style"), Style)) return false;
+
+	TArray<FVector> Pops;
+	USoundBase* LastMeme = nullptr;
+	bool bRepeated = false;
+	constexpr int32 Throws = 6;
+	for (int32 i = 0; i < Throws; ++i)
+	{
+		AThrownFood* Food = Throw->ThrowAt(Pawn, Customer);
+		if (!TestNotNull(*FString::Printf(TEXT("egg %d thrown"), i), Food)) return false;
+		TestEqual(*FString::Printf(TEXT("egg %d: still holding the egg"), i), CountItem(Pawn, E::Egg), 1);
+		TestTrue(*FString::Printf(TEXT("egg %d: cooldown %.2f"), i, Throw->GetCooldownLeft()), FMath::IsNearlyEqual(Throw->GetCooldownLeft(), Egg.Cooldown, 0.001f));
+		TestNull(*FString::Printf(TEXT("egg %d: no second egg during cooldown"), i), Throw->ThrowAt(Pawn, Customer));
+		FThrowTestWorld::TickActor(Food, Style->FlightTime + 0.02f, 10);
+		TestTrue(*FString::Printf(TEXT("egg %d hit"), i), Food->HasHit());
+		TestEqual(*FString::Printf(TEXT("egg %d: -1"), i), Food->GetPopText()->Text.ToString(), FString(TEXT("-1")));
+		TestTrue(*FString::Printf(TEXT("egg %d: -1 shown"), i), Food->GetPopText()->IsVisible());
+		TestTrue(*FString::Printf(TEXT("egg %d: -1 is red"), i), Food->GetPopText()->TextRenderColor == Egg.PopColor);
+		TestTrue(*FString::Printf(TEXT("egg %d: -1 next to the face"), i), FVector::Dist(Food->GetPopText()->GetComponentLocation(), AThrownFood::GetFacePoint(Customer)) < 60.f);
+		Pops.Add(Food->GetPopText()->GetComponentLocation());
+		USoundBase* Meme = Food->GetPlayedMemeSound();
+		TestTrue(*FString::Printf(TEXT("egg %d: played a meme sound"), i), Meme && Egg.MemeSounds.ContainsByPredicate([Meme](const TSoftObjectPtr<USoundBase>& S) { return S.Get() == Meme; }));
+		bRepeated |= (Meme && Meme == LastMeme);
+		LastMeme = Meme;
+		Throw->Tick(Egg.Cooldown + 0.01f);
+	}
+	TestEqual(TEXT("each egg costs 1 health"), Customer->GetHealth(), Health - Throws);
+	TestFalse(TEXT("eggs alone do not knock out"), Customer->IsDead());
+	TestEqual(TEXT("eggs do not lower patience"), Customer->GetRemainingPatience(), Patience);
+	TestFalse(TEXT("meme sound never plays twice in a row"), bRepeated);
+	int32 Apart = 0;
+	for (int32 i = 1; i < Pops.Num(); ++i)
+	{
+		Apart += FVector::Dist(Pops[i], Pops[i - 1]) > 2.f ? 1 : 0;
+	}
+	TestTrue(FString::Printf(TEXT("-1s do not stack on one spot (%d of %d apart)"), Apart, Pops.Num() - 1), Apart >= Pops.Num() - 2);
+
+	// 冷卻中提示藏起來、冷卻完又出現
+	Throw->ThrowAt(Pawn, Customer);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	TestFalse(TEXT("egg cooldown: prompt hidden"), Throw->GetPrompt()->IsShowing());
+	Throw->Tick(Egg.Cooldown + 0.01f);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	TestTrue(TEXT("after egg cooldown: prompt back"), Throw->GetPrompt()->IsShowing());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowSplatTest, "Restaurant.Neil.FoodThrow.Splat", NEIL_FT_FLAGS)
 bool FNeilFoodThrowSplatTest::RunTest(const FString& Parameters)
 {
@@ -336,31 +437,47 @@ bool FNeilFoodThrowSplatTest::RunTest(const FString& Parameters)
 	{
 		Splat->AddSplat(Kind);
 		const int32 Last = Splat->GetSplatCount() - 1;
-		TestTrue(FString::Printf(TEXT("kind %d has parts"), (int32)Kind), Splat->GetSplatPartCount(Last) > 0);
-		for (int32 p = 0; p < Splat->GetSplatPartCount(Last); ++p)
-		{
-			UStaticMeshComponent* Part = Splat->GetSplatPart(Last, p);
-			TestTrue(TEXT("part visible"), Part && Part->IsVisible() && Part->GetStaticMesh() != nullptr);
-			TestTrue(TEXT("part has no collision"), Part && Part->GetCollisionEnabled() == ECollisionEnabled::NoCollision);
-			TestTrue(TEXT("part near the head"), Part && FVector::Dist(Part->GetComponentLocation(), Customer->HeadHitBox->GetComponentLocation()) < 40.f);
-			TestTrue(TEXT("part is small (bone scale not applied)"), Part && Part->Bounds.SphereRadius < 20.f);
-		}
+		// 痕跡是一層剛好包住頭的薄球殼，把圖從臉正前方投影上去（順著頭的弧度，不會浮起來）
+		UStaticMeshComponent* Shell = Splat->GetSplatShell(Last);
+		const FString K = FString::Printf(TEXT("kind %d"), (int32)Kind);
+		if (!TestNotNull(*(K + TEXT(": shell")), Shell)) continue;
+		TestTrue(*(K + TEXT(": shell visible")), Shell->IsRegistered() && Shell->IsVisible() && Shell->GetStaticMesh() != nullptr);
+		TestTrue(*(K + TEXT(": no collision, no shadow")), Shell->GetCollisionEnabled() == ECollisionEnabled::NoCollision && !Shell->CastShadow);
+		UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Shell->GetMaterial(0));
+		UTexture* Tex = nullptr;
+		float Width = 0.f;
+		TestTrue(*(K + TEXT(": material has the splat picture")), MID && MID->GetTextureParameterValue(FName(TEXT("Splat")), Tex) && Tex == FFoodSplatTextures::Get(Kind));
+		TestTrue(*(K + TEXT(": picture width in sphere units")), MID && MID->GetScalarParameterValue(FName(TEXT("Width")), Width)
+			&& FMath::IsNearlyEqual(Width, UFoodSplatComponent::GetPictureHalfWidth(Kind) * 50.f / UFoodSplatComponent::ShellRadius, 0.01f));
+		const FVector Head = Customer->HeadHitBox->GetComponentLocation();
+		TestTrue(*(K + TEXT(": shell is centred on the head")), FVector::Dist(Shell->GetComponentLocation(), Head) < 0.5f);
+		TestTrue(FString::Printf(TEXT("%s: shell sits just on the face (radius %.1f)"), *K, Shell->Bounds.SphereRadius), FMath::Abs(Shell->Bounds.SphereRadius - 20.8f) < 0.5f);
+		TestTrue(*(K + TEXT(": picture faces the customer's front")), (Shell->GetForwardVector() | Customer->GetActorForwardVector()) > 0.99f);
+		TestTrue(*(K + TEXT(": picture is upright")), (Shell->GetUpVector() | FVector::UpVector) > 0.99f);
 	}
 	TestEqual(TEXT("max 3 splats"), Splat->GetSplatCount(), Config->MaxSplats);
 	TestEqual(TEXT("oldest (egg) removed first"), Splat->GetSplatKind(0), K::RiceCoat);
 	TestEqual(TEXT("newest is sauce"), Splat->GetSplatKind(2), K::SauceDrip);
 
 	// 跟著客人動
-	UStaticMeshComponent* Part = Splat->GetSplatPart(2, 0);
+	UStaticMeshComponent* Part = Splat->GetSplatShell(2);
+	if (!TestNotNull(TEXT("newest shell"), Part)) return false;
 	const FVector Before = Part->GetComponentLocation();
 	Customer->AddActorWorldOffset(FVector(0.f, 100.f, 0.f));
 	Splat->TickComponent(0.01f, LEVELTICK_All, nullptr);
 	TestTrue(TEXT("follows the customer"), FVector::Dist(Part->GetComponentLocation(), Before + FVector(0.f, 100.f, 0.f)) < 1.f);
+	TestTrue(TEXT("newer splats draw on top"), Splat->GetSplatShell(2)->TranslucencySortPriority > Splat->GetSplatShell(1)->TranslucencySortPriority
+		&& Splat->GetSplatShell(1)->TranslucencySortPriority > Splat->GetSplatShell(0)->TranslucencySortPriority);
 
 	// 淡出、消失
 	Splat->TickComponent(Config->SplatLife - Config->SplatFadeTime * 0.5f - 0.01f, LEVELTICK_All, nullptr);
 	const float Opacity = Splat->GetSplatOpacity(0);
 	TestTrue(TEXT("fading"), Opacity > 0.f && Opacity < 1.f);
+	{
+		float MatOpacity = -1.f;
+		const UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(Splat->GetSplatShell(0)->GetMaterial(0));
+		TestTrue(TEXT("shell material fades too"), MID && MID->GetScalarParameterValue(FName(TEXT("Opacity")), MatOpacity) && FMath::IsNearlyEqual(MatOpacity, Opacity, 0.01f));
+	}
 	Splat->TickComponent(Config->SplatFadeTime, LEVELTICK_All, nullptr);
 	TestEqual(TEXT("gone after SplatLife"), Splat->GetSplatCount(), 0);
 	TestFalse(TEXT("part destroyed"), IsValid(Part) && Part->IsRegistered());
@@ -458,13 +575,259 @@ bool FNeilFoodThrowCoffeeTest::RunTest(const FString& Parameters)
 
 	// 第二下打倒；倒下的客人不能再當目標
 	Throw->Tick(1.f);
-	APawn* Second = SpawnPlayer(W, { E::Egg });
+	APawn* Second = SpawnPlayer(W, { E::Rice });
 	AThrownFood* Egg = Throw->ThrowAt(Second, Customer);
 	if (!TestNotNull(TEXT("second throw"), Egg)) return false;
 	FThrowTestWorld::TickActor(Egg, 0.6f, 12);
 	TestTrue(TEXT("two hits knock out"), Customer->IsDead());
 	Throw->Tick(1.f);
 	TestNull(TEXT("knocked out: no target"), Throw->GetThrowTargetFrom(SpawnPlayer(W, { E::Egg }), nullptr, Customer, Eye));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowDesktopKeyTest, "Restaurant.Neil.FoodThrow.DesktopKey", NEIL_FT_FLAGS)
+bool FNeilFoodThrowDesktopKeyTest::RunTest(const FString& Parameters)
+{
+	// alex 的 IA_Restaurant_Throw 還沒加之前，電腦模式先用 F；加好之後（或戴頭盔）就不用 F，免得一按丟兩個
+	TestTrue(TEXT("desktop, no throw action: F"), UFoodThrowSubsystem::UsesDesktopKey(false, false));
+	TestFalse(TEXT("desktop, throw action bound: no F"), UFoodThrowSubsystem::UsesDesktopKey(true, false));
+	TestFalse(TEXT("VR, no throw action: no F"), UFoodThrowSubsystem::UsesDesktopKey(false, true));
+	TestFalse(TEXT("VR, throw action bound: no F"), UFoodThrowSubsystem::UsesDesktopKey(true, true));
+	TestEqual(TEXT("the key is F"), UFoodThrowSubsystem::DesktopKey, EKeys::F);
+	// 提示：能按的時候才顯示
+	TestTrue(TEXT("prompt: desktop F"), UFoodThrowSubsystem::CanPromptThrow(false, false));
+	TestTrue(TEXT("prompt: bound action"), UFoodThrowSubsystem::CanPromptThrow(true, true));
+	TestFalse(TEXT("prompt: VR without the left trigger yet"), UFoodThrowSubsystem::CanPromptThrow(false, true));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowAimTest, "Restaurant.Neil.FoodThrow.Aim", NEIL_FT_FLAGS)
+bool FNeilFoodThrowAimTest::RunTest(const FString& Parameters)
+{
+	// 任何位置的客人都能丟（走路、排隊、吃飯中），不是只有凝視得到的「入座等餐」客人
+	FThrowTestWorld W;
+	ACustomer* Customer = SpawnCustomer(W, FVector(300.f, 0.f, 0.f));
+	if (!Customer) return false;
+	TestFalse(TEXT("this customer is not seated / waiting (gaze would ignore it)"), Customer->IsWaitingForFood());
+	const float R = Customer->GetCapsuleComponent()->GetScaledCapsuleRadius();
+	const FVector AimEye(0.f, 0.f, Customer->GetActorLocation().Z);
+	const float Range = 1000.f;
+	const float Radius = 15.f;
+
+	TestEqual(TEXT("straight at the customer"), FFoodThrowRules::FindAimedCustomer(W.World, AimEye, FVector::ForwardVector, Range, Radius, nullptr), Customer);
+	const FVector Near = AimEye + FVector(0.f, R + 8.f, 0.f);
+	TestEqual(TEXT("just beside the customer still counts (moving targets)"), FFoodThrowRules::FindAimedCustomer(W.World, Near, FVector::ForwardVector, Range, Radius, nullptr), Customer);
+	TestNull(TEXT("far beside: miss"), FFoodThrowRules::FindAimedCustomer(W.World, AimEye + FVector(0.f, R + 60.f, 0.f), FVector::ForwardVector, Range, Radius, nullptr));
+	TestNull(TEXT("too far"), FFoodThrowRules::FindAimedCustomer(W.World, AimEye, FVector::ForwardVector, 200.f, Radius, nullptr));
+	TestNull(TEXT("looking away"), FFoodThrowRules::FindAimedCustomer(W.World, AimEye, FVector::BackwardVector, Range, Radius, nullptr));
+
+	// 中間有牆：丟不到
+	AStaticMeshActor* Wall = W.World->SpawnActor<AStaticMeshActor>(FVector(150.f, 0.f, AimEye.Z), FRotator::ZeroRotator);
+	if (!TestNotNull(TEXT("wall"), Wall)) return false;
+	Wall->GetStaticMeshComponent()->SetMobility(EComponentMobility::Movable);
+	Wall->GetStaticMeshComponent()->SetStaticMesh(LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube")));
+	Wall->GetStaticMeshComponent()->SetCollisionProfileName(TEXT("BlockAll"));
+	Wall->SetActorScale3D(FVector(0.1f, 3.f, 3.f));
+	TestNull(TEXT("wall in between"), FFoodThrowRules::FindAimedCustomer(W.World, AimEye, FVector::ForwardVector, Range, Radius, nullptr));
+	TestEqual(TEXT("ignored actor does not block"), FFoodThrowRules::FindAimedCustomer(W.World, AimEye, FVector::ForwardVector, Range, Radius, Wall), Customer);
+	Wall->Destroy();
+
+	Knock(Customer);
+	TestNull(TEXT("knocked out: not a target"), FFoodThrowRules::FindAimedCustomer(W.World, AimEye, FVector::ForwardVector, Range, Radius, nullptr));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowSplatHeadTest, "Restaurant.Neil.FoodThrow.SplatFollowsHead", NEIL_FT_FLAGS)
+bool FNeilFoodThrowSplatHeadTest::RunTest(const FString& Parameters)
+{
+	// 客人低頭、轉頭時，臉上的痕跡要跟著頭轉，不能留在身體正前方（會浮在臉外面）
+	FThrowTestWorld W;
+	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	if (!Customer) return false;
+	if (!TestTrue(TEXT("customer mesh has a head bone"), Customer->GetMesh()->DoesSocketExist(TEXT("head")))) return false;
+	UFoodSplatComponent* Splat = UFoodSplatComponent::FindOrAdd(Customer);
+	Splat->AddSplat(EFoodSplatKind::EggFace);
+	Splat->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	UStaticMeshComponent* Part = Splat->GetSplatShell(0);
+	if (!TestNotNull(TEXT("part"), Part)) return false;
+	const FVector Dir0 = Part->GetForwardVector(); // 圖投影的方向
+	TestTrue(TEXT("upright: splat is in front of the face"), (Dir0 | Customer->GetActorForwardVector()) > 0.9f);
+
+	// 整個身體往前傾 40 度（跟低頭一樣，頭的骨頭轉了，客人本身的方向沒變）
+	const FQuat Tilt(Customer->GetActorRightVector(), FMath::DegreesToRadians(40.f));
+	Customer->GetMesh()->SetWorldRotation(Tilt * Customer->GetMesh()->GetComponentQuat());
+	Splat->TickComponent(0.01f, LEVELTICK_All, nullptr);
+	const FVector Dir1 = Part->GetForwardVector();
+	const float Angle = FMath::RadiansToDegrees(FMath::Acos(FMath::Clamp(Dir0 | Dir1, -1.f, 1.f)));
+	TestTrue(FString::Printf(TEXT("splat turned with the head (%.1f deg, want ~40)"), Angle), FMath::Abs(Angle - 40.f) < 5.f);
+	TestTrue(TEXT("splat turned the same way as the head"), (Tilt.RotateVector(Dir0) | Dir1) > 0.99f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowSplatPictureTest, "Restaurant.Neil.FoodThrow.SplatPictures", NEIL_FT_FLAGS)
+bool FNeilFoodThrowSplatPictureTest::RunTest(const FString& Parameters)
+{
+	// 每種食材的痕跡圖：形狀要對（蛋黃、往下流、飯粒散開、五根手指），每次畫出來都一樣
+	using K = EFoodSplatKind;
+	const int32 N = FFoodSplatTextures::Size;
+	auto AlphaAt = [&](const TArray<FColor>& Px, float U, float V) { return Px[FMath::Clamp(int32(V * N), 0, N - 1) * N + FMath::Clamp(int32(U * N), 0, N - 1)].A; };
+	auto Coverage = [&](const TArray<FColor>& Px, float V0, float V1)
+	{
+		int64 Sum = 0, Count = 0;
+		for (int32 y = int32(V0 * N); y < int32(V1 * N); ++y)
+			for (int32 x = 0; x < N; ++x) { Sum += Px[y * N + x].A; ++Count; }
+		return Count ? float(Sum) / (255.f * Count) : 0.f;
+	};
+	auto LowestRow = [&](const TArray<FColor>& Px)
+	{
+		for (int32 y = N - 1; y >= 0; --y)
+			for (int32 x = 0; x < N; ++x)
+				if (Px[y * N + x].A > 128) return float(y) / N;
+		return 0.f;
+	};
+
+	TMap<K, TArray<FColor>> All;
+	for (const K Kind : { K::EggFace, K::RiceCoat, K::Handprint, K::SauceDrip, K::CoffeeSplash })
+	{
+		TArray<FColor>& Px = All.Add(Kind);
+		FFoodSplatTextures::Paint(Kind, N, Px);
+		const FString Name = FString::Printf(TEXT("kind %d"), (int32)Kind);
+		if (!TestEqual(*(Name + TEXT(": size")), Px.Num(), N * N)) continue;
+		const float Cov = Coverage(Px, 0.f, 1.f);
+		TestTrue(FString::Printf(TEXT("%s: covers part of the picture (%.2f)"), *Name, Cov), Cov > 0.08f && Cov < 0.7f);
+		TestTrue(*(Name + TEXT(": edges of the picture are empty (no square border on the face)")),
+			AlphaAt(Px, 0.f, 0.f) == 0 && AlphaAt(Px, 0.999f, 0.f) == 0 && AlphaAt(Px, 0.f, 0.999f) == 0 && AlphaAt(Px, 0.999f, 0.999f) == 0);
+		{
+			// 存一份 PNG 到 Saved/FoodSplat/ 方便看（Saved 不進 git）
+			TArray64<uint8> Png;
+			FImageUtils::PNGCompressImageArray(N, N, TArrayView64<const FColor>(Px.GetData(), Px.Num()), Png);
+			FFileHelper::SaveArrayToFile(Png, *FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("FoodSplat"), FString::Printf(TEXT("splat_%d.png"), (int32)Kind)));
+		}
+		TArray<FColor> Again;
+		FFoodSplatTextures::Paint(Kind, N, Again);
+		TestTrue(*(Name + TEXT(": same picture every time")), Again == Px);
+		const UTexture2D* Tex = FFoodSplatTextures::Get(Kind);
+		TestTrue(*(Name + TEXT(": texture")), Tex && Tex->GetSizeX() == N && Tex->GetSizeY() == N && !Tex->SRGB); // 線性貼圖（見 FFoodSplatTextures::Get）
+		TestTrue(*(Name + TEXT(": texture is shared")), FFoodSplatTextures::Get(Kind) == Tex);
+		// 貼圖裡存的要是線性顏色（材質用 Linear Color 讀，不會再轉一次），不然顏色會被提亮兩次、變得很淡
+		if (Tex && Tex->GetPlatformData() && Tex->GetPlatformData()->Mips.Num() > 0)
+		{
+			FTexture2DMipMap& Mip = const_cast<UTexture2D*>(Tex)->GetPlatformData()->Mips[0];
+			const FColor* Stored = static_cast<const FColor*>(Mip.BulkData.LockReadOnly());
+			int32 Wrong = 0, Checked = 0;
+			for (int32 i = 0; Stored && i < Px.Num(); i += 97)
+			{
+				if (Px[i].A < 200) continue;
+				FColor Want = FLinearColor::FromSRGBColor(Px[i]).ToFColor(false);
+				++Checked;
+				Wrong += (FMath::Abs(int32(Stored[i].R) - Want.R) > 3 || FMath::Abs(int32(Stored[i].G) - Want.G) > 3 || FMath::Abs(int32(Stored[i].B) - Want.B) > 3) ? 1 : 0;
+			}
+			Mip.BulkData.Unlock();
+			TestTrue(FString::Printf(TEXT("%s: texture holds linear colours (%d of %d wrong; sample %s)"), *Name, Wrong, Checked,
+				Stored ? TEXT("") : TEXT("no data")), Checked > 0 && Wrong == 0);
+		}
+		else
+		{
+			AddError(Name + TEXT(": texture has no CPU copy to check"));
+		}
+	}
+	TestTrue(TEXT("each food looks different"), All[K::EggFace] != All[K::SauceDrip] && All[K::SauceDrip] != All[K::CoffeeSplash] && All[K::RiceCoat] != All[K::Handprint]);
+
+	// 蛋：中間有一顆黃色的蛋黃，蛋白有往下流
+	{
+		const FColor C = All[K::EggFace][int32(0.46f * N) * N + int32(0.52f * N)];
+		TestTrue(TEXT("egg: yolk in the middle is yellow"), C.R > 200 && C.G > 120 && C.G < 220 && C.B < 90 && C.A > 200);
+		TestTrue(TEXT("egg: runs down"), LowestRow(All[K::EggFace]) > 0.85f);
+		// 蛋白是透明的液體：大部分看得到底下的臉，只有亮光和反光點是白的
+		TArray<uint8> WhiteAlpha;
+		int32 Glints = 0;
+		for (const FColor& P : All[K::EggFace])
+		{
+			if (P.A > 0 && P.B > 150 && P.R > 150 && P.G > 150) // 白色系（不是蛋黃、不是蛋殼的邊）
+			{
+				WhiteAlpha.Add(P.A);
+				Glints += (P.A > 200 && P.R > 235 && P.G > 235 && P.B > 235) ? 1 : 0;
+			}
+		}
+		WhiteAlpha.Sort();
+		const int32 Median = WhiteAlpha.Num() ? WhiteAlpha[WhiteAlpha.Num() / 2] : 255;
+		TestTrue(FString::Printf(TEXT("egg: white is see-through (median alpha %d)"), Median), WhiteAlpha.Num() > 2000 && Median < 90);
+		TestTrue(FString::Printf(TEXT("egg: white has glossy glints (%d px)"), Glints), Glints > 40 && Glints < WhiteAlpha.Num() / 4);
+	}
+	// 醬：從上面一大坨往下流好幾條
+	TestTrue(TEXT("sauce: heavier at the top"), Coverage(All[K::SauceDrip], 0.f, 0.4f) > Coverage(All[K::SauceDrip], 0.6f, 1.f) * 1.5f);
+	TestTrue(TEXT("sauce: drips reach far down"), LowestRow(All[K::SauceDrip]) > 0.88f);
+	{
+		int32 Runs = 0;
+		bool bIn = false;
+		const int32 y = int32(0.72f * N);
+		for (int32 x = 0; x < N; ++x)
+		{
+			const bool bNow = All[K::SauceDrip][y * N + x].A > 128;
+			Runs += (bNow && !bIn) ? 1 : 0;
+			bIn = bNow;
+		}
+		TestTrue(FString::Printf(TEXT("sauce: several separate drips (%d)"), Runs), Runs >= 3);
+	}
+	// 咖啡：潑開來，旁邊有噴出去的小點，也有往下滴
+	{
+		int32 Specks = 0;
+		const TArray<FColor>& Px = All[K::CoffeeSplash];
+		for (int32 y = 0; y < N; ++y)
+			for (int32 x = 0; x < N; ++x)
+			{
+				const float Du = (x + 0.5f) / N - 0.5f, Dv = (y + 0.5f) / N - 0.5f;
+				Specks += (Px[y * N + x].A > 128 && FMath::Sqrt(Du * Du + Dv * Dv) > 0.38f) ? 1 : 0;
+			}
+		TestTrue(FString::Printf(TEXT("coffee: splashed specks far from the centre (%d px)"), Specks), Specks > 60);
+		TestTrue(TEXT("coffee: drips down"), LowestRow(Px) > 0.85f);
+		const FColor C = Px[int32(0.5f * N) * N + int32(0.5f * N)];
+		TestTrue(TEXT("coffee: brown"), C.R > C.G && C.G > C.B && C.R < 200 && C.A > 150);
+	}
+	// 飯：一團飯，旁邊散著幾顆
+	{
+		int32 Far = 0;
+		const TArray<FColor>& Px = All[K::RiceCoat];
+		for (int32 y = 0; y < N; ++y)
+			for (int32 x = 0; x < N; ++x)
+			{
+				const float Du = (x + 0.5f) / N - 0.5f, Dv = (y + 0.5f) / N - 0.5f;
+				Far += (Px[y * N + x].A > 128 && FMath::Sqrt(Du * Du + Dv * Dv) > 0.3f) ? 1 : 0;
+			}
+		TestTrue(FString::Printf(TEXT("rice: scattered grains (%d px)"), Far), Far > 80);
+		const FColor C = Px[int32(0.5f * N) * N + int32(0.5f * N)];
+		TestTrue(TEXT("rice: white"), C.R > 200 && C.G > 200 && C.B > 180 && C.A > 200);
+	}
+	// 肉：手印，手指那一排切過去有 4 根手指
+	{
+		int32 Runs = 0;
+		bool bIn = false;
+		const int32 y = int32(0.3f * N);
+		for (int32 x = 0; x < N; ++x)
+		{
+			const bool bNow = All[K::Handprint][y * N + x].A > 100;
+			Runs += (bNow && !bIn) ? 1 : 0;
+			bIn = bNow;
+		}
+		TestEqual(TEXT("handprint: four fingers"), Runs, 4);
+	}
+	// 顏色要夠深、夠飽和：座位區燈光很亮（頭髮都會被打成淺灰），淺色在臉上會被洗成一片淡橘
+	{
+		auto Mean = [](const TArray<FColor>& Px)
+		{
+			FVector Sum(0.f);
+			int32 Num = 0;
+			for (const FColor& C : Px)
+			{
+				if (C.A > 200) { Sum += FVector(C.R, C.G, C.B); ++Num; }
+			}
+			return Num ? Sum / Num : FVector(255.f);
+		};
+		const FVector Coffee = Mean(All[K::CoffeeSplash]), Sauce = Mean(All[K::SauceDrip]), Hand = Mean(All[K::Handprint]);
+		TestTrue(FString::Printf(TEXT("coffee: dark brown (%s)"), *Coffee.ToString()), Coffee.X < 55.f && Coffee.X > Coffee.Y && Coffee.Y > Coffee.Z);
+		TestTrue(FString::Printf(TEXT("sauce: deep red-brown (%s)"), *Sauce.ToString()), Sauce.X > Sauce.Y * 3.f && Sauce.X < 115.f && Sauce.X > 70.f);
+		TestTrue(FString::Printf(TEXT("handprint: strong red (%s)"), *Hand.ToString()), Hand.X > 110.f && Hand.X < 160.f && Hand.Y < 30.f && Hand.Z < 30.f);
+	}
 	return true;
 }
 

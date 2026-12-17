@@ -44,6 +44,43 @@ ACustomer* FFoodThrowRules::ResolveTarget(UObject* PointerHovered, AActor* GazeA
 	return AsLiveCustomer(GazeActor);
 }
 
+ACustomer* FFoodThrowRules::FindAimedCustomer(const UWorld* World, const FVector& Start, const FVector& Direction, float Range, float Radius, const AActor* Ignore)
+{
+	if (!World || Range <= 0.f || Direction.IsNearlyZero())
+	{
+		return nullptr;
+	}
+	const FVector End = Start + Direction.GetSafeNormal() * Range;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(FoodThrowAim), /*bTraceComplex*/ false);
+	if (Ignore)
+	{
+		Params.AddIgnoredActor(Ignore);
+		TArray<AActor*> Attached;
+		Ignore->GetAttachedActors(Attached, true, true);
+		Params.AddIgnoredActors(Attached);
+	}
+	FHitResult Line;
+	const bool bLine = World->LineTraceSingleByChannel(Line, Start, End, ECC_Visibility, Params);
+	if (bLine)
+	{
+		if (ACustomer* Customer = AsLiveCustomer(Line.GetActor()))
+		{
+			return Customer;
+		}
+	}
+	// 線剛好擦過（客人在走路很難瞄）：用粗一點的球再掃一次，但不能是線先撞到的東西後面的客人
+	FHitResult Sweep;
+	if (Radius > 0.f && World->SweepSingleByChannel(Sweep, Start, End, FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius), Params))
+	{
+		ACustomer* Customer = AsLiveCustomer(Sweep.GetActor());
+		if (Customer && (!bLine || Sweep.Distance <= Line.Distance))
+		{
+			return Customer;
+		}
+	}
+	return nullptr;
+}
+
 bool FFoodThrowRules::IsInFrontOf(const AAssemblyStation* Station, const FVector& ViewerLoc, float FrontDepth, float SideMargin)
 {
 	if (!IsValid(Station))

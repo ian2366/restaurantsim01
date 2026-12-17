@@ -18,6 +18,10 @@ struct RESTAURANTSIM01_API FFoodThrowRules
 	/** 雷射指的優先，其次是視線；元件會換成它的 Actor。被打倒的客人不算 */
 	static ACustomer* ResolveTarget(UObject* PointerHovered, AActor* GazeActor);
 
+	/** 從 Start 往 Direction 瞄：先用線、再用半徑 Radius 的球掃，打到活著的客人就是他（不管在走路、排隊還是坐著）。
+	 *  中間先擋到別的東西就不算。Ignore（玩家自己）和它身上掛的東西不會擋 */
+	static ACustomer* FindAimedCustomer(const UWorld* World, const FVector& Start, const FVector& Direction, float Range, float Radius, const AActor* Ignore);
+
 	/** 頭的位置是否在合成台正面往外 FrontDepth、左右各多 SideMargin 的範圍內（正面 = 台子的 local +X，高度不限） */
 	static bool IsInFrontOf(const AAssemblyStation* Station, const FVector& ViewerLoc, float FrontDepth, float SideMargin);
 

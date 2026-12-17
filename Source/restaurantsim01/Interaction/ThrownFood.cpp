@@ -15,6 +15,7 @@
 #include "Interaction/NeilBurstComponent.h"
 #include "Interaction/NeilItemVisuals.h"
 #include "Kismet/GameplayStatics.h"
+#include "Sound/SoundBase.h"
 #include "Materials/MaterialInterface.h"
 #include "Systems/Customer.h"
 
@@ -29,6 +30,23 @@ namespace
 	constexpr float SplashSize = 9.f;       // 潑出去的那團咖啡（公分）
 	constexpr float TrailEvery = 0.025f;    // 水花多久噴一顆
 	constexpr int32 TrailPool = 12;
+
+	/** 隨機挑一個迷因音效，不跟上一次一樣（所有丟出去的蛋共用「上一次」） */
+	USoundBase* PickMemeSound(const TArray<TSoftObjectPtr<USoundBase>>& Sounds)
+	{
+		static int32 LastIndex = INDEX_NONE;
+		if (Sounds.Num() == 0)
+		{
+			return nullptr;
+		}
+		int32 Index = FMath::RandRange(0, Sounds.Num() - 1);
+		if (Sounds.Num() > 1 && Index == LastIndex)
+		{
+			Index = (Index + FMath::RandRange(1, Sounds.Num() - 1)) % Sounds.Num();
+		}
+		LastIndex = Index;
+		return Sounds[Index].LoadSynchronous();
+	}
 
 	UStaticMesh* GetSphere()
 	{
@@ -83,6 +101,7 @@ AThrownFood* AThrownFood::Launch(UWorld* World, ERestaurantItem InItem, const FT
 	}
 	Food->Item = InItem;
 	Food->Style = *InStyle;
+	Food->Rule = UFoodThrowConfig::Get()->GetHitRule(InItem);
 	Food->Target = InTarget;
 	Food->Thrower = InThrower;
 	Food->bHurts = bInHurts;
@@ -129,7 +148,7 @@ FVector AThrownFood::GetFacePoint(const ACustomer* Customer)
 		return FVector::ZeroVector;
 	}
 	const FVector Head = Customer->HeadHitBox ? Customer->HeadHitBox->GetComponentLocation() : Customer->GetActorLocation();
-	return Head + Customer->GetActorForwardVector() * FaceForward;
+	return Head + UFoodSplatComponent::GetFaceRotation(Customer).GetForwardVector() * FaceForward; // 跟臉上痕跡同一個方向（低頭時也砸在臉上）
 }
 
 float AThrownFood::GetFlightAlpha() const
@@ -154,7 +173,7 @@ void AThrownFood::Tick(float DeltaSeconds)
 		}
 		const float A = GetFlightAlpha();
 		const FVector Prev = GetActorLocation();
-		const FVector Pos = FMath::Lerp(StartLocation, AimPoint, A) + FVector(0.f, 0.f, Style.ArcHeight * FMath::Sin(PI * A));
+		const FVector Pos = FMath::Lerp(StartLocation, AimPoint, A); // 直線飛到臉上
 		if (Style.bSplash)
 		{
 			// 咖啡：順著飛的方向，後面一路掉水花
@@ -239,6 +258,11 @@ void AThrownFood::Hit()
 	{
 		UGameplayStatics::PlaySoundAtLocation(this, Style.HitSound, AimPoint);
 	}
+	PlayedMeme = PickMemeSound(Rule.MemeSounds);
+	if (PlayedMeme)
+	{
+		UGameplayStatics::PlaySoundAtLocation(this, PlayedMeme, AimPoint);
+	}
 	if (Style.RumbleStrength > 0.f)
 	{
 		if (APlayerController* PC = Thrower.IsValid() ? Cast<APlayerController>(Thrower->GetController()) : nullptr)
@@ -247,9 +271,15 @@ void AThrownFood::Hit()
 		}
 	}
 
-	// 666：在臉旁邊（從玩家看過去的右邊）
+	// 666（蛋是 -1）：在臉旁邊（從玩家看過去的右邊）；蛋連續砸時隨機散開，排成一串 -1 -1 -1
 	const FVector Right = FVector::CrossProduct(FVector::UpVector, -ToViewer).GetSafeNormal();
 	PopBase = AimPoint + Right * 25.f + FVector(0.f, 0.f, 12.f);
+	if (Rule.PopScatter > 0.f)
+	{
+		PopBase += Right * FMath::FRandRange(-0.4f, 1.f) * Rule.PopScatter + FVector(0.f, 0.f, FMath::FRandRange(-1.f, 1.f) * Rule.PopScatter);
+	}
+	PopText->SetText(FText::FromString(Rule.PopText));
+	PopText->SetTextRenderColor(Rule.PopColor);
 	PopText->SetVisibility(true);
 	UpdatePop(0.f);
 }
@@ -262,15 +292,15 @@ void AThrownFood::HurtTarget()
 		return;
 	}
 	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
-	// 先減耐心再扣血：扣血可能把客人打倒（打倒後就不用管耐心了）
-	if (Config->PatienceScale < 1.f)
+	// 先減耐心再扣血：扣血可能把客人打倒（打倒後就不用管耐心了）。蛋不減耐心
+	if (Rule.bScalesPatience && Config->PatienceScale < 1.f)
 	{
 		FFoodThrowRules::ScalePatience(Customer, Config->PatienceScale);
 	}
-	if (Config->HitDamage > 0.f)
+	if (Rule.Damage > 0.f)
 	{
 		AController* ThrowerController = Thrower.IsValid() ? Thrower->GetController() : nullptr;
-		Customer->TakeDamage(Config->HitDamage, FDamageEvent(), ThrowerController, this);
+		Customer->TakeDamage(Rule.Damage, FDamageEvent(), ThrowerController, this);
 	}
 }
 
