@@ -23,6 +23,12 @@
 const TCHAR* UFoodThrowSubsystem::ThrowActionPath = TEXT("/Game/Core/Input/IA_Restaurant_Throw.IA_Restaurant_Throw");
 const FKey UFoodThrowSubsystem::DesktopKey = EKeys::F;
 
+const TArray<FKey>& UFoodThrowSubsystem::GetVRTriggerKeys()
+{
+	static const TArray<FKey> Keys = { EKeys::Vive_Left_Trigger_Click, EKeys::ValveIndex_Left_Trigger_Click, EKeys::OculusTouch_Left_Trigger_Click };
+	return Keys;
+}
+
 bool UFoodThrowSubsystem::ShouldCreateSubsystem(UObject* Outer) const
 {
 	const UWorld* World = Cast<UWorld>(Outer);
@@ -69,6 +75,18 @@ void UFoodThrowSubsystem::Tick(float DeltaTime)
 	if (UsesDesktopKey(BoundInput.IsValid(), URestaurantDesktopModeComponent::IsVRActive()) && PC->WasInputKeyJustPressed(DesktopKey))
 	{
 		TryThrow(Pawn);
+	}
+	// 戴頭盔、alex 的按鍵還沒加：直接讀左扳機（模板的 IMC_Weapon_Left 讓 OpenXR 會送這幾個鍵）
+	if (UsesVRTriggerKeys(BoundInput.IsValid(), URestaurantDesktopModeComponent::IsVRActive()))
+	{
+		for (const FKey& Key : GetVRTriggerKeys())
+		{
+			if (PC->WasInputKeyJustPressed(Key))
+			{
+				TryThrow(Pawn);
+				break;
+			}
+		}
 	}
 	UpdatePrompt(Pawn);
 }
@@ -305,7 +323,7 @@ void UFoodThrowSubsystem::UpdatePrompt(APawn* Pawn)
 	const bool bVR = URestaurantDesktopModeComponent::IsVRActive();
 	if (!CanPromptThrow(BoundInput.IsValid(), bVR))
 	{
-		// 戴頭盔、左扳機還沒綁上（alex 還沒加 IA_Restaurant_Throw）：按了沒反應，就不要叫玩家按
+		// 按了沒反應的時候不要叫玩家按（現在電腦有 F、頭盔有左扳機，所以其實都會顯示）
 		if (Prompt)
 		{
 			Prompt->HideNow();

@@ -1,6 +1,6 @@
 // 砸食材（neil，#63）：遊戲世界開始時自動建立，不用放進地圖、也不用改玩家藍圖。
 // 拿著蛋／飯／肉／醬（或咖啡）、看著（或雷射指著）客人 → 客人旁邊出現「按左扳機砸下去」（咖啡是「潑下去」）
-// → 按左扳機（alex 的 IA_Restaurant_Throw；桌機 F）丟出 AThrownFood。右扳機還是互動，兩個按鍵互不影響。
+// → 按左扳機（alex 的 IA_Restaurant_Throw；還沒加之前自己讀左扳機的按鍵；桌機 F）丟出 AThrownFood。右扳機還是互動，兩個按鍵互不影響。
 // 砸中：照 UFoodThrowConfig::GetHitRule——一般食材扣 HitDamage 血、剩下的耐心乘上 PatienceScale、丟一個少一個；
 // 蛋無限丟、扣 1 血、不減耐心。站在合成台正前方時不能砸（怕做菜時誤丟）。
 
@@ -39,8 +39,17 @@ public:
 	/** 要不要自己讀 F 鍵：電腦模式、而且 alex 的丟東西按鍵還沒綁上（綁上之後由那個按鍵負責，免得一按丟兩個） */
 	static bool UsesDesktopKey(bool bThrowActionBound, bool bVR) { return !bThrowActionBound && !bVR; }
 
-	/** 能不能顯示「按…砸下去」：有綁按鍵，或電腦模式可以按 F */
-	static bool CanPromptThrow(bool bThrowActionBound, bool bVR) { return bThrowActionBound || UsesDesktopKey(bThrowActionBound, bVR); }
+	/** 戴頭盔、alex 的丟東西按鍵還沒綁上：自己讀左扳機（GetVRTriggerKeys） */
+	static bool UsesVRTriggerKeys(bool bThrowActionBound, bool bVR) { return !bThrowActionBound && bVR; }
+
+	/** 左扳機的按鍵（Vive、Index、Oculus）。模板的 IMC_Weapon_Left 已經把它們綁給 OpenXR */
+	static const TArray<FKey>& GetVRTriggerKeys();
+
+	/** 能不能顯示「按…砸下去」：有綁按鍵，或電腦模式可以按 F，或戴頭盔可以按左扳機 */
+	static bool CanPromptThrow(bool bThrowActionBound, bool bVR)
+	{
+		return bThrowActionBound || UsesDesktopKey(bThrowActionBound, bVR) || UsesVRTriggerKeys(bThrowActionBound, bVR);
+	}
 
 	/** 現在按左扳機會砸到的客人（不能砸就是 nullptr）。自己往準星（雷射）方向瞄，任何位置的客人都算；瞄不到才看雷射和視線 */
 	ACustomer* GetThrowTarget(APawn* Pawn) const;

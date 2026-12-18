@@ -597,7 +597,21 @@ bool FNeilFoodThrowDesktopKeyTest::RunTest(const FString& Parameters)
 	// 提示：能按的時候才顯示
 	TestTrue(TEXT("prompt: desktop F"), UFoodThrowSubsystem::CanPromptThrow(false, false));
 	TestTrue(TEXT("prompt: bound action"), UFoodThrowSubsystem::CanPromptThrow(true, true));
-	TestFalse(TEXT("prompt: VR without the left trigger yet"), UFoodThrowSubsystem::CanPromptThrow(false, true));
+	TestTrue(TEXT("prompt: VR reads the left trigger itself"), UFoodThrowSubsystem::CanPromptThrow(false, true));
+
+	// 戴頭盔、alex 的按鍵還沒加：自己讀左扳機。模板的 IMC_Weapon_Left 已經把左扳機綁給 OpenXR（預設就載入），所以按鍵訊號會進來
+	TestTrue(TEXT("VR, no throw action: read the left trigger"), UFoodThrowSubsystem::UsesVRTriggerKeys(false, true));
+	TestFalse(TEXT("VR, throw action bound: the action does it"), UFoodThrowSubsystem::UsesVRTriggerKeys(true, true));
+	TestFalse(TEXT("desktop: no left trigger"), UFoodThrowSubsystem::UsesVRTriggerKeys(false, false));
+	const TArray<FKey>& Keys = UFoodThrowSubsystem::GetVRTriggerKeys();
+	for (const TCHAR* Name : { TEXT("Vive_Left_Trigger_Click"), TEXT("ValveIndex_Left_Trigger_Click"), TEXT("OculusTouch_Left_Trigger_Click") })
+	{
+		TestTrue(FString::Printf(TEXT("left trigger key %s"), Name), Keys.Contains(FKey(Name)) && FKey(Name).IsValid());
+	}
+	for (const FKey& Key : Keys)
+	{
+		TestFalse(*FString::Printf(TEXT("no right-hand key (%s)"), *Key.ToString()), Key.ToString().Contains(TEXT("Right")));
+	}
 	return true;
 }
 
