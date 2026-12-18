@@ -33,11 +33,12 @@ public:
 	/** 丟東西的按鍵（alex 在 Core 加，#63） */
 	static const TCHAR* ThrowActionPath;
 
-	/** 電腦測試用：alex 的按鍵還沒加之前，電腦模式按 F 丟 */
+	/** 鍵盤 F：alex 的按鍵還沒加之前用（電腦模式、戴頭盔時都可以；頭盔時是左扳機的備案） */
 	static const FKey DesktopKey;
 
-	/** 要不要自己讀 F 鍵：電腦模式、而且 alex 的丟東西按鍵還沒綁上（綁上之後由那個按鍵負責，免得一按丟兩個） */
-	static bool UsesDesktopKey(bool bThrowActionBound, bool bVR) { return !bThrowActionBound && !bVR; }
+	/** 要不要自己讀 F 鍵：alex 的丟東西按鍵還沒綁上就讀（綁上之後由那個按鍵負責，免得一按丟兩個）。
+	 *  戴頭盔也讀：左扳機沒有實測過，萬一沒反應，旁邊的人按鍵盤 F 一樣能砸 */
+	static bool UsesDesktopKey(bool bThrowActionBound, bool bVR) { return !bThrowActionBound; }
 
 	/** 戴頭盔、alex 的丟東西按鍵還沒綁上：自己讀左扳機（GetVRTriggerKeys） */
 	static bool UsesVRTriggerKeys(bool bThrowActionBound, bool bVR) { return !bThrowActionBound && bVR; }
