@@ -337,6 +337,61 @@ bool FIanTestPatience::RunTest(const FString& Parameters)
 	return true;
 }
 
+// #63 neil 丟食材砸客人：ScalePatience(0.5) 剩下的耐心砍一半；沒在倒數時耐心不變，但血照扣
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestScalePatience, FTestBase, "Restaurant.Ian.Customer.ScalePatience", IAN_TEST_FLAGS)
+bool FIanTestScalePatience::RunTest(const FString& Parameters)
+{
+	FTestWorld W;
+	W.Level()->StartLevel();
+	{
+		ACustomer* Customer = W.SeatedCustomer();
+		const float Full = Customer->GreenDuration + Customer->YellowDuration;
+		TestEqual(TEXT("點完餐耐心是滿的"), Customer->GetRemainingPatience(), Full, 0.2f);
+
+		Customer->ScalePatience(0.5f); // 55 → 27.5：還比黃燈 20 秒長 → 綠燈剩 7.5 秒
+		TestEqual(TEXT("綠燈砍一半"), Customer->GetRemainingPatience(), Full * 0.5f, 0.2f);
+		TestEqual(TEXT("剩下比黃燈長 → 還是綠燈"), Customer->GetMood(), ECustomerMood::Green);
+
+		W.Advance(Full * 0.5f - Customer->YellowDuration + 0.2f);
+		TestEqual(TEXT("綠燈提早變黃燈"), Customer->GetMood(), ECustomerMood::Yellow);
+
+		const float YellowLeft = Customer->GetRemainingPatience();
+		Customer->ScalePatience(0.5f);
+		TestEqual(TEXT("黃燈砍一半"), Customer->GetRemainingPatience(), YellowLeft * 0.5f, 0.2f);
+		TestEqual(TEXT("黃燈維持黃燈"), Customer->GetMood(), ECustomerMood::Yellow);
+
+		W.Advance(YellowLeft * 0.5f + 0.2f);
+		TestTrue(TEXT("時間到紅燈離開"), !IsValid(Customer) || Customer->IsLeaving());
+		TestEqual(TEXT("紅燈離開 -25"), W.Rating(), 75);
+	}
+	{
+		ACustomer* Customer = W.SeatedCustomer();
+		Customer->ScalePatience(0.f);
+		TestTrue(TEXT("耐心砍到 0 → 紅燈離開"), !IsValid(Customer) || Customer->IsLeaving());
+		TestEqual(TEXT("跟耐心用完一樣 -25"), W.Rating(), 50);
+	}
+	{
+		FActorSpawnParameters Params;
+		Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		ACustomer* Customer = W.World->SpawnActor<ACustomer>(ACustomer::StaticClass(), FTransform::Identity, Params);
+		Customer->StartWaiting();
+		Customer->StartOrder(0); // 剛入座、還沒點餐：計時暫停
+		const float Before = Customer->GetRemainingPatience();
+		Customer->ScalePatience(0.5f);
+		TestEqual(TEXT("還沒點餐：耐心不變"), Customer->GetRemainingPatience(), Before, 0.01f);
+
+		W.Advance(Customer->OrderDelay + 0.1f);
+		ServeFullOrder(Customer);
+		TestTrue(TEXT("開始吃"), Customer->IsEating());
+		const float Health = Customer->GetHealth();
+		Customer->ScalePatience(0.5f);
+		Punch(Customer, 1);
+		TestTrue(TEXT("吃飯中：耐心不變，繼續吃"), Customer->IsEating() && !Customer->IsLeaving());
+		TestEqual(TEXT("吃飯中：血照扣"), Customer->GetHealth(), Health - 25.f, 0.01f);
+	}
+	return true;
+}
+
 IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(FIanTestRejects, FTestBase, "Restaurant.Ian.Customer.RejectsNonFood", IAN_TEST_FLAGS)
 bool FIanTestRejects::RunTest(const FString& Parameters)
 {
