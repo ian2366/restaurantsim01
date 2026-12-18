@@ -117,7 +117,7 @@ namespace FoodThrowTests
 		return N;
 	}
 
-	const FVector Eye(0.f, 0.f, 170.f);
+	const FVector ThrowTestEye(0.f, 0.f, 170.f);
 
 	void Knock(ACustomer* Customer)
 	{
@@ -145,6 +145,8 @@ bool FNeilFoodThrowRulesTest::RunTest(const FString& Parameters)
 	AActor* Other = W.World->SpawnActor<AActor>();
 	if (!TestNotNull(TEXT("customers spawn"), A) || !TestNotNull(TEXT("customer B"), B)) return false;
 
+	// ian 的 ACustomer::ScalePatience 已進 main：用名字找得到、呼叫得到（乘 1 不改耐心）
+	TestTrue(TEXT("ian's ScalePatience is found and called"), FFoodThrowRules::ScalePatience(A, 1.f));
 	TestEqual(TEXT("pointer wins over gaze"), FFoodThrowRules::ResolveTarget(A, B), A);
 	TestEqual(TEXT("gaze when no pointer"), FFoodThrowRules::ResolveTarget(nullptr, B), B);
 	TestEqual(TEXT("component -> owner"), FFoodThrowRules::ResolveTarget(A->HeadHitBox, nullptr), A);
@@ -223,7 +225,7 @@ bool FNeilFoodThrowThrowTest::RunTest(const FString& Parameters)
 	APawn* Pawn = SpawnPlayer(W, { E::Rice, E::Rice });
 	ACustomer* Customer = SpawnCustomer(W, FVector(200.f, 0.f, 0.f));
 
-	TestEqual(TEXT("target: rice + gazing customer"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
+	TestEqual(TEXT("target: rice + gazing customer"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, ThrowTestEye), Customer);
 	AThrownFood* Food = Throw->ThrowAt(Pawn, Customer);
 	TestNotNull(TEXT("rice thrown"), Food);
 	TestEqual(TEXT("one rice left"), CountItem(Pawn, E::Rice), 1);
@@ -231,22 +233,22 @@ bool FNeilFoodThrowThrowTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("one thrown food in the world"), CountThrown(W.World), 1);
 	TestEqual(TEXT("thrown item is rice"), Food ? Food->GetItem() : E::None, E::Rice);
 	TestTrue(TEXT("cooldown started"), FMath::IsNearlyEqual(Throw->GetCooldownLeft(), 0.3f, 0.001f));
-	TestNull(TEXT("no target during cooldown"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye));
+	TestNull(TEXT("no target during cooldown"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, ThrowTestEye));
 	TestNull(TEXT("no throw during cooldown"), Throw->ThrowAt(Pawn, Customer));
 	TestEqual(TEXT("still one rice"), CountItem(Pawn, E::Rice), 1);
 	Throw->Tick(0.31f);
 	TestEqual(TEXT("cooldown over"), Throw->GetCooldownLeft(), 0.f);
-	TestEqual(TEXT("target again"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
+	TestEqual(TEXT("target again"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, ThrowTestEye), Customer);
 
 	// 拿著客人點的菜：照常送菜，不能砸
 	APawn* Waiter = SpawnPlayer(W, { E::EggFriedRice });
-	TestNull(TEXT("dish is not thrown"), Throw->GetThrowTargetFrom(Waiter, nullptr, Customer, Eye));
+	TestNull(TEXT("dish is not thrown"), Throw->GetThrowTargetFrom(Waiter, nullptr, Customer, ThrowTestEye));
 	TestNull(TEXT("dish ThrowAt refused"), Throw->ThrowAt(Waiter, Customer));
 	TestEqual(TEXT("dish stays in inventory"), CountItem(Waiter, E::EggFriedRice), 1);
 
 	// 空手、拿蔥
-	TestNull(TEXT("empty hand"), Throw->GetThrowTargetFrom(SpawnPlayer(W, {}), nullptr, Customer, Eye));
-	TestNull(TEXT("scallion"), Throw->GetThrowTargetFrom(SpawnPlayer(W, { E::Scallion }), nullptr, Customer, Eye));
+	TestNull(TEXT("empty hand"), Throw->GetThrowTargetFrom(SpawnPlayer(W, {}), nullptr, Customer, ThrowTestEye));
+	TestNull(TEXT("scallion"), Throw->GetThrowTargetFrom(SpawnPlayer(W, { E::Scallion }), nullptr, Customer, ThrowTestEye));
 
 	// 合成台正前方不能砸
 	AAssemblyStation* Station = SpawnBlueprint<AAssemblyStation>(W, TEXT("/Game/Interaction/BP_AssemblyStation"), FVector(0.f, -2000.f, 0.f));
@@ -413,10 +415,10 @@ bool FNeilFoodThrowEggTest::RunTest(const FString& Parameters)
 
 	// 冷卻中提示藏起來、冷卻完又出現
 	Throw->ThrowAt(Pawn, Customer);
-	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, ThrowTestEye, true);
 	TestFalse(TEXT("egg cooldown: prompt hidden"), Throw->GetPrompt()->IsShowing());
 	Throw->Tick(Egg.Cooldown + 0.01f);
-	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, ThrowTestEye, true);
 	TestTrue(TEXT("after egg cooldown: prompt back"), Throw->GetPrompt()->IsShowing());
 	return true;
 }
@@ -494,32 +496,32 @@ bool FNeilFoodThrowPromptTest::RunTest(const FString& Parameters)
 	if (!Throw || !Customer) return false;
 	const UFoodThrowConfig* Config = UFoodThrowConfig::Get();
 
-	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, false);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, ThrowTestEye, false);
 	AFoodThrowPrompt* Prompt = Throw->GetPrompt();
 	if (!TestNotNull(TEXT("prompt spawned"), Prompt)) return false;
 	TestTrue(TEXT("egg + gazing customer: prompt shown"), Prompt->IsShowing());
 	TestEqual(TEXT("desktop text"), Prompt->GetShownText().ToString(), Config->PromptDesktop.ToString());
 	TestTrue(TEXT("prompt next to the head"), FVector::Dist(Prompt->GetActorLocation(), Customer->HeadHitBox->GetComponentLocation()) < 60.f);
-	const FVector ToEye = (Eye - Prompt->GetActorLocation()).GetSafeNormal();
+	const FVector ToEye = (ThrowTestEye - Prompt->GetActorLocation()).GetSafeNormal();
 	TestTrue(TEXT("prompt faces the player"), FVector::DotProduct(Prompt->GetActorForwardVector(), ToEye) > 0.9f);
 
-	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, ThrowTestEye, true);
 	TestEqual(TEXT("VR text"), Prompt->GetShownText().ToString(), Config->PromptVR.ToString());
 	{
 		APawn* Barista = SpawnPlayer(W, { E::Coffee });
-		Throw->UpdatePromptFrom(Barista, nullptr, Customer, Eye, true);
+		Throw->UpdatePromptFrom(Barista, nullptr, Customer, ThrowTestEye, true);
 		TestEqual(TEXT("coffee: VR splash text"), Prompt->GetShownText().ToString(), Config->PromptSplashVR.ToString());
-		Throw->UpdatePromptFrom(Barista, nullptr, Customer, Eye, false);
+		Throw->UpdatePromptFrom(Barista, nullptr, Customer, ThrowTestEye, false);
 		TestEqual(TEXT("coffee: desktop splash text"), Prompt->GetShownText().ToString(), Config->PromptSplashDesktop.ToString());
 	}
 
 	// 換成做好的菜：同一幀就藏起來
 	Pawn->FindComponentByClass<URestaurantInventoryComponent>()->SetSelectedSlot(1);
-	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, ThrowTestEye, true);
 	TestFalse(TEXT("dish selected: hidden"), Prompt->IsShowing());
 	Pawn->FindComponentByClass<URestaurantInventoryComponent>()->SetSelectedSlot(0);
 
-	Throw->UpdatePromptFrom(Pawn, nullptr, nullptr, Eye, true);
+	Throw->UpdatePromptFrom(Pawn, nullptr, nullptr, ThrowTestEye, true);
 	TestFalse(TEXT("not looking at a customer: hidden"), Prompt->IsShowing());
 
 	// 合成台：正前方藏起來，側面照常
@@ -536,13 +538,13 @@ bool FNeilFoodThrowPromptTest::RunTest(const FString& Parameters)
 
 	// 丟出去之後冷卻中藏起來
 	Throw->ThrowAt(Pawn, Customer);
-	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, ThrowTestEye, true);
 	TestFalse(TEXT("cooldown: hidden"), Prompt->IsShowing());
 
 	// 客人被打倒
 	Throw->Tick(1.f);
 	Knock(Customer);
-	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, Eye, true);
+	Throw->UpdatePromptFrom(Pawn, nullptr, Customer, ThrowTestEye, true);
 	TestFalse(TEXT("knocked out: hidden"), Prompt->IsShowing());
 	return true;
 }
@@ -558,7 +560,7 @@ bool FNeilFoodThrowCoffeeTest::RunTest(const FString& Parameters)
 	if (!Throw || !Customer || !TestNotNull(TEXT("coffee style"), Style)) return false;
 	const float Health = Customer->GetHealth();
 
-	TestEqual(TEXT("coffee: target"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, Eye), Customer);
+	TestEqual(TEXT("coffee: target"), Throw->GetThrowTargetFrom(Pawn, nullptr, Customer, ThrowTestEye), Customer);
 	AThrownFood* Splash = Throw->ThrowAt(Pawn, Customer);
 	if (!TestNotNull(TEXT("coffee splashed"), Splash)) return false;
 	TestEqual(TEXT("cup used up"), CountItem(Pawn, E::Coffee), 0);
@@ -581,7 +583,7 @@ bool FNeilFoodThrowCoffeeTest::RunTest(const FString& Parameters)
 	FThrowTestWorld::TickActor(Egg, 0.6f, 12);
 	TestTrue(TEXT("two hits knock out"), Customer->IsDead());
 	Throw->Tick(1.f);
-	TestNull(TEXT("knocked out: no target"), Throw->GetThrowTargetFrom(SpawnPlayer(W, { E::Egg }), nullptr, Customer, Eye));
+	TestNull(TEXT("knocked out: no target"), Throw->GetThrowTargetFrom(SpawnPlayer(W, { E::Egg }), nullptr, Customer, ThrowTestEye));
 	return true;
 }
 
