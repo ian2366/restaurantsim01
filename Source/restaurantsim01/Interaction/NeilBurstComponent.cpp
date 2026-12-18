@@ -70,6 +70,17 @@ void UNeilBurstComponent::Emit(const FVector& WorldLocation, const FVector& Velo
 	SetComponentTickEnabled(true);
 }
 
+void UNeilBurstComponent::SetColor(const FLinearColor& Color)
+{
+	for (UMaterialInstanceDynamic* MID : SpriteMIDs)
+	{
+		if (MID)
+		{
+			MID->SetVectorParameterValue(TEXT("Color"), Color);
+		}
+	}
+}
+
 int32 UNeilBurstComponent::GetLiveCount() const
 {
 	int32 Count = 0;

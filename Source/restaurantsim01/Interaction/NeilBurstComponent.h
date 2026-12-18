@@ -31,6 +31,9 @@ public:
 	void Emit(const FVector& WorldLocation, const FVector& Velocity, float StartSize, float EndSize, float Life,
 		float Gravity = 0.f, float Drag = 0.f, float Glow = 1.f);
 
+	/** 材質有 Color 參數時，所有粒子換成這個顏色 */
+	void SetColor(const FLinearColor& Color);
+
 	/** 現在還活著的顆數（測試用） */
 	UFUNCTION(BlueprintPure, Category = "Restaurant|Fx")
 	int32 GetLiveCount() const;
