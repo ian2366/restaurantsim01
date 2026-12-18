@@ -26,6 +26,10 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Interaction/FoodThrowPrompt.h"
 #include "Sound/SoundBase.h"
+#include "InputKeyEventArgs.h"
+#include "GameFramework/PlayerInput.h"
+#include "GameFramework/PlayerController.h"
+#include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/TextRenderComponent.h"
 #include "Core/RestaurantInventoryComponent.h"
@@ -590,10 +594,11 @@ bool FNeilFoodThrowCoffeeTest::RunTest(const FString& Parameters)
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowDesktopKeyTest, "Restaurant.Neil.FoodThrow.DesktopKey", NEIL_FT_FLAGS)
 bool FNeilFoodThrowDesktopKeyTest::RunTest(const FString& Parameters)
 {
-	// alex 的 IA_Restaurant_Throw 還沒加之前，電腦模式先用 F；加好之後（或戴頭盔）就不用 F，免得一按丟兩個
+	// alex 的 IA_Restaurant_Throw 還沒加之前用 F（電腦、頭盔都可以）；加好之後就不用 F，免得一按丟兩個
 	TestTrue(TEXT("desktop, no throw action: F"), UFoodThrowSubsystem::UsesDesktopKey(false, false));
 	TestFalse(TEXT("desktop, throw action bound: no F"), UFoodThrowSubsystem::UsesDesktopKey(true, false));
-	TestFalse(TEXT("VR, no throw action: no F"), UFoodThrowSubsystem::UsesDesktopKey(false, true));
+	// 戴頭盔也能按 F：左扳機沒人實測過，報告時萬一沒反應，旁邊的人按鍵盤 F 一樣能砸
+	TestTrue(TEXT("VR, no throw action: F as a backup"), UFoodThrowSubsystem::UsesDesktopKey(false, true));
 	TestFalse(TEXT("VR, throw action bound: no F"), UFoodThrowSubsystem::UsesDesktopKey(true, true));
 	TestEqual(TEXT("the key is F"), UFoodThrowSubsystem::DesktopKey, EKeys::F);
 	// 提示：能按的時候才顯示
@@ -614,6 +619,50 @@ bool FNeilFoodThrowDesktopKeyTest::RunTest(const FString& Parameters)
 	{
 		TestFalse(*FString::Printf(TEXT("no right-hand key (%s)"), *Key.ToString()), Key.ToString().Contains(TEXT("Right")));
 	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FNeilFoodThrowKeyPressTest, "Restaurant.Neil.FoodThrow.KeyPress", NEIL_FT_FLAGS)
+bool FNeilFoodThrowKeyPressTest::RunTest(const FString& Parameters)
+{
+	// 真的按鍵事件走一遍：玩家控制器收到 F → 子系統的 Tick 讀到「剛按下」→ 丟出去。
+	// 左扳機走同一段程式（只是按鍵不同），測不到的只有頭盔會不會把左扳機送進來
+	FThrowTestWorld W;
+	UFoodThrowSubsystem* Throw = W.World->GetSubsystem<UFoodThrowSubsystem>();
+	APawn* Pawn = SpawnPlayer(W, { E::Egg });
+	ACustomer* Customer = SpawnCustomer(W, FVector(250.f, 0.f, 0.f));
+	if (!Throw || !Pawn || !Customer) return false;
+	UCameraComponent* Camera = NewObject<UCameraComponent>(Pawn);
+	Camera->SetupAttachment(Pawn->GetRootComponent());
+	Camera->RegisterComponent();
+	Camera->SetWorldLocationAndRotation(FVector(0.f, 0.f, Customer->GetActorLocation().Z), FRotator::ZeroRotator); // 跟 Aim 測試一樣對著客人身體中心
+
+	APlayerController* PC = W.World->SpawnActor<APlayerController>();
+	if (!TestNotNull(TEXT("player controller"), PC)) return false;
+	PC->Possess(Pawn);
+	PC->InitInputSystem();
+	if (!TestNotNull(TEXT("player input"), PC->PlayerInput.Get())) return false;
+	TestEqual(TEXT("first player controller"), W.World->GetFirstPlayerController(), PC);
+	TestEqual(TEXT("aimed at the customer"), Throw->FindAimedCustomer(Pawn), Customer);
+
+	auto Press = [&](const FKey& Key, EInputEvent Event)
+	{
+		PC->InputKey(FInputKeyEventArgs(nullptr, FInputDeviceId::CreateFromInternalId(0), Key, Event, Event == IE_Pressed ? 1.f : 0.f, false, FPlatformTime::Cycles64()));
+		PC->PlayerTick(0.016f);
+		Throw->Tick(0.016f);
+	};
+	Throw->Tick(0.016f);
+	TestEqual(TEXT("nothing thrown before the key"), CountThrown(W.World), 0);
+	Press(UFoodThrowSubsystem::DesktopKey, IE_Pressed);
+	TestEqual(TEXT("F throws an egg"), CountThrown(W.World), 1);
+	Press(UFoodThrowSubsystem::DesktopKey, IE_Released);
+	Throw->Tick(0.2f);
+	Press(UFoodThrowSubsystem::DesktopKey, IE_Pressed);
+	TestEqual(TEXT("press F again: another egg"), CountThrown(W.World), 2);
+	Press(UFoodThrowSubsystem::DesktopKey, IE_Released);
+	Throw->Tick(0.2f);
+	Press(EKeys::G, IE_Pressed);
+	TestEqual(TEXT("another key does nothing"), CountThrown(W.World), 2);
 	return true;
 }
 
