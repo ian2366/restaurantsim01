@@ -203,8 +203,15 @@
 - [x] 測試：新增 `HandGrab.GrabPlaceTouch`；57 個通過（`BloodStain` 在 nullrhi 下照舊失敗）。主地圖的砧板、水槽、組裝區、拖把架、咖啡機、冰箱手都碰得到。**還沒在頭盔上測**
 - [x] Issue：關 #54、#61，更新 #60 的按鍵表
 
+### 2026-12-20
+- [x] Issue：關 #60（VR 實測操作說明）、#31（整局試玩回報）
+- [x] 回覆 #63（neil 的砸食材）：`IA_Restaurant_Throw` 先不加，照 neil 現在自己讀左扳機和 F 的做法
+  - `Config/DefaultInput.ini` 的 `IMC_Weapon_Left` 要留著（左扳機靠它送給 OpenXR）
+  - 確認過 `IMC_RestaurantVR` 沒有綁左扳機，互動只在右扳機；左扳機先保留給丟食材
+  - 之後要加 `IA_Restaurant_Throw` 的話，要同時綁左扳機和 F，加之前先跟 neil 說
+
 ## 進行中
-- [ ] VR 實機測試（ian，#60）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、左蘑菇頭走路、X／Y 轉向、右蘑菇頭換格和瞬移，帶回 log 看 interaction profile
+- [ ] VR 實機測試（ian，#60 已關，結果還沒回報）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、左蘑菇頭走路、X／Y 轉向、右蘑菇頭換格和瞬移，帶回 log 看 interaction profile
   - 手把還是沒反應 → 看 log 的 `controller profile` 決定下一步
 - [ ] 手上物品在 VR 的位置和角度（`HandOffset`、`HandRotation`）：等 ian 戴頭盔用主控台 `restaurant.HandOffset`／`restaurant.HandRotation` 調好，把數字改成預設值
 - [ ] 用手抓／放／按的手感（`GrabRadius` 12、`TouchRadius` 7）：等頭盔實測
@@ -214,6 +221,7 @@
 - [x] 物品欄改到左手右邊、配方卡在左手上方（#59）：kuoyc 做完，已在 main；等 12/15 頭盔實測確認
 - [x] 打包版從冰箱拿「菜」很久才顯示（#54）：kuoyc 改物品欄＋我加 cook 資料夾，打包版確認過
 - [ ] #17 能不能關（揮手切菜／刷洗另外開 issue）：等 neil 回覆
+- [ ] #63 左扳機丟食材：等頭盔實測確認能丟，再關
 - [x] HUD「物品欄這一格現在顯示什麼」函式（#31）：kuoyc 做完（`GetDisplayedItemAt`、`OnDisplayedItemChanged`）
 
 
@@ -225,4 +233,4 @@
 - **pull 之後一定要重建模組**：12/9 很多 C++ 進 main，沒重建的話會出現 `BP_BloodStain`、`ABP_Customer` load error，冰箱的 `Glow_*` 按鈕也不會出現。這時**不要存檔**，關掉 UE 重新編譯再開。
 
 ## 更新日期
-2026-12-16
+2026-12-20
