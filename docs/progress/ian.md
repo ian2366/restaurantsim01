@@ -31,21 +31,29 @@
   - 結算統計（#13）：服務完成、紅燈離開、給錯、打倒、沒清的血漬的次數，存活時間
   - 桌上的菜用 rayyo 的模型（#6）：4 道菜 + `SM_CleanBowl`、`SM_CoffeeCup`，C++ 預設就填好（`AServingSpot` 的 `ItemMeshes`、`BowlMesh`），主地圖不用另外設定
   - 測試用主控台指令 `restaurant.*`（見下面）
-  - 自動測試 18 項（`Restaurant.Ian`，見下面），全部通過
+  - 自動測試 22 項（`Restaurant.Ian`，見下面），全部通過
+- [x] **女生客人**（rayyo #50，2026-12-14）：`ACustomer` 的 `BodyMeshes`（C++ 預設 `SK_Customer`＋`SK_Customer_F`），每位客人開始時隨機選一個，男女各半；`BP_Customer` 不用改
+- [x] **客人頭部碰撞**（12/15 學校實測 #60，2026-12-15）：原本拳頭只認膠囊（半徑 34 cm），客人吃飯時頭離中心線 33 cm，打頭沒反應
+  - `ACustomer::HeadHitBox`：掛在 `head` 骨頭、半徑 20 cm，跟著動作移動；只跟拳頭（WorldDynamic）重疊，不擋光線、不擋玩家；倒下時關掉
+  - rayyo 的 `head` 骨頭帶 **100 倍縮放**，球用絕對縮放、位置除掉骨頭縮放（`PlaceHeadHitBox`）
+- [x] **砸食材扣耐心**（neil #63，2026-12-18）：`ACustomer::ScalePatience(Factor)`，剩下的耐心 × Factor，依新的剩餘時間重算綠／黃燈，0 就紅燈離開 -25
+  - 只有正在倒數時有效（排隊、等餐）；剛入座還沒點餐、正在吃、正在離開時耐心不變（血照扣）
+  - neil 砸飯／肉／醬時呼叫 `ScalePatience(0.5)`；2026-12-20 用 main `8ee87eb` 在編輯器裡測過，正常
 - [x] **食材放置區**（PLAN「廚房後牆左段，放置／拿取，一共 8 格，暫放物品」，2026-12-10）：`AItemStorageSlot`，一格一個 Actor
   - 光線指著格子按扳機（電腦 E）：手上有東西、格子空的 → 放上去；空手、格子有東西 → 拿回來；格子滿了又拿著東西 → 放不上去（一格 1 個）
   - 什麼都能放（食材、做好的菜、咖啡、拖把），模型用 neil 的 `UNeilItemVisuals`，太大的會縮進格子（`ItemMaxSize` 22 cm）
-  - 托盤：rayyo 的 `/Game/Art/Kitchen/SM_Tray` 上傳後自動套用（`TrayMeshAsset`），東西放在托盤上面；還沒上傳前格子是隱形的
-  - `L_Ian_Test` 玩家背後的小檯子放了 4 格，ian 試玩過。**主地圖要請 alex 在「Slot 1～8」的白板上各放一個**（Actor 位置 = 檯面）
+  - 托盤：rayyo 的 `/Game/Art/Kitchen/SM_Tray`（#46）自動套用（`TrayMeshAsset`），東西放在托盤上面
+  - 做好的菜下面自動加 `SM_CleanBowl`，菜＋碗一起縮進格子；食材、咖啡、拖把不加碗（12/15 實測 #60）
+  - `L_Ian_Test` 玩家背後的小檯子放了 4 格；主地圖的 8 格 alex 已經放好（`b4c8248`）
 
 ## 進行中
-- [ ] 在正式專案建 `BP_Customer`、`WBP_OrderBubble`，在 `Content/Developers/ian/Maps/L_Ian_Test` 用 VR 光線實際測試
+- [ ] 頭盔實測（#64，12/20 打包版）：砸食材扣耐心、打客人的頭、整局玩到結算畫面，結果和 log 回報在 #64
 
 ## 遇到的問題 / 需要協助
 
 **給 alex：** 之前請的 3 件事（hook、`CleanBowl`、評分上限 100）都完成了，謝謝！
 
-**問 achen 的都決定了（12/9，#4、#31、#33、#36）：** 碗的系統刪掉、血漬 5 分鐘沒清 -5、菜和咖啡要給齊、給錯的東西留在手上。
+**問 achen 的都決定了（12/9、12/11，#4、#31、#33、#36）：** 碗的系統刪掉、血漬 2 分鐘沒清 -5、菜和咖啡要給齊、給錯的東西留在手上、一局 5 分鐘。
 
 ---
 
@@ -91,8 +99,13 @@
   回傳 true → 把實體食物 Destroy（桌上會自己顯示那道菜）；false → 不要吸附。需要 alex 在 Core 加共用的物品標籤，才知道實體食物是什麼。
 - 髒碗：**刪掉了**（#31），客人吃完不留碗。
 - 血漬：`BP_Customer` 的 `BloodStainClass` 選你的血漬藍圖，客人被打死就會生成。
-  番茄醬清乾淨時 `OnCleaned` 會停止 5 分鐘沒清的扣分計時，Spawner 也會讓排隊的人坐到清好的凳子上（#44）。
+  番茄醬清乾淨時 `OnCleaned` 會停止 2 分鐘沒清的扣分計時，Spawner 也會讓排隊的人坐到清好的凳子上（#44）。
 - 給客人的東西不能是 `None`、`DirtyBowl`、`CleanBowl`、`CleaningTool`（這些客人不收）。
+- 砸食材（#63）：扣血用客人的 `TakeDamage`，扣耐心呼叫 `ScalePatience(Factor)`（UFUNCTION，名字和參數不會改）。
+
+### rayyo（美術）
+- `SK_Customer` 的 `head` 骨頭帶 **100 倍縮放**（匯出單位設定）。掛在骨頭上的東西（餐具、帽子、特效）會被放大 100 倍，要用絕對縮放或除掉骨頭縮放。我的 `HeadHitBox` 已經處理好了。
+- 新的客人模型要共用 `SK_Customer_Skeleton`，加進 `ACustomer` 的 `BodyMeshes` 就會隨機出現。
 
 ### kuoyc（UI）
 - 評分條：綁 `ARestaurantGameMode` 的 `OnRatingChanged(NewRating, Delta)`。
@@ -129,8 +142,8 @@
 
 ### 自動測試（`Systems/CustomerSystemTests.cpp`）
 UE 裡 **Tools → Session Frontend → Automation**，搜尋 `Restaurant.Ian`，勾起來按 **Start Tests**，幾秒跑完。
-18 項：點餐延遲、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、不收非食物、打倒、起身再走、血漬沒清扣分、排隊上限、來客越來越快、第一位延遲、吃完座位空出來、凳子有番茄醬要清完才能坐、服務滿 9 位過關、打烊過關、扣到 0 失敗、食材放置區放上／拿取。
+22 項：點餐延遲、男女隨機、給對 +5、給錯 -25、咖啡要給齊、綠黃紅耐心、砸食材扣耐心、不收非食物、打倒、拳頭打頭、起身再走、血漬沒清扣分、排隊上限、來客越來越快、第一位延遲、吃完座位空出來、凳子有番茄醬要清完才能坐、服務滿 9 位過關、打烊過關、扣到 0 失敗、食材放置區放上／拿取、放置格的菜加碗。
 改了客人、Spawner、關卡的程式之後跑一次，確認規則沒壞。
 
 ## 更新日期
-2026-12-11
+2026-12-20
