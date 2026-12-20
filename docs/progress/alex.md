@@ -209,6 +209,12 @@
   - `Config/DefaultInput.ini` 的 `IMC_Weapon_Left` 要留著（左扳機靠它送給 OpenXR）
   - 確認過 `IMC_RestaurantVR` 沒有綁左扳機，互動只在右扳機；左扳機先保留給丟食材
   - 之後要加 `IA_Restaurant_Throw` 的話，要同時綁左扳機和 F，加之前先跟 neil 說
+- [x] 重新打包並更新 Release `focus3-2026-12-14`（zip 566 MB）：含 neil 的砸食材（#63）、kuoyc 的開始選單新按鍵（`3fdf351`）、neil 的互動細節調整
+  - 第一次打包發現砸食材的資源沒打包進去（`DA_FoodThrow`、`SFX_EggMeme_*`、`SFX_Throw*`、`M_Neil_FoodSplat*`、`M_Neil_FoodBurst`）：跟 #54 一樣是執行時用路徑載入
+  - `DefaultGame.ini` 加 `DirectoriesToAlwaysCook`：`/Game/Interaction`、`/Game/Environment/Materials`；重新打包後 cook 清單都有了
+  - 打包版電腦模式開過：主地圖載入、電腦測試模式、`restaurant.GiveMe Egg` 正常（`IA_Restaurant_Throw` 找不到的警告是預期的）
+  - `Tools/Release/README_VR.txt` 加上丟食材（左扳機／F）和砸食材規則；Release 說明拿掉「開始選單還是舊按鍵」
+  - 左扳機丟食材還沒在頭盔上測
 
 ## 進行中
 - [ ] VR 實機測試（ian，#60 已關，結果還沒回報）：頭盔每次不一定（Focus 3／Cosmos／初代 Vive），用 `StartVR_SteamVR.bat` 開，確認扳機、握把、左 Menu、B、左蘑菇頭走路、X／Y 轉向、右蘑菇頭換格和瞬移，帶回 log 看 interaction profile
