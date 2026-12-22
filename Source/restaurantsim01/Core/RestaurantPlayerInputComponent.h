@@ -116,7 +116,8 @@ public:
 
 	/**
 	 * 右蘑菇頭往旁邊推多遠才換一格（0～1）。
-	 * 同一支蘑菇頭往前推是瞬移（IMC_RestaurantVR 的門檻約 0.68），兩個門檻這樣配斜推時才不會同時觸發。
+	 * 同一支蘑菇頭往前推是瞬移（IMC_RestaurantVR 的 DeadZone 0.2，12/22 ian 從 0.6 調回原本的靈敏度），
+	 * 所以往旁邊推時如果偏上超過 0.2 也會出現瞬移落點；誤觸太多就把 DeadZone 調高。
 	 */
 	UPROPERTY(EditAnywhere, Category = "Restaurant|Input", meta = (ClampMin = "0.1", ClampMax = "1"))
 	float SlotStickThreshold = 0.75f;
